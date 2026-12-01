@@ -49,8 +49,8 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
-          with:
-            toolchain: 1.98.1
+        with:
+          toolchain: 1.98.1
 
       - name: Cache cargo registry
         uses: actions/cache@v6
