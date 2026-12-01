@@ -18,7 +18,7 @@ The v6.23.0 release is an additive feature release. It advances the native `yukk
 
 
 
-**Next candidate:** 6.24.0 is being prepared for the deadline-aware authenticated WASM handoff client. The latest published release remains v6.23.0 until the candidate passes the full native, protocol, packaging and cross-repository validation gates and is explicitly released.
+
 
 ## Version assessment
 
@@ -77,7 +77,7 @@ The v6.23.0 Git tag and GitHub Release were published on 2026-11-28. The release
 
 - v6.24.0 — release candidate only; deadline-aware authenticated WASM handoff client. Not yet tagged or published.
 
-- v6.24.0 — release candidate only; deadline-aware authenticated WASM handoff client. Not yet tagged or published.
+
 
 - v6.23.0 — published 2026-11-28; native-browser crawler utility, extractive summary navigation, optional authenticated numeric metric publishing, and browser-WASM observation adoption. No manually attached binary assets.
 - v6.22.1 — published 2026-11-27; NDJSON final-record test and Rust formatting maintenance. Native/browser/WASI archives and SHA256SUMS are attached to the GitHub Release.
