@@ -43,18 +43,6 @@ The proposed 6.24.0 release is an additive API feature release:
 
 This is cooperative transport-level cancellation, not forcible preemption. The transport implementation must enforce socket-level deadlines and cancellation-aware I/O. The legacy synchronous transport cannot bound an indefinitely blocking implementation. The candidate does not change the independently versioned 0.1.0 browser/WASI workspace packages.
 
-### v6.24.0 candidate assessment
-
-The proposed 6.24.0 release is an additive API feature release:
-
-- `HandoffCallContext` supplies one monotonic deadline across prepare, chunk transfer and activation.
-- `HandoffCancellation` is cloneable so callers can request cancellation from another task or thread.
-- `DeadlineAwareHandoffTransport` and `HandoffSender::deploy_with_context` make remaining-time and cancellation requirements explicit while retaining the legacy API.
-- The receiver's signed activation receipt remains authoritative at the remote commit point; a late receipt must not trigger an automatic blind retry.
-- No existing YKMC, BRK1, BRK2, NXR1 or WSM1 wire identity is changed.
-
-This is cooperative transport-level cancellation, not forcible preemption. The transport implementation must enforce socket-level deadlines and cancellation-aware I/O. The legacy synchronous transport cannot bound an indefinitely blocking implementation. The candidate does not change the independently versioned 0.1.0 browser/WASI workspace packages.
-
 ## Compatibility, privacy, and security boundaries
 
 - The crawler fetches allowlisted static HTML/XHTML. It does not execute page JavaScript, solve CAPTCHAs, submit forms, bypass access controls, or follow redirects.
