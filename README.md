@@ -1,10 +1,12 @@
-# YuKKi-OS v6.23.0
+# YuKKi-OS v6.24.0 release candidate
 
 > **Coordinate the system. Connect the workload. Keep execution flexible.**
 >
 > YuKKi-OS is a Rust platform for coordinating peers, streams, and sandboxed workloads. It supplies the control-plane and host-runtime pieces; compatible execution backends can be connected when a workload needs them.
 
 > **Latest published release:** [v6.23.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.23.0) · Published 2026-11-28. No binary assets are manually attached to this release; use its GitHub source archive or clone the tag. GitHub Release publication does not imply crates.io publication.
+>
+> **Next release candidate:** 6.24.0 (not yet published). The latest published release remains v6.23.0.
 
 YuKKi-OS brings together authenticated peer networking, workload coordination, bounded stream processing, WebAssembly execution, spatial and multivariate data paths, and interoperability with the separate [Overhauled](https://github.com/rakshas-oss/overhauled) broker. It is a distributed systems platform—not just an MPMC microkernel.
 
@@ -24,7 +26,7 @@ YuKKi-OS brings together authenticated peer networking, workload coordination, b
 - **Browses crawler discoveries:** the native browser has a dedicated Crawler utility tab with live result hyperlinks; selecting a result opens its extracted page summary in the main browsing tab, with a separate link to the original HTML.
 - **Adopts crawler metrics in browser WASM:** optionally publish bounded numeric observations through the node's existing authenticated gateway, then discover and validate them in the control-plane browser workspace.
 - **Hosts:** native Wasmtime composition and supported WebAssembly guest paths, with explicit resource limits and lifecycle boundaries.
-- **Interoperates:** BRK1/BRK2 broker requests connect YuKKi-OS policy to Overhauled execution and placement services.
+- **Interoperates:** authenticated WASM handoff uses a single monotonic deadline and cooperative cancellation across prepare, chunk transfer, and activation; BRK1/BRK2 broker requests connect YuKKi-OS policy to Overhauled execution and placement services.
 
 ## How YuKKi-OS and Overhauled fit together
 
