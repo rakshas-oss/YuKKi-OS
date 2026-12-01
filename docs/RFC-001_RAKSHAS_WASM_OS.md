@@ -1,112 +1,106 @@
-# RFC-001: Rakshas WASM-Native Operating Environment
+# RFC-001: Cross-repository execution interoperability
 
-- Status: Proposed architecture baseline
-- Applies to: YuKKi-OS, Overhauled, crawler and browser integrations
-- Compatibility: additive; native execution and existing wire protocols remain first-class
+- Status: Proposed
+- Scope: YuKKi-OS ↔ Overhauled integration
+- Compatibility: additive; native OS responsibilities and existing protocols remain first-class
 
 ## 1. Decision
 
-Evolve Rakshas-OSS as a hybrid native/WASM distributed computing environment. WASM components are the portable, capability-constrained application/service unit. YuKKi-OS remains the host operating-system and distributed control-plane foundation. Overhauled remains the broker-side execution, admission and heterogeneous placement tier.
+This RFC does **not** propose a WASM-native operating system or a change to YuKKi-OS's architectural identity.
 
-This RFC does not propose replacing the kernel, rewriting native services in WASM, or making WASM mandatory for drivers, kernel paths, low-latency networking, or accelerator runtimes.
+YuKKi-OS remains a native operating system and distributed orchestration platform. WebAssembly is an optional workload format that YuKKi-OS may request Overhauled to execute through a narrow, versioned adapter.
 
-## 2. Standards baseline
+The goal is to make the existing repositories interoperate cleanly without moving runtime ownership, component composition, or general-purpose WASM lifecycle management into YuKKi-OS.
 
-Use the WebAssembly Component Model with version-pinned WIT packages. Support WASI 0.2 components as the conservative compatibility baseline and introduce WASI 0.3 async/stream/future support behind an explicitly negotiated runtime capability. Do not silently treat Preview 1 core modules as components; keep legacy core-module execution behind a separate adapter.
+## 2. Responsibility boundaries
 
-Every artifact records its component model profile, WIT package versions, required imports/exports, runtime feature set and compatibility range. Producer and consumer WIT revisions are pinned together in CI.
+### YuKKi-OS owns
+- Native OS services, hardware and device integration.
+- NUMA-aware scheduling, memory placement and native workload execution.
+- System security policy, node identity and authenticated mesh membership.
+- Workload intent, placement constraints and whether remote execution is permitted.
+- Delegation requests and validation of returned execution receipts.
+- Existing crawler, stream-routing and system-service responsibilities.
 
-## 3. Responsibility boundaries
+YuKKi-OS may expose an optional adapter for submitting a workload to Overhauled. That adapter must not become a second WASM runtime manager.
 
-### YuKKi-OS
-- Own workload intent, peer identity, policy and distributed placement decisions.
-- Own process/service lifecycle, quotas, cancellation and observability at the host boundary.
-- Resolve eligible native, local-WASM or remote-WASM execution targets.
-- Keep untrusted stream ingestion separate from executable artifact authorization.
-- Preserve NUMA-aware placement hints and existing BRK1/BRK2, NXR1, WSM1 and crawler contracts.
-
-### Overhauled
-- Own broker admission, bounded worker queues, local CPU/NUMA placement and backend dispatch.
-- Expose a stable native broker adapter for workload directives and execution receipts.
-- Provide optional Wasmtime-backed component execution only when built with the required runtime feature.
-- Verify artifact digests and declared runtime requirements before staging/activation.
-- Return the actual selected backend; a requested GPU/NPU/NUMA preference is never proof of execution or placement.
+### Overhauled owns
+- WASM runtime integration, component validation and runtime compatibility.
+- Component composition and execution lifecycle.
+- Artifact staging, runtime selection and execution receipts.
+- Host-enforced WASM quotas and capability mediation.
+- Execution backend dispatch and optional accelerator integration.
+- Bounded execution queues and runtime telemetry.
 
 ### Crawler and browser
-- Crawler fetch/network policy remains host-owned; untrusted page content never chooses or installs executable code.
-- User-selected transforms execute as isolated, quota-limited components.
-- Browser-facing results remain hyperlink-first with bounded text summaries; raw HTML is not broadcast to UI components.
-- Optional control-plane stream publication remains opt-in and authenticated.
+Crawler ingestion, parsing and browser presentation remain YuKKi-OS product/system functionality. If a user explicitly selects a WASM transformation, YuKKi-OS delegates it to Overhauled through the shared contract. Crawled content is data, never executable authority. Hyperlink-first browser presentation and bounded summaries remain unchanged.
 
-## 4. Shared execution contract
+## 3. Shared interoperability contract
 
-The cross-repository contract is versioned independently from BRK wire protocols. It defines:
-- artifact identity, digest, signature and provenance;
-- component profile, WIT package lock and runtime feature requirements;
-- workload class, deadline and placement preferences;
-- explicit capabilities and resource ceilings;
-- prepare, validate, activate, cancel and release lifecycle;
-- bounded input/output and async stream semantics;
-- execution receipt, actual backend and resource telemetry;
-- error taxonomy and retry/idempotency rules.
+The shared contract is a cross-repository boundary, not a new OS subsystem. It covers:
+- request, deployment and release identifiers;
+- artifact digest, profile and compatibility requirements;
+- bounded resource requests;
+- requested capability profile (resolved by host policy, never trusted as an ACL);
+- placement hints and remote-execution permission;
+- prepare/execute/cancel lifecycle;
+- execution receipt, actual runtime/backend and stable error codes.
 
-The existing authenticated WASM handoff contract remains the artifact-transfer security baseline. This RFC extends its runtime-selection metadata; it does not replace its signing, replay, audience, expiry, digest or receipt requirements.
+Keep the contract versioned and independently testable. Do not duplicate the full manifest validator or runtime manager in YuKKi-OS. Prefer a small typed client/adapter and shared golden fixtures.
 
-## 5. Process and isolation model
+## 4. Security boundary
 
-Execution classes:
-1. Native system services: kernel-facing operations, drivers, networking datapaths and accelerator integration.
-2. Local WASM components: portable user workloads, transforms and plugins.
-3. Delegated WASM components: authenticated remote execution on a node advertising compatible runtime and resource capabilities.
+- YuKKi-OS authenticates mesh peers and authorizes whether delegation is allowed.
+- Overhauled independently verifies artifact integrity and deployment authorization before execution.
+- mTLS authenticates the transport peer; it does not replace artifact signatures, publisher authorization, audience binding, expiry or replay protection.
+- Overhauled enforces WASM memory, fuel, deadline, instance, input/output and queue limits.
+- YuKKi-OS validates receipt identity and correlates it with the original request.
+- Untrusted crawler data cannot trigger deployment or execution.
+- Application-level quotas do not replace network-edge DDoS protection.
 
-Each WASM invocation receives a fresh or explicitly pooled instance under a documented reset policy. Store-level limits include fuel/instruction budget, linear memory, table/instance count, wall-clock deadline, concurrent invocations, queued bytes and output bytes. Cancellation must terminate host waits and release admission permits. No ambient filesystem, environment, network or clock access is granted by default.
+## 5. Execution flow
 
-## 6. Scheduler contract
+1. YuKKi-OS classifies a workload and decides whether native execution or delegation is appropriate.
+2. If WASM execution is requested, YuKKi-OS creates a versioned request and sends it over the authenticated existing handoff channel.
+3. Overhauled validates the contract, artifact, authorization and runtime compatibility.
+4. Overhauled enforces quotas, selects an available backend and executes.
+5. Overhauled returns a receipt containing the request identity, artifact digest, actual backend, outcome and bounded telemetry.
+6. YuKKi-OS verifies and records the receipt.
 
-The scheduler filters by trust, capability and runtime compatibility before ranking by workload class, deadline, NUMA locality, CPU/memory pressure, accelerator eligibility and network cost. A remote target must satisfy the same capability ceiling and artifact identity. Placement hints are advisory; receipts and telemetry report what actually happened.
+No assumption is made that every WASM request is remotely executable or that an accelerator preference guarantees accelerator use.
 
-## 7. Stream contract
+## 6. Compatibility constraints
 
-Streams are bounded and backpressured end-to-end. WASI 0.3 streams/futures may be used only after runtime and guest profile negotiation. WASI 0.2 and native adapters remain available. Queue limits, per-source/tenant admission, byte budgets, rate limits, cancellation and retention are host-enforced. Parsing data does not authenticate or authorize its source.
+- Preserve YuKKi-OS native Rust/C++ and system-service architecture.
+- Preserve BRK1/BRK2, NXR1, WSM1, MED1 and crawler protocol compatibility.
+- Preserve existing authenticated mesh and artifact-transfer protections.
+- Keep WASM optional; native workloads do not need conversion.
+- Do not add Wasmtime or a second general-purpose WASM runtime manager to YuKKi-OS.
+- Keep CPU-only builds and existing hardware-independent CI authoritative.
 
-## 8. Compatibility and migration
+## 7. Staged implementation
 
-- Keep native Rust/C++ APIs and current release lines intact.
-- Preserve BRK1/BRK2, NXR1, WSM1, MED1 and crawler wire identities.
-- Keep Preview 1/core-module compatibility isolated behind explicit adapters.
-- Add component support incrementally; never silently reinterpret an existing artifact.
-- Keep CPU-only builds and tests authoritative; hardware tests remain opt-in and hardware-labelled.
-- Pin Wasmtime, WIT packages and guest toolchains as a tested compatibility set.
+| Stage | YuKKi-OS | Overhauled |
+|---|---|---|
+| 1. Contract | typed request/receipt adapter and golden fixtures | canonical manifest validation and compatibility fixtures |
+| 2. Execution | delegation client and cancellation handling | runtime selection and lifecycle adapter |
+| 3. Security | policy decision, peer identity and receipt correlation | artifact authorization, quotas and capability enforcement |
+| 4. Placement | native scheduler chooses local vs delegate | report eligible runtime/backend and actual placement |
+| 5. Streams | crawler opts into delegated transforms | bounded transform execution and stream adapters |
+| 6. Deployment | submit deployment intent and observe status | verified staging, cache, rollout and rollback |
+| 7. Qualification | native regressions and end-to-end interoperability | runtime, isolation, resource and performance tests |
 
-## 9. Staged delivery
+## 8. Validation
 
-| Stage | YuKKi-OS | Overhauled | Exit criteria |
-|---|---|---|---|
-| 1. Contract | WIT package, manifest and conformance fixtures | matching contract types and validation | identical golden fixtures; version negotiation tests |
-| 2. Runtime | process manager API and lifecycle adapter | runtime selection, compile/instantiate boundary | quota, cancellation and malformed-artifact tests |
-| 3. Security | capability policy and host resource broker | broker-side authorization and receipt binding | deny-by-default and adversarial isolation suite |
-| 4. Scheduling | placement policy and remote eligibility | local worker admission and actual-backend receipt | deterministic policy tests and locality telemetry |
-| 5. Streams | bounded stream adapter and crawler transform API | bounded transform/aggregation adapter | flood, backpressure, cancellation and data-integrity tests |
-| 6. Deployment | package resolver, rollout and rollback orchestration | verified artifact cache/staging | signature, digest, rollback and replay tests |
-| 7. Production validation | cross-repo integration and operator runbooks | CPU-only plus optional accelerator validation | full conformance matrix; no weakened checks |
+Require shared golden fixtures, contract-version negotiation, malformed-request rejection, digest/signature/audience/expiry/replay checks, cancellation and cleanup, quota exhaustion, bounded queue/flood tests, receipt correlation, protocol compatibility and end-to-end tests.
 
-Stages may be developed in parallel only after Stage 1's contract is frozen. Each stage must remain independently buildable and mergeable.
+Do not weaken or remove existing meaningful tests to obtain green CI. Hardware-specific tests remain explicitly labelled and optional where hardware is unavailable.
 
-## 10. Security invariants
+## 9. Non-goals
 
-- Deny-by-default capabilities.
-- Untrusted stream data never confers code-publishing authority.
-- Signed artifact identity is distinct from node transport identity.
-- mTLS authenticates transport peers; artifact signatures and audience binding authorize code deployment.
-- Resource limits are enforced by the host, not trusted to guest declarations.
-- Bounded queues, rate limits and cancellation prevent unbounded application-level work.
-- Hardware execution requires explicit backend enablement and reports actual selection.
-- Volumetric DDoS still requires network-edge mitigation.
-
-## 11. Required validation
-
-Native regression, component conformance, ABI compatibility, malformed WIT/artifact handling, signature/replay/audience/expiry checks, memory/fuel/deadline exhaustion, cancellation, queue flooding, stream backpressure, cross-repository protocol fixtures, CPU-only builds, sanitizer tests and optional hardware tests. CI must not weaken or delete meaningful tests to obtain green status.
-
-## 12. Non-goals
-
-No new kernel, no mandatory WASM for native services, no automatic execution of crawled scripts, no implicit GPU/NPU claim, no protocol-breaking BRK revision, and no claim that application quotas alone prevent volumetric DDoS.
+- Replacing or redesigning the YuKKi-OS kernel.
+- Turning YuKKi-OS into a WASM OS.
+- Moving Overhauled's runtime manager into YuKKi-OS.
+- Making WASM mandatory for native services.
+- Replacing existing mesh, crawler or broker protocols.
+- Automatically executing crawled scripts or data.
