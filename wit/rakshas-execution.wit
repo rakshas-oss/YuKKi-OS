@@ -1,12 +1,10 @@
 package rakshas:execution@0.1.0;
 
-/// Stable, host-mediated execution metadata. This interface does not grant
-/// ambient host access; capabilities are separately provisioned by the host.
 interface types {
-  enum execution-kind {
-    native,
-    wasm-local,
-    wasm-remote,
+  enum component-profile {
+    core-module-preview1,
+    component-wasi-0-2,
+    component-wasi-0-3,
   }
 
   enum workload-class {
@@ -17,31 +15,21 @@ interface types {
     inference,
   }
 
-  enum component-profile {
-    core-module-preview1,
-    component-wasi-0-2,
-    component-wasi-0-3,
-  }
-
-  record resource-limits {
-    /// Maximum linear memory in bytes.
-    memory-bytes: u64,
-    /// Runtime fuel/instruction budget. Zero means reject, never unlimited.
-    fuel: u64,
-    /// Absolute host monotonic deadline represented as nanoseconds.
-    deadline-ns: u64,
-    /// Maximum bytes accepted from the guest.
-    input-bytes: u64,
-    /// Maximum bytes emitted by the guest.
-    output-bytes: u64,
-  }
-
   record artifact {
     id: string,
     version: string,
     sha256: string,
     profile: component-profile,
-    wit-lock-digest: string,
+    wit-lock-sha256: option<string>,
+  }
+
+  record resource-limits {
+    memory-bytes: u64,
+    fuel: u64,
+    wall-time-ms: u64,
+    input-bytes: u64,
+    output-bytes: u64,
+    max-instances: u32,
   }
 
   record placement-hints {
@@ -52,11 +40,14 @@ interface types {
   }
 
   record execution-request {
+    request-id: string,
+    deployment-id: string,
+    release-id: string,
     artifact: artifact,
     limits: resource-limits,
     placement: placement-hints,
     capability-set-id: string,
-    request-id: string,
+    required-capabilities: list<string>,
   }
 
   enum execution-state {
@@ -72,7 +63,7 @@ interface types {
   record execution-receipt {
     request-id: string,
     state: execution-state,
-    selected-kind: execution-kind,
+    selected-kind: string,
     selected-backend: string,
     artifact-sha256: string,
     input-bytes: u64,
@@ -82,17 +73,11 @@ interface types {
   }
 }
 
-/// Host control surface. Implementations MUST enforce limits independently
-/// of guest declarations and MUST reject unknown capability-set identifiers.
-interface host {
-  use types.{execution-request, execution-receipt};
-
-  prepare: func(request: execution-request) -> result<execution-receipt, string>;
-  activate: func(request-id: string) -> result<execution-receipt, string>;
-  cancel: func(request-id: string) -> result<execution-receipt, string>;
-  release: func(request-id: string) -> result<_, string>;
+interface worker {
+  /// Guest entrypoint. Host enforces limits and capabilities outside this ABI.
+  execute: func(input: list<u8>) -> result<list<u8>, string>;
 }
 
 world component-worker {
-  export host;
+  export worker;
 }
