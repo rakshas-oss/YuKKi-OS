@@ -1,3 +1,21 @@
+## v6.24.0 (release candidate; not yet published)
+
+### Deadline-aware authenticated WASM handoff
+
+- Add `HandoffCallContext` with one monotonic deadline for the complete prepare → chunk transfer → activation sequence; progress on individual chunks does not reset the total budget.
+- Add cloneable cooperative cancellation and `DeadlineAwareHandoffTransport`; transports receive the remaining deadline and must apply it to socket connect/read/write waits.
+- Add `HandoffSender::deploy_with_context`, preserving the legacy deployment API for source compatibility.
+- Validate cancellation/deadlines between transport operations and chunks; preserve receipt verification at the remote activation commit point to avoid blind retries after a possibly successful activation.
+- Keep deployment off scheduler, reactor, crawler and browser event loops. A blocking legacy transport cannot be forcibly preempted by the Rust API.
+
+### Compatibility and release boundary
+
+- Existing YKMC, BRK1/BRK2, NXR1 and WSM1 wire identities remain unchanged.
+- This release adds a deadline-aware client contract, not a production transport implementation or hard process preemption. Production adapters must provide authenticated transport, finite socket deadlines and cancellation-aware I/O.
+- The 6.24.0 package version is a release candidate only. No tag, GitHub Release, crates.io publication or OCI registry publication is implied.
+
+---
+
 ## v6.23.0 (published 2026-11-28)
 
 ### Native browser crawler workflow
