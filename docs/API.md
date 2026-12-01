@@ -426,7 +426,8 @@ The public `yukkios::wasm_handoff` module provides an explicit client-side API f
 ### Deadline-aware deployment
 
 Production transports should implement `DeadlineAwareHandoffTransport` and call
-`HandoffSender::deploy_with_context`. A single monotonic
+`HandoffSender::deploy_with_context` with a `HandoffDeploymentAuth` value
+containing the deployment signer, publisher signer and receipt verifier. A single monotonic
 `HandoffCallContext` deadline covers prepare, every chunk and activation;
 `HandoffCancellation` lets the caller cancel cooperatively. Implementations
 must apply the remaining duration to socket connect/read/write operations and
