@@ -238,10 +238,7 @@ pub struct HandoffCallContext {
 }
 
 impl HandoffCallContext {
-    pub fn new(
-        timeout: Duration,
-        cancellation: HandoffCancellation,
-    ) -> Result<Self, HandoffError> {
+    pub fn new(timeout: Duration, cancellation: HandoffCancellation) -> Result<Self, HandoffError> {
         if timeout.is_zero() {
             return Err(HandoffError::InvalidInput(
                 "handoff timeout must be non-zero".into(),
@@ -669,7 +666,9 @@ impl HandoffSender {
         )?;
         if !decision.accepted || decision.decision != "accepted" {
             return Err(HandoffError::Rejected(
-                decision.rejection_code.unwrap_or_else(|| "unspecified".into()),
+                decision
+                    .rejection_code
+                    .unwrap_or_else(|| "unspecified".into()),
             ));
         }
         let transfer_id = decision.transfer_id.ok_or_else(|| {
@@ -699,12 +698,8 @@ impl HandoffSender {
             },
         )?;
         context.check()?;
-        let activation = self.build_activation(
-            &request_id,
-            &transfer_id,
-            auth.deployment_signer,
-            issued_at,
-        )?;
+        let activation =
+            self.build_activation(&request_id, &transfer_id, auth.deployment_signer, issued_at)?;
         // Activation is the remote commit point. Once a signed receipt is
         // returned, verify it even if the local deadline elapsed during final
         // response delivery; reporting timeout here could cause an unsafe
@@ -1144,12 +1139,12 @@ mod tests {
         }
     }
 
-
     #[test]
     fn handoff_context_rejects_zero_timeout_and_observes_cancellation() {
         let cancellation = HandoffCancellation::default();
         assert!(HandoffCallContext::new(Duration::ZERO, cancellation.clone()).is_err());
-        let context = HandoffCallContext::new(Duration::from_secs(1), cancellation.clone()).unwrap();
+        let context =
+            HandoffCallContext::new(Duration::from_secs(1), cancellation.clone()).unwrap();
         assert!(context.remaining().unwrap() > Duration::ZERO);
         cancellation.cancel();
         assert!(matches!(context.check(), Err(HandoffError::Cancelled)));
