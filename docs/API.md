@@ -423,6 +423,21 @@ The public `yukkios::wasm_handoff` module provides an explicit client-side API f
 - `HandoffSender::build_activation` emits the signed activation request after the receiver accepts transfer.
 - `HandoffSender::deploy` runs prepare, chunk transfer and activation through `HandoffTransport`, verifies the signed prepare decision and verifies the final receipt through `HandoffReceiptVerifier` before returning it.
 
+### Deadline-aware deployment
+
+Production transports should implement `DeadlineAwareHandoffTransport` and call
+`HandoffSender::deploy_with_context` with a `HandoffDeploymentAuth` value
+containing the deployment signer, publisher signer and receipt verifier. A single monotonic
+`HandoffCallContext` deadline covers prepare, every chunk and activation;
+`HandoffCancellation` lets the caller cancel cooperatively. Implementations
+must apply the remaining duration to socket connect/read/write operations and
+check cancellation during I/O. The sender checks before and after each
+transport call and between chunks. The legacy synchronous `deploy` API remains
+for compatibility but cannot bound a transport that blocks indefinitely.
+After activation returns a receipt, the sender verifies the receipt rather than
+reporting a misleading timeout for a potentially committed remote release.
+See [execution latency isolation](EXECUTION_LATENCY_ISOLATION.md).
+
 ### Limits
 
 - The sender accepts 1–256 modules, at most 64 MiB per module and 256 MiB aggregate artifact bytes.

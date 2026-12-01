@@ -6,6 +6,12 @@
 //! or an equivalently authenticated local transport; this module never opens
 //! an unauthenticated socket itself.
 
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use std::time::{Duration, Instant};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest as ShaDigest, Sha256};
@@ -31,6 +37,10 @@ pub enum HandoffError {
     Transport(String),
     #[error("receiver rejected prepare: {0}")]
     Rejected(String),
+    #[error("handoff deadline exceeded")]
+    DeadlineExceeded,
+    #[error("handoff cancelled")]
+    Cancelled,
     #[error("receiver returned an invalid prepare decision: {0}")]
     InvalidDecision(String),
 }
@@ -200,6 +210,102 @@ pub trait HandoffTransport {
     fn prepare(&mut self, signed_request: &[u8]) -> Result<PrepareDecision, String>;
     fn append_chunk(&mut self, signed_chunk: &[u8]) -> Result<(), String>;
     fn activate(&mut self, signed_activation: &[u8]) -> Result<HandoffReceipt, String>;
+}
+
+/// Cloneable cancellation signal shared by the caller and a deadline-aware
+/// transport. Cancellation is cooperative; transports must check it between
+/// socket operations and while waiting for readiness.
+#[derive(Clone, Debug, Default)]
+pub struct HandoffCancellation(Arc<AtomicBool>);
+
+impl HandoffCancellation {
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+/// One monotonic deadline for the complete prepare/transfer/activate sequence.
+/// It is deliberately not reset for each chunk, preventing slow peers from
+/// extending a deployment indefinitely by making tiny amounts of progress.
+#[derive(Clone, Debug)]
+pub struct HandoffCallContext {
+    deadline: Instant,
+    cancellation: HandoffCancellation,
+}
+
+impl HandoffCallContext {
+    pub fn new(timeout: Duration, cancellation: HandoffCancellation) -> Result<Self, HandoffError> {
+        if timeout.is_zero() {
+            return Err(HandoffError::InvalidInput(
+                "handoff timeout must be non-zero".into(),
+            ));
+        }
+        let deadline = Instant::now()
+            .checked_add(timeout)
+            .ok_or_else(|| HandoffError::InvalidInput("handoff timeout is too large".into()))?;
+        Ok(Self {
+            deadline,
+            cancellation,
+        })
+    }
+
+    pub fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
+    pub fn remaining(&self) -> Result<Duration, HandoffError> {
+        self.check()?;
+        self.deadline
+            .checked_duration_since(Instant::now())
+            .ok_or(HandoffError::DeadlineExceeded)
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancellation.is_cancelled()
+    }
+
+    pub fn check(&self) -> Result<(), HandoffError> {
+        if self.is_cancelled() {
+            return Err(HandoffError::Cancelled);
+        }
+        if Instant::now() >= self.deadline {
+            return Err(HandoffError::DeadlineExceeded);
+        }
+        Ok(())
+    }
+}
+
+/// Deadline-aware transport contract. Implementations MUST apply the
+/// remaining duration to connect/read/write operations and observe cancellation.
+/// The sender checks the context before and after every call, but Rust cannot
+/// forcibly preempt a transport implementation that ignores this contract.
+pub trait DeadlineAwareHandoffTransport {
+    fn prepare_until(
+        &mut self,
+        signed_request: &[u8],
+        context: &HandoffCallContext,
+    ) -> Result<PrepareDecision, String>;
+    fn append_chunk_until(
+        &mut self,
+        signed_chunk: &[u8],
+        context: &HandoffCallContext,
+    ) -> Result<(), String>;
+    fn activate_until(
+        &mut self,
+        signed_activation: &[u8],
+        context: &HandoffCallContext,
+    ) -> Result<HandoffReceipt, String>;
+}
+
+/// Credentials and verifier used by one deployment operation.
+pub struct HandoffDeploymentAuth<'a> {
+    pub deployment_signer: &'a dyn HandoffSigner,
+    pub publisher_signer: &'a dyn HandoffSigner,
+    pub receipt_verifier: &'a dyn HandoffReceiptVerifier,
 }
 
 pub struct HandoffSender {
@@ -512,6 +618,115 @@ impl HandoffSender {
         validate_uuid(&receipt.nonce, "receipt nonce")?;
         let receipt_bytes = canonical_receipt(&receipt)?;
         if !receipt_verifier.verify_ed25519(
+            &receipt.issuer,
+            &receipt.subject,
+            &receipt.signer_key_id,
+            &receipt.audience,
+            &receipt_bytes,
+            &receipt.signature,
+        ) {
+            return Err(HandoffError::InvalidDecision(
+                "receiver receipt signature or identity could not be verified".into(),
+            ));
+        }
+        Ok(receipt)
+    }
+
+    /// Deadline- and cancellation-aware deployment path. A single monotonic
+    /// deadline covers the entire transfer, including all individual chunks.
+    /// Use this API for production transports; the legacy HandoffTransport
+    /// method above remains for source compatibility and cannot bound a
+    /// blocking implementation.
+    pub fn deploy_with_context(
+        &self,
+        artifacts: &[WasmArtifact],
+        auth: HandoffDeploymentAuth<'_>,
+        transport: &mut dyn DeadlineAwareHandoffTransport,
+        issued_at: u64,
+        context: &HandoffCallContext,
+    ) -> Result<HandoffReceipt, HandoffError> {
+        context.check()?;
+        let (request_id, prepare) = self.build_prepare(
+            artifacts,
+            auth.deployment_signer,
+            auth.publisher_signer,
+            issued_at,
+        )?;
+        context.check()?;
+        let decision = transport
+            .prepare_until(&prepare.bytes, context)
+            .map_err(HandoffError::Transport)?;
+        context.check()?;
+        verify_prepare_decision(
+            &decision,
+            &request_id,
+            &self.options.receipt_audience,
+            issued_at,
+            auth.receipt_verifier,
+        )?;
+        if !decision.accepted || decision.decision != "accepted" {
+            return Err(HandoffError::Rejected(
+                decision
+                    .rejection_code
+                    .unwrap_or_else(|| "unspecified".into()),
+            ));
+        }
+        let transfer_id = decision.transfer_id.ok_or_else(|| {
+            HandoffError::InvalidDecision("accepted decision omitted transfer_id".into())
+        })?;
+        if decision.chunk_size_bytes < 4096 || decision.chunk_size_bytes > MAX_CHUNK_BYTES {
+            return Err(HandoffError::InvalidDecision(
+                "receiver returned an invalid chunk size".into(),
+            ));
+        }
+        let sender = Self {
+            identity: self.identity.clone(),
+            options: self.options.clone(),
+            chunk_bytes: self.chunk_bytes.min(decision.chunk_size_bytes),
+        };
+        sender.for_each_chunk(
+            artifacts,
+            &transfer_id,
+            auth.deployment_signer,
+            issued_at,
+            |chunk| {
+                context.check()?;
+                transport
+                    .append_chunk_until(&chunk.bytes, context)
+                    .map_err(HandoffError::Transport)?;
+                context.check()
+            },
+        )?;
+        context.check()?;
+        let activation =
+            self.build_activation(&request_id, &transfer_id, auth.deployment_signer, issued_at)?;
+        // Activation is the remote commit point. Once a signed receipt is
+        // returned, verify it even if the local deadline elapsed during final
+        // response delivery; reporting timeout here could cause an unsafe
+        // blind retry of an already-activated release.
+        let receipt = transport
+            .activate_until(&activation.bytes, context)
+            .map_err(HandoffError::Transport)?;
+        if receipt.request_id != request_id
+            || receipt.deployment_id != self.options.deployment_id
+            || receipt.release_id != self.options.release_id
+            || receipt.state != "activated"
+            || receipt.audience != self.options.receipt_audience
+            || receipt.backend_id.is_empty()
+            || receipt.engine != "wasmtime"
+            || receipt.engine_version.is_empty()
+            || receipt.abi_profile.is_empty()
+            || receipt.expires_at <= receipt.issued_at
+        {
+            return Err(HandoffError::InvalidDecision(
+                "activation receipt does not match the requested release or backend contract"
+                    .into(),
+            ));
+        }
+        validate_uuid(&receipt.message_id, "receipt message_id")?;
+        validate_uuid(&receipt.nonce, "receipt nonce")?;
+        let receipt_bytes = canonical_receipt(&receipt)?;
+        if !auth.receipt_verifier.verify_ed25519(
             &receipt.issuer,
             &receipt.subject,
             &receipt.signer_key_id,
@@ -922,6 +1137,29 @@ mod tests {
             version: "1.0.0".into(),
             bytes: vec![0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00],
         }
+    }
+
+    #[test]
+    fn handoff_context_rejects_zero_timeout_and_observes_cancellation() {
+        let cancellation = HandoffCancellation::default();
+        assert!(HandoffCallContext::new(Duration::ZERO, cancellation.clone()).is_err());
+        let context =
+            HandoffCallContext::new(Duration::from_secs(1), cancellation.clone()).unwrap();
+        assert!(context.remaining().unwrap() > Duration::ZERO);
+        cancellation.cancel();
+        assert!(matches!(context.check(), Err(HandoffError::Cancelled)));
+    }
+
+    #[test]
+    fn handoff_context_enforces_monotonic_deadline() {
+        let context = HandoffCallContext {
+            deadline: Instant::now() - Duration::from_millis(1),
+            cancellation: HandoffCancellation::default(),
+        };
+        assert!(matches!(
+            context.check(),
+            Err(HandoffError::DeadlineExceeded)
+        ));
     }
 
     #[test]
