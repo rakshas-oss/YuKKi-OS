@@ -692,7 +692,8 @@ impl HandoffSender {
             issued_at,
             |chunk| {
                 context.check()?;
-                transport.append_chunk_until(&chunk.bytes, context)
+                transport
+                    .append_chunk_until(&chunk.bytes, context)
                     .map_err(HandoffError::Transport)?;
                 context.check()
             },
@@ -700,9 +701,9 @@ impl HandoffSender {
         context.check()?;
         let activation = self.build_activation(
             &request_id,
-                &transfer_id,
-                auth.deployment_signer,
-                issued_at,
+            &transfer_id,
+            auth.deployment_signer,
+            issued_at,
         )?;
         // Activation is the remote commit point. Once a signed receipt is
         // returned, verify it even if the local deadline elapsed during final
