@@ -38,6 +38,7 @@ pub mod stream_observation;
 pub mod stream_registry;
 pub mod stream_relay;
 pub mod wasm_composition;
+pub mod wasm_execution_contract;
 pub mod wasm_handoff;
 pub mod wasm_ingest;
 #[rustfmt::skip]
