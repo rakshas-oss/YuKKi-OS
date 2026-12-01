@@ -285,6 +285,13 @@ pub trait DeadlineAwareHandoffTransport {
         -> Result<HandoffReceipt, String>;
 }
 
+/// Credentials and verifier used by one deployment operation.
+pub struct HandoffDeploymentAuth<'a> {
+    pub deployment_signer: &'a dyn HandoffSigner,
+    pub publisher_signer: &'a dyn HandoffSigner,
+    pub receipt_verifier: &'a dyn HandoffReceiptVerifier,
+}
+
 pub struct HandoffSender {
     identity: HandoffIdentity,
     options: PrepareOptions,
@@ -535,7 +542,7 @@ impl HandoffSender {
             &request_id,
             &self.options.receipt_audience,
             issued_at,
-            receipt_verifier,
+            auth.receipt_verifier,
         )?;
         if !decision.accepted || decision.decision != "accepted" {
             return Err(HandoffError::Rejected(
@@ -562,7 +569,7 @@ impl HandoffSender {
         sender.for_each_chunk(
             artifacts,
             &transfer_id,
-            deployment_signer,
+            auth.deployment_signer,
             issued_at,
             |chunk| {
                 transport
@@ -594,7 +601,7 @@ impl HandoffSender {
         validate_uuid(&receipt.message_id, "receipt message_id")?;
         validate_uuid(&receipt.nonce, "receipt nonce")?;
         let receipt_bytes = canonical_receipt(&receipt)?;
-        if !receipt_verifier.verify_ed25519(
+        if !auth.receipt_verifier.verify_ed25519(
             &receipt.issuer,
             &receipt.subject,
             &receipt.signer_key_id,
@@ -618,16 +625,18 @@ impl HandoffSender {
     pub fn deploy_with_context(
         &self,
         artifacts: &[WasmArtifact],
-        deployment_signer: &dyn HandoffSigner,
-        publisher_signer: &dyn HandoffSigner,
+        auth: HandoffDeploymentAuth<'_>,
         transport: &mut dyn DeadlineAwareHandoffTransport,
-        receipt_verifier: &dyn HandoffReceiptVerifier,
         issued_at: u64,
         context: &HandoffCallContext,
     ) -> Result<HandoffReceipt, HandoffError> {
         context.check()?;
-        let (request_id, prepare) =
-            self.build_prepare(artifacts, deployment_signer, publisher_signer, issued_at)?;
+        let (request_id, prepare) = self.build_prepare(
+            artifacts,
+            auth.deployment_signer,
+            auth.publisher_signer,
+            issued_at,
+        )?;
         context.check()?;
         let decision = transport.prepare_until(&prepare.bytes, context)
             .map_err(HandoffError::Transport)?;
@@ -664,7 +673,7 @@ impl HandoffSender {
         )?;
         context.check()?;
         let activation = self.build_activation(
-            &request_id, &transfer_id, deployment_signer, issued_at,
+            &request_id, &transfer_id, auth.deployment_signer, issued_at,
         )?;
         // Activation is the remote commit point. Once a signed receipt is
         // returned, verify it even if the local deadline elapsed during final
