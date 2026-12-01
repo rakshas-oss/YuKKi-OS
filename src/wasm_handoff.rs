@@ -238,13 +238,22 @@ pub struct HandoffCallContext {
 }
 
 impl HandoffCallContext {
-    pub fn new(timeout: Duration, cancellation: HandoffCancellation) -> Result<Self, HandoffError> {
+    pub fn new(
+        timeout: Duration,
+        cancellation: HandoffCancellation,
+    ) -> Result<Self, HandoffError> {
         if timeout.is_zero() {
-            return Err(HandoffError::InvalidInput("handoff timeout must be non-zero".into()));
+            return Err(HandoffError::InvalidInput(
+                "handoff timeout must be non-zero".into(),
+            ));
         }
-        let deadline = Instant::now().checked_add(timeout)
+        let deadline = Instant::now()
+            .checked_add(timeout)
             .ok_or_else(|| HandoffError::InvalidInput("handoff timeout is too large".into()))?;
-        Ok(Self { deadline, cancellation })
+        Ok(Self {
+            deadline,
+            cancellation,
+        })
     }
 
     pub fn deadline(&self) -> Instant {
@@ -253,7 +262,8 @@ impl HandoffCallContext {
 
     pub fn remaining(&self) -> Result<Duration, HandoffError> {
         self.check()?;
-        self.deadline.checked_duration_since(Instant::now())
+        self.deadline
+            .checked_duration_since(Instant::now())
             .ok_or(HandoffError::DeadlineExceeded)
     }
 
@@ -277,12 +287,21 @@ impl HandoffCallContext {
 /// The sender checks the context before and after every call, but Rust cannot
 /// forcibly preempt a transport implementation that ignores this contract.
 pub trait DeadlineAwareHandoffTransport {
-    fn prepare_until(&mut self, signed_request: &[u8], context: &HandoffCallContext)
-        -> Result<PrepareDecision, String>;
-    fn append_chunk_until(&mut self, signed_chunk: &[u8], context: &HandoffCallContext)
-        -> Result<(), String>;
-    fn activate_until(&mut self, signed_activation: &[u8], context: &HandoffCallContext)
-        -> Result<HandoffReceipt, String>;
+    fn prepare_until(
+        &mut self,
+        signed_request: &[u8],
+        context: &HandoffCallContext,
+    ) -> Result<PrepareDecision, String>;
+    fn append_chunk_until(
+        &mut self,
+        signed_chunk: &[u8],
+        context: &HandoffCallContext,
+    ) -> Result<(), String>;
+    fn activate_until(
+        &mut self,
+        signed_activation: &[u8],
+        context: &HandoffCallContext,
+    ) -> Result<HandoffReceipt, String>;
 }
 
 /// Credentials and verifier used by one deployment operation.
@@ -542,7 +561,7 @@ impl HandoffSender {
             &request_id,
             &self.options.receipt_audience,
             issued_at,
-            auth.receipt_verifier,
+            receipt_verifier,
         )?;
         if !decision.accepted || decision.decision != "accepted" {
             return Err(HandoffError::Rejected(
@@ -569,7 +588,7 @@ impl HandoffSender {
         sender.for_each_chunk(
             artifacts,
             &transfer_id,
-            auth.deployment_signer,
+            deployment_signer,
             issued_at,
             |chunk| {
                 transport
@@ -601,7 +620,7 @@ impl HandoffSender {
         validate_uuid(&receipt.message_id, "receipt message_id")?;
         validate_uuid(&receipt.nonce, "receipt nonce")?;
         let receipt_bytes = canonical_receipt(&receipt)?;
-        if !auth.receipt_verifier.verify_ed25519(
+        if !receipt_verifier.verify_ed25519(
             &receipt.issuer,
             &receipt.subject,
             &receipt.signer_key_id,
@@ -615,7 +634,6 @@ impl HandoffSender {
         }
         Ok(receipt)
     }
-
 
     /// Deadline- and cancellation-aware deployment path. A single monotonic
     /// deadline covers the entire transfer, including all individual chunks.
@@ -638,11 +656,16 @@ impl HandoffSender {
             issued_at,
         )?;
         context.check()?;
-        let decision = transport.prepare_until(&prepare.bytes, context)
+        let decision = transport
+            .prepare_until(&prepare.bytes, context)
             .map_err(HandoffError::Transport)?;
         context.check()?;
         verify_prepare_decision(
-            &decision, &request_id, &self.options.receipt_audience, issued_at, receipt_verifier,
+            &decision,
+            &request_id,
+            &self.options.receipt_audience,
+            issued_at,
+            auth.receipt_verifier,
         )?;
         if !decision.accepted || decision.decision != "accepted" {
             return Err(HandoffError::Rejected(
@@ -663,7 +686,10 @@ impl HandoffSender {
             chunk_bytes: self.chunk_bytes.min(decision.chunk_size_bytes),
         };
         sender.for_each_chunk(
-            artifacts, &transfer_id, deployment_signer, issued_at,
+            artifacts,
+            &transfer_id,
+            auth.deployment_signer,
+            issued_at,
             |chunk| {
                 context.check()?;
                 transport.append_chunk_until(&chunk.bytes, context)
@@ -673,13 +699,17 @@ impl HandoffSender {
         )?;
         context.check()?;
         let activation = self.build_activation(
-            &request_id, &transfer_id, auth.deployment_signer, issued_at,
+            &request_id,
+                &transfer_id,
+                auth.deployment_signer,
+                issued_at,
         )?;
         // Activation is the remote commit point. Once a signed receipt is
         // returned, verify it even if the local deadline elapsed during final
         // response delivery; reporting timeout here could cause an unsafe
         // blind retry of an already-activated release.
-        let receipt = transport.activate_until(&activation.bytes, context)
+        let receipt = transport
+            .activate_until(&activation.bytes, context)
             .map_err(HandoffError::Transport)?;
         if receipt.request_id != request_id
             || receipt.deployment_id != self.options.deployment_id
@@ -693,15 +723,20 @@ impl HandoffSender {
             || receipt.expires_at <= receipt.issued_at
         {
             return Err(HandoffError::InvalidDecision(
-                "activation receipt does not match the requested release or backend contract".into(),
+                "activation receipt does not match the requested release or backend contract"
+                    .into(),
             ));
         }
         validate_uuid(&receipt.message_id, "receipt message_id")?;
         validate_uuid(&receipt.nonce, "receipt nonce")?;
         let receipt_bytes = canonical_receipt(&receipt)?;
-        if !receipt_verifier.verify_ed25519(
-            &receipt.issuer, &receipt.subject, &receipt.signer_key_id, &receipt.audience,
-            &receipt_bytes, &receipt.signature,
+        if !auth.receipt_verifier.verify_ed25519(
+            &receipt.issuer,
+            &receipt.subject,
+            &receipt.signer_key_id,
+            &receipt.audience,
+            &receipt_bytes,
+            &receipt.signature,
         ) {
             return Err(HandoffError::InvalidDecision(
                 "receiver receipt signature or identity could not be verified".into(),
@@ -1125,7 +1160,10 @@ mod tests {
             deadline: Instant::now() - Duration::from_millis(1),
             cancellation: HandoffCancellation::default(),
         };
-        assert!(matches!(context.check(), Err(HandoffError::DeadlineExceeded)));
+        assert!(matches!(
+            context.check(),
+            Err(HandoffError::DeadlineExceeded)
+        ));
     }
 
     #[test]
