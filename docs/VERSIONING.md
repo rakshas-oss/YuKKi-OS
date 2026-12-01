@@ -3,14 +3,22 @@
 ## Release state
 
 - **Latest published GitHub release:** [v6.23.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.23.0) (published 2026-11-28); no binary assets are manually attached.
-- **Native Cargo package source version:** 6.23.0.
-- **OCI image label:** 6.23.0; registry publication is separate.
+- **Native Cargo package source version:** 6.24.0 (release candidate; not yet published).
+- **OCI image label:** 6.24.0 candidate; registry publication is separate.
 - **Rust toolchain pin:** 1.98.1.
 - **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor, and WASI guest remain independently versioned at 0.1.0.
 - **External package publication:** crates.io is not claimed; GitHub Release publication and registry publication are separate.
 
 The v6.23.0 release is an additive feature release. It advances the native `yukkios` package and OCI image metadata for the native-browser crawler workflow and optional control-plane metric adoption. It does not change the separately versioned 0.1.0 browser/WASI workspace packages. The GitHub tag is published; crates.io and OCI registry publication are not implied.
+
+
+
+**Next candidate:** 6.24.0 is being prepared for the deadline-aware authenticated WASM handoff client. The latest published release remains v6.23.0 until the candidate passes the full native, protocol, packaging and cross-repository validation gates and is explicitly released.
+
+
+
+
 
 ## Version assessment
 
@@ -22,6 +30,18 @@ The published v6.23.0 native package source includes the following additive user
 - The browser-WASM workspace discovers the node-local observation streams separately from YKMC media and validates adopted records in its Rust WASM core.
 
 These are additive native/browser and gateway-surface capabilities and justify a minor version increment from 6.22.x to 6.23.0. No existing YKMC, BRK1, BRK2, NXR1, or WSM1 wire identity is intentionally changed.
+
+### v6.24.0 candidate assessment
+
+The proposed 6.24.0 release is an additive API feature release:
+
+- `HandoffCallContext` supplies one monotonic deadline across prepare, chunk transfer and activation.
+- `HandoffCancellation` is cloneable so callers can request cancellation from another task or thread.
+- `DeadlineAwareHandoffTransport` and `HandoffSender::deploy_with_context` make remaining-time and cancellation requirements explicit while retaining the legacy API.
+- The receiver's signed activation receipt remains authoritative at the remote commit point; a late receipt must not trigger an automatic blind retry.
+- No existing YKMC, BRK1, BRK2, NXR1 or WSM1 wire identity is changed.
+
+This is cooperative transport-level cancellation, not forcible preemption. The transport implementation must enforce socket-level deadlines and cancellation-aware I/O. The legacy synchronous transport cannot bound an indefinitely blocking implementation. The candidate does not change the independently versioned 0.1.0 browser/WASI workspace packages.
 
 ## Compatibility, privacy, and security boundaries
 
@@ -54,6 +74,10 @@ The v6.23.0 Git tag and GitHub Release were published on 2026-11-28. The release
 10. After the required checks pass and the release commit is approved, publish the next intended tag and GitHub Release. Verify crates.io and OCI registry publication separately.
 
 ## Published release history
+
+- v6.24.0 — release candidate only; deadline-aware authenticated WASM handoff client. Not yet tagged or published.
+
+
 
 - v6.23.0 — published 2026-11-28; native-browser crawler utility, extractive summary navigation, optional authenticated numeric metric publishing, and browser-WASM observation adoption. No manually attached binary assets.
 - v6.22.1 — published 2026-11-27; NDJSON final-record test and Rust formatting maintenance. Native/browser/WASI archives and SHA256SUMS are attached to the GitHub Release.

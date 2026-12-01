@@ -32,6 +32,10 @@ fetch loop, or UI event thread. Run it on a bounded application-owned I/O task
 pool. The transport must use actual socket deadlines and cancellation-aware
 readiness; checking the clock only after a blocking call is insufficient.
 
+## Release candidate 6.24.0
+
+The deadline-aware handoff client is available through `HandoffSender::deploy_with_context` and `DeadlineAwareHandoffTransport`. This does not create a transport implementation: production adapters remain responsible for authenticated peer identity, finite socket connect/read/write deadlines, and cancellation-aware I/O. The legacy synchronous API remains source-compatible but cannot bound an indefinitely blocking transport.
+
 ## Existing crawler and processor isolation
 
 Keep existing controls intact: bounded crawl event queues, bounded per-crawl
