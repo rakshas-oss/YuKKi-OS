@@ -6,13 +6,17 @@
 //! or an equivalently authenticated local transport; this module never opens
 //! an unauthenticated socket itself.
 
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use std::time::{Duration, Instant};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest as ShaDigest, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
-use std::time::{Duration, Instant};
 
 pub const HANDOFF_CONTRACT: &str = "wasm-handoff/1";
 pub const WASM_CORE_FORMAT: &str = "wasm-core-1";
@@ -243,7 +247,9 @@ impl HandoffCallContext {
         Ok(Self { deadline, cancellation })
     }
 
-    pub fn deadline(&self) -> Instant { self.deadline }
+    pub fn deadline(&self) -> Instant {
+        self.deadline
+    }
 
     pub fn remaining(&self) -> Result<Duration, HandoffError> {
         self.check()?;
@@ -251,11 +257,17 @@ impl HandoffCallContext {
             .ok_or(HandoffError::DeadlineExceeded)
     }
 
-    pub fn is_cancelled(&self) -> bool { self.cancellation.is_cancelled() }
+    pub fn is_cancelled(&self) -> bool {
+        self.cancellation.is_cancelled()
+    }
 
     pub fn check(&self) -> Result<(), HandoffError> {
-        if self.is_cancelled() { return Err(HandoffError::Cancelled); }
-        if Instant::now() >= self.deadline { return Err(HandoffError::DeadlineExceeded); }
+        if self.is_cancelled() {
+            return Err(HandoffError::Cancelled);
+        }
+        if Instant::now() >= self.deadline {
+            return Err(HandoffError::DeadlineExceeded);
+        }
         Ok(())
     }
 }
@@ -616,6 +628,7 @@ impl HandoffSender {
         context.check()?;
         let (request_id, prepare) =
             self.build_prepare(artifacts, deployment_signer, publisher_signer, issued_at)?;
+        context.check()?;
         let decision = transport.prepare_until(&prepare.bytes, context)
             .map_err(HandoffError::Transport)?;
         context.check()?;
@@ -653,9 +666,12 @@ impl HandoffSender {
         let activation = self.build_activation(
             &request_id, &transfer_id, deployment_signer, issued_at,
         )?;
+        // Activation is the remote commit point. Once a signed receipt is
+        // returned, verify it even if the local deadline elapsed during final
+        // response delivery; reporting timeout here could cause an unsafe
+        // blind retry of an already-activated release.
         let receipt = transport.activate_until(&activation.bytes, context)
             .map_err(HandoffError::Transport)?;
-        context.check()?;
         if receipt.request_id != request_id
             || receipt.deployment_id != self.options.deployment_id
             || receipt.release_id != self.options.release_id
