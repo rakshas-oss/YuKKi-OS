@@ -4,6 +4,8 @@ The published v6.23.0 release includes the native-browser crawler result workflo
 
 The 6.24.0 candidate adds a deadline-aware authenticated WASM handoff client. `HandoffCallContext` carries one monotonic deadline and a cloneable cancellation signal across prepare, chunk transfer and activation. `HandoffSender::deploy_with_context` uses `DeadlineAwareHandoffTransport`; transport implementations must apply remaining time to socket operations and stop on cancellation. The legacy `deploy` API remains available but cannot bound a blocking transport. This is a client contract, not a built-in socket transport or hard preemption mechanism. See [execution latency isolation](EXECUTION_LATENCY_ISOLATION.md).
 
+The 6.24.0 candidate adds a deadline-aware authenticated WASM handoff client. `HandoffCallContext` carries one monotonic deadline and a cloneable cancellation signal across prepare, chunk transfer and activation. `HandoffSender::deploy_with_context` uses `DeadlineAwareHandoffTransport`; transport implementations must apply remaining time to socket operations and stop on cancellation. The legacy `deploy` API remains available but cannot bound a blocking transport. This is a client contract, not a built-in socket transport or hard preemption mechanism. See [execution latency isolation](EXECUTION_LATENCY_ISOLATION.md).
+
 ## Incremental multivariate stream observations
 
 The native yukkios::stream_observation module exposes NdjsonObservationDecoder
