@@ -7,6 +7,7 @@
 //! consumer side, outside producer paths.
 
 use std::{
+    cell::Cell,
     hash::{Hash, Hasher},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -19,6 +20,15 @@ pub const MAX_HISTORY_BATCH: usize = 64;
 const PRODUCER_LANES: usize = 16;
 const CRITICAL_PER_LANE: usize = CRITICAL_CAPACITY / PRODUCER_LANES;
 const NORMAL_PER_LANE: usize = NORMAL_CAPACITY / PRODUCER_LANES;
+
+thread_local! {
+    // Hash the OS thread identifier once, not on every event publication.
+    static PRODUCER_LANE: Cell<usize> = {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::thread::current().id().hash(&mut hasher);
+        Cell::new(hasher.finish() as usize % PRODUCER_LANES)
+    };
+}
 
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -210,9 +220,7 @@ impl FailureHistory {
     }
 
     fn producer_lane(&self) -> usize {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        std::thread::current().id().hash(&mut hasher);
-        hasher.finish() as usize % PRODUCER_LANES
+        PRODUCER_LANE.with(Cell::get)
     }
 
     pub fn record(&self, kind: FailureKind, code: u16) -> u64 {
