@@ -5,9 +5,9 @@
 //! Output is YCR1: magic, input bytes (u32 LE), link count (u16 LE),
 //! title length (u16 LE), title bytes, then repeated (u16 LE length, href bytes).
 
-use core::slice;
 #[cfg(target_arch = "wasm32")]
 use core::panic::PanicInfo;
+use core::slice;
 
 const INPUT_CAP: usize = 1_048_576;
 const OUTPUT_CAP: usize = 300_000;
