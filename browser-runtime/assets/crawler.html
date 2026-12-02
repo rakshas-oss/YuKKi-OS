@@ -71,6 +71,12 @@
     <div id="results" aria-live="polite"><p class="muted">Results will appear here as pages finish extraction.</p></div>
   </section>
 
+  <section class="panel" aria-labelledby="run-history-heading">
+    <h2 id="run-history-heading">Run history</h2>
+    <p class="muted">Session-only diagnostic events. Callback closures and captured page state are never stored here.</p>
+    <ol id="run-history" aria-live="polite"><li class="muted">No run diagnostics recorded.</li></ol>
+  </section>
+
   <script>
     const $ = (id) => document.getElementById(id);
     const send = (message) => window.ipc.postMessage(JSON.stringify(message));
@@ -79,7 +85,13 @@
     const status = $("status");
     const results = $("results");
     const metrics = $("metrics");
+    const runHistory = $("run-history");
+    const MAX_RESULT_CARDS = 200;
+    const MAX_HISTORY_ROWS = 64;
     let received = 0;
+    let activeRunId = null;
+    let lastDropSummary = "";
+    const seenDiagnosticSequences = new Set();
 
     function lines(value) {
       return value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
@@ -166,14 +178,65 @@
 
     window.yukkiCrawler = {
       append(event) {
+        if (event.run_id !== undefined) {
+          const incomingRunId = String(event.run_id);
+          if (event.run_start === true) {
+            activeRunId = incomingRunId;
+          } else if (activeRunId !== null && incomingRunId !== activeRunId) {
+            return;
+          }
+        }
         if (event.kind === "status") {
           status.textContent = event.message;
           return;
         }
+        if (event.kind === "diagnostics" && Array.isArray(event.events)) {
+          if (runHistory.children.length === 1 &&
+              runHistory.firstElementChild.classList.contains("muted")) {
+            runHistory.replaceChildren();
+          }
+          for (const record of event.events.slice(0, MAX_HISTORY_ROWS)) {
+            if (!record || typeof record.kind !== "string") continue;
+            const sequence = String(record.sequence ?? 0);
+            if (seenDiagnosticSequences.has(sequence)) continue;
+            seenDiagnosticSequences.add(sequence);
+            const row = document.createElement("li");
+            row.dataset.sequence = sequence;
+            row.textContent = [
+              "Run " + String(record.run_id ?? 0),
+              "event " + String(record.sequence ?? 0),
+              record.kind,
+              "code " + String(record.code ?? 0),
+              record.critical === true ? "critical" : "ordinary"
+            ].join(" · ");
+            runHistory.append(row);
+          }
+          const drops = String(event.dropped_critical ?? 0) + "/" +
+            String(event.dropped_normal ?? 0);
+          if (((event.dropped_critical ?? 0) > 0 || (event.dropped_normal ?? 0) > 0) &&
+              drops !== lastDropSummary) {
+            const row = document.createElement("li");
+            row.textContent = "History writes dropped (critical / ordinary): " + drops;
+            runHistory.append(row);
+            lastDropSummary = drops;
+          }
+          while (runHistory.children.length > MAX_HISTORY_ROWS) {
+            const oldest = runHistory.firstElementChild;
+            if (oldest.dataset.sequence) {
+              seenDiagnosticSequences.delete(oldest.dataset.sequence);
+            }
+            oldest.remove();
+          }
+          return;
+        }
+        if (event.kind === "history_flush") return;
         if (event.kind === "page") {
           if (received === 0) results.replaceChildren();
           received += 1;
           results.append(makeResult(event.page));
+          while (results.children.length > MAX_RESULT_CARDS) {
+            results.firstElementChild.remove();
+          }
           metrics.textContent = received + " page(s) received. Crawl is still running…";
           status.textContent = "Crawling · " + received + " page(s) processed";
           return;

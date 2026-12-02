@@ -1,58 +1,78 @@
 # Browser failure history and signal bounds
 
-The crawler browser keeps executable callback objects separate from diagnostics.
-A closure, function pointer, JavaScript `Error`, stack, page body, URL, credential,
-or captured runtime object must never be retained in run history.
+The browser keeps executable callbacks separate from diagnostics. JavaScript DOM
+listener closures remain attached only to their live page elements. Native and
+browser diagnostics store bounded metadata only: run identifiers, sequence
+numbers, event categories and numeric codes. They never retain callback objects,
+function pointers, captured environments, JavaScript Error objects, stacks,
+page bodies, URLs, credentials, or arbitrary error text.
 
-## Native runtime history
+## Native crawler run history
 
-`browser-runtime/src/failure_history.rs` provides a fixed 256-slot atomic ring.
-Each slot is one `AtomicU64`; producers publish only a sequence number, a small
-failure category, and a 16-bit code. Publication allocates nothing, takes no
-mutex, and never waits. The consumer snapshots at most 256 compact records.
-Concurrent readers may miss a slot being overwritten, but cannot observe a
-partially written payload. Generation tags prevent a delayed producer from
-replacing a newer record.
+`browser-runtime/src/failure_history.rs` implements two independent bounded
+multi-producer rings: 32 reserved critical slots for native panics and WASM
+traps, and 256 ordinary slots for lifecycle, page-failure, rejection and
+overflow events. Each slot uses atomic fields and a generation tag. A producer
+claims a slot with one compare-exchange; it does not wait or spin. A delayed or
+duplicate generation cannot replace a newer published record. Contended writes
+are dropped and counted separately for critical and ordinary lanes, so an
+ordinary signal flood cannot consume reserved fault capacity.
 
-The ring intentionally overwrites old records when full. It is diagnostic
-history, not a work queue and not a delivery guarantee. Critical fault reporting
-must never be used as a control-flow dependency.
+Each record has a monotonic sequence and a native-assigned crawl run ID. IDs are
+not accepted from browser messages and are never used as execution authority.
+The crawler host records run start/completion/failure, page-level extraction
+failures, caught task panics and Wasmtime trap/fuel errors. The browser utility
+shows the latest 64 diagnostic entries, de-duplicates repeated snapshots, and
+displays lane-specific drop counts.
 
-## Browser-side bounds
+The history is in memory for the browser process. It is best-effort diagnostics,
+not a durable audit log, not a control-flow dependency and not a guarantee that
+every event survives saturation. Critical entries are prioritized when a
+bounded UI batch is selected.
 
-The browser-WASM utility applies independent limits:
-- Gateway JSON response: 2 MiB, enforced while streaming.
-- Browser WASM module: 4 MiB, enforced while streaming.
-- Stream descriptors: 128; data-stream descriptors: 128.
-- Chunk results: 8; observation results: no more than the requested limit (at
-  most 128).
-- Browser diagnostic metadata: latest 64 records, categorical fields only.
+## Panic and lifecycle handling
 
-Malformed or oversized responses are rejected before DOM fan-out. Do not
-increase these ceilings without corresponding gateway-side limits and
-adversarial tests. A missing or incorrect Content-Length is not trusted.
+The crawler guest panic handler traps immediately rather than spinning until the
+Wasmtime fuel budget is consumed. The native process panic hook records a
+metadata-only panic signal, setup unwinds are caught, task panics are captured
+through Tokio join results, and WASM/fuel/trap failures are classified against
+the active run ID. An RAII guard resets the crawler-running flag if the outer
+worker exits unexpectedly and queues a final history refresh. Callback
+closures are not moved into history.
 
-## Signal and trap behavior
+Every page, status, publish and terminal crawler event is tagged with its
+native run ID. The browser utility changes its active ID only on an explicit
+run-start event and drops late events belonging to an earlier run. The
+history-flush wake-up contains no page payload and is handled separately from
+run-scoped data.
 
-Native document-title signals are truncated to 512 UTF-8 bytes and coalesced
-to at most one event per 100 ms process-wide. Rejected or coalesced signals
-increment compact failure history. The crawler WASM panic handler traps
-immediately rather than spinning until fuel exhaustion; the Wasmtime host must
-classify the trap and attach it to the corresponding run ID.
+## IPC and event boundaries
 
-## Remaining integration requirements
+Crawler utility IPC bodies remain capped at 16 KiB; toolbar IPC bodies remain
+capped at 4 KiB. Both message structs reject unknown fields. Native validation
+enforces action-specific field shapes, seed/domain counts, page limits, URL
+sizes, summary field limits, hexadecimal digest shape (or an empty digest when
+the page has no digest), and at most eight bounded links.
 
-- Attach a monotonic run ID and sequence to every crawler IPC event before
-  enabling cross-tab history presentation.
-- Reject unknown IPC fields and enforce action-specific schemas at the native
-  boundary; never treat a browser-provided run ID as authority.
-- Keep browser callback closures scoped to the page lifecycle. Remove listeners
-  and stop timers on disconnect/pagehide; never serialize or retain closures.
-- Add end-to-end Wasmtime trap-to-run-history plumbing in the host runner. The
-  current atomic ring is a native browser-runtime primitive and the browser
-  JavaScript ring is local diagnostic metadata; neither is a substitute for
-  host-side guest-trap classification.
-- Run native concurrency tests, browser-WASM tests, crawler guest tests, and
-  adversarial oversized-message/title-flood tests before merging.
+Before delivery to the WebView, crawler page event fields are UTF-8 safely
+truncated, links are capped at eight, and the serialized event is rejected
+above 16 KiB. Document-title signals are limited to 512 UTF-8 bytes and
+coalesced to at most one event per 100 ms process-wide. The crawler utility
+retains at most 200 result cards and 64 diagnostic rows; removing old result
+cards also detaches their event listeners.
+
+## Browser-WASM gateway bounds
+
+The separate browser-WASM client enforces a 2 MiB streamed gateway JSON ceiling,
+a 4 MiB streamed verifier module ceiling, no more than 512 response fragments,
+at most 128 stream descriptors and 128 data-stream descriptors, at most eight
+media chunks, and no more observations than the requested limit (up to 128).
+The client fails closed when streaming response support is unavailable rather
+than buffering an unbounded fallback body.
+
+These limits defend the browser/DOM boundary against oversized or extraneous
+signals and reduce amplification risk. They do not claim that an OOB exploit
+was demonstrated; Rust/WASM pointer and fixed-buffer validation remains a
+separate protection layer.
 
 No YKMC, BRK1/BRK2, NXR1, WSM1, or crawler wire identity is changed.

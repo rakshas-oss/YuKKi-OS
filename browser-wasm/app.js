@@ -38,6 +38,7 @@ let readInFlight = false;
 
 const MAX_GATEWAY_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_WASM_MODULE_BYTES = 4 * 1024 * 1024;
+const MAX_RESPONSE_CHUNKS = 512;
 const MAX_STREAM_DESCRIPTORS = 128;
 const MAX_DATA_STREAM_DESCRIPTORS = 128;
 const MAX_FAILURE_HISTORY = 64;
@@ -62,9 +63,7 @@ async function readBoundedBytes(response, maxBytes) {
     throw new Error("Binary response exceeds the configured byte ceiling.");
   }
   if (!response.body || typeof response.body.getReader !== "function") {
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > maxBytes) throw new Error("Binary response exceeds the configured byte ceiling.");
-    return bytes;
+    throw new Error("Streaming response support is required to enforce the response byte ceiling.");
   }
   const reader = response.body.getReader();
   const chunks = [];
@@ -73,6 +72,10 @@ async function readBoundedBytes(response, maxBytes) {
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
+      if (chunks.length >= MAX_RESPONSE_CHUNKS) {
+        await reader.cancel();
+        throw new Error("Response contains too many streamed fragments.");
+      }
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel();
@@ -98,9 +101,7 @@ async function readBoundedText(response, maxBytes) {
     throw new Error("Gateway response exceeds the configured byte ceiling.");
   }
   if (!response.body || typeof response.body.getReader !== "function") {
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > maxBytes) throw new Error("Response exceeds the configured byte ceiling.");
-    return new TextDecoder().decode(bytes);
+    throw new Error("Streaming response support is required to enforce the response byte ceiling.");
   }
   const reader = response.body.getReader();
   const chunks = [];
@@ -109,6 +110,10 @@ async function readBoundedText(response, maxBytes) {
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
+      if (chunks.length >= MAX_RESPONSE_CHUNKS) {
+        await reader.cancel();
+        throw new Error("Response contains too many streamed fragments.");
+      }
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel();

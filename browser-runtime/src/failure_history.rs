@@ -1,39 +1,153 @@
-//! Fixed-size, allocation-free diagnostic history for browser runtime failures.
+//! Fixed-size, non-blocking crawler diagnostics.
 //!
-//! Producers publish compact numeric records only. Executable closures, pointers,
-//! strings, URLs, page contents and captured state are deliberately excluded.
-//! Each slot is one AtomicU64, so concurrent producers and readers never race on
-//! non-atomic payload memory. A sequence tag detects overwritten/torn snapshots.
+//! The bounded rings retain numeric metadata only. They never retain callback
+//! closures, pointers, strings, page content, URLs, credentials, or captures.
+//! Each slot uses atomic fields plus a generation tag so concurrent snapshots
+//! cannot observe a partially published record and delayed writers cannot
+//! replace newer generations.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub const HISTORY_CAPACITY: usize = 256;
-const KIND_BITS: u64 = 8;
-const CODE_BITS: u64 = 16;
-const VALUE_MASK: u64 = (1 << CODE_BITS) - 1;
+use serde::Serialize;
+
+pub const CRITICAL_CAPACITY: usize = 32;
+pub const NORMAL_CAPACITY: usize = 256;
+pub const MAX_HISTORY_BATCH: usize = 64;
 
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FailureKind {
-    Panic = 1,
-    WasmTrap = 2,
-    CallbackRejected = 3,
-    MessageRejected = 4,
-    Timeout = 5,
-    QueueOverflow = 6,
-    BoundsViolation = 7,
+    RunStarted = 1,
+    RunCompleted = 2,
+    RunFailed = 3,
+    PageFailed = 4,
+    Panic = 5,
+    WasmTrap = 6,
+    CallbackRejected = 7,
+    MessageRejected = 8,
+    Timeout = 9,
+    QueueOverflow = 10,
+    BoundsViolation = 11,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+impl FailureKind {
+    fn from_u8(value: u8) -> Option<Self> {
+        Some(match value {
+            1 => Self::RunStarted,
+            2 => Self::RunCompleted,
+            3 => Self::RunFailed,
+            4 => Self::PageFailed,
+            5 => Self::Panic,
+            6 => Self::WasmTrap,
+            7 => Self::CallbackRejected,
+            8 => Self::MessageRejected,
+            9 => Self::Timeout,
+            10 => Self::QueueOverflow,
+            11 => Self::BoundsViolation,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct FailureRecord {
     pub sequence: u64,
+    pub run_id: u64,
     pub kind: FailureKind,
     pub code: u16,
+    pub critical: bool,
+}
+
+struct Slot {
+    generation: AtomicU64,
+    sequence: AtomicU64,
+    run_id: AtomicU64,
+    metadata: AtomicU64,
+}
+
+impl Slot {
+    const fn new() -> Self {
+        Self {
+            generation: AtomicU64::new(0),
+            sequence: AtomicU64::new(0),
+            run_id: AtomicU64::new(0),
+            metadata: AtomicU64::new(0),
+        }
+    }
+
+    /// One-CAS, fail-closed publication. A contended or stale producer drops
+    /// its record rather than spinning or overwriting a newer generation.
+    fn publish(
+        &self,
+        generation: u64,
+        sequence: u64,
+        run_id: u64,
+        kind: FailureKind,
+        code: u16,
+    ) -> bool {
+        let generation_tag = generation.wrapping_add(1);
+        let committed_tag = generation_tag.wrapping_shl(1);
+        let writing_tag = committed_tag | 1;
+        let observed = self.generation.load(Ordering::Acquire);
+
+        if observed & 1 != 0 || observed >> 1 >= generation_tag {
+            return false;
+        }
+        if self
+            .generation
+            .compare_exchange(
+                observed,
+                writing_tag,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_err()
+        {
+            return false;
+        }
+
+        self.sequence.store(sequence, Ordering::Relaxed);
+        self.run_id.store(run_id, Ordering::Relaxed);
+        let metadata = ((kind as u64) << 16) | u64::from(code);
+        self.metadata.store(metadata, Ordering::Relaxed);
+        self.generation.store(committed_tag, Ordering::Release);
+        true
+    }
+
+    fn snapshot(&self, critical: bool) -> Option<FailureRecord> {
+        let before = self.generation.load(Ordering::Acquire);
+        if before == 0 || before & 1 != 0 {
+            return None;
+        }
+
+        let sequence = self.sequence.load(Ordering::Relaxed);
+        let run_id = self.run_id.load(Ordering::Relaxed);
+        let metadata = self.metadata.load(Ordering::Relaxed);
+        let after = self.generation.load(Ordering::Acquire);
+        if before != after {
+            return None;
+        }
+
+        let kind = FailureKind::from_u8((metadata >> 16) as u8)?;
+        Some(FailureRecord {
+            sequence,
+            run_id,
+            kind,
+            code: (metadata & 0xffff) as u16,
+            critical,
+        })
+    }
 }
 
 pub struct FailureHistory {
-    next: AtomicU64,
-    slots: [AtomicU64; HISTORY_CAPACITY],
+    next_sequence: AtomicU64,
+    critical_generation: AtomicU64,
+    normal_generation: AtomicU64,
+    dropped_critical: AtomicU64,
+    dropped_normal: AtomicU64,
+    critical: [Slot; CRITICAL_CAPACITY],
+    normal: [Slot; NORMAL_CAPACITY],
 }
 
 impl Default for FailureHistory {
@@ -45,13 +159,17 @@ impl Default for FailureHistory {
 impl FailureHistory {
     pub const fn new() -> Self {
         Self {
-            next: AtomicU64::new(0),
-            slots: [const { AtomicU64::new(0) }; HISTORY_CAPACITY],
+            next_sequence: AtomicU64::new(0),
+            critical_generation: AtomicU64::new(0),
+            normal_generation: AtomicU64::new(0),
+            dropped_critical: AtomicU64::new(0),
+            dropped_normal: AtomicU64::new(0),
+            critical: [const { Slot::new() }; CRITICAL_CAPACITY],
+            normal: [const { Slot::new() }; NORMAL_CAPACITY],
         }
     }
 
-    /// Publish a compact record without allocation, locks, or waiting.
-    /// Slots contain only scalar metadata; callers must not pass secrets or pointers.
+    /// Records a process-level event in the ordinary lane (run_id = 0).
     pub fn record(&self, kind: FailureKind, code: u16) -> u64 {
         let sequence = self.next.fetch_add(1, Ordering::Relaxed);
         let packed = ((sequence + 1) << (KIND_BITS + CODE_BITS))
@@ -61,8 +179,7 @@ impl FailureHistory {
         sequence
     }
 
-    /// Snapshot the newest records in sequence order. Concurrent overwrite may
-    /// omit an entry, but cannot expose partially written data or block a producer.
+    /// Copies the newest bounded records on the consumer/UI side.
     pub fn snapshot(&self) -> Vec<FailureRecord> {
         let end = self.next.load(Ordering::Acquire);
         let start = end.saturating_sub(HISTORY_CAPACITY as u64);
@@ -72,76 +189,142 @@ impl FailureHistory {
             if packed >> (KIND_BITS + CODE_BITS) != sequence + 1 {
                 continue;
             }
-            let kind = match ((packed >> CODE_BITS) & 0xff) as u8 {
-                1 => FailureKind::Panic,
-                2 => FailureKind::WasmTrap,
-                3 => FailureKind::CallbackRejected,
-                4 => FailureKind::MessageRejected,
-                5 => FailureKind::Timeout,
-                6 => FailureKind::QueueOverflow,
-                7 => FailureKind::BoundsViolation,
-                _ => continue,
-            };
-            records.push(FailureRecord {
-                sequence,
-                kind,
-                code: (packed & VALUE_MASK) as u16,
-            });
         }
-        records
+
+        if critical.len() > limit {
+            let discard = critical.len() - limit;
+            critical.drain(..discard).for_each(drop);
+        }
+        let ordinary_limit = limit.saturating_sub(critical.len());
+        if ordinary.len() > ordinary_limit {
+            let discard = ordinary.len() - ordinary_limit;
+            ordinary.drain(..discard).for_each(drop);
+        }
+        critical.extend(ordinary);
+        critical.sort_unstable_by_key(|record| record.sequence);
+        critical
     }
 
-    pub fn capacity(&self) -> usize {
-        HISTORY_CAPACITY
+    pub fn dropped_counts(&self) -> (u64, u64) {
+        (
+            self.dropped_critical.load(Ordering::Relaxed),
+            self.dropped_normal.load(Ordering::Relaxed),
+        )
+    }
+
+    pub const fn capacity(&self) -> usize {
+        CRITICAL_CAPACITY + NORMAL_CAPACITY
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{collections::HashSet, sync::Arc, thread};
 
     #[test]
-    fn retains_only_the_newest_bounded_records() {
+    fn ordinary_history_cannot_consume_reserved_critical_slots() {
         let history = FailureHistory::new();
-        for code in 0..(HISTORY_CAPACITY as u16 + 10) {
-            history.record(FailureKind::WasmTrap, code);
+        for code in 0..600 {
+            history.record(FailureKind::MessageRejected, code);
         }
+        let critical_sequence =
+            history.record_for_run(77, FailureKind::WasmTrap, 9, true);
         let records = history.snapshot();
-        assert_eq!(records.len(), HISTORY_CAPACITY);
-        assert_eq!(records.first().unwrap().sequence, 10);
-        assert_eq!(records.last().unwrap().sequence, 265);
+
+        assert!(records.len() <= history.capacity());
+        assert!(records.iter().any(|record| {
+            record.sequence == critical_sequence
+                && record.run_id == 77
+                && record.kind == FailureKind::WasmTrap
+                && record.critical
+        }));
+        assert!(records.iter().filter(|record| !record.critical).count() <= NORMAL_CAPACITY);
+        assert!(records.iter().filter(|record| record.critical).count() <= CRITICAL_CAPACITY);
     }
 
     #[test]
-    fn records_are_compact_and_do_not_retain_payloads() {
+    fn latest_batch_prioritizes_reserved_critical_faults() {
         let history = FailureHistory::new();
-        history.record(FailureKind::MessageRejected, 0x1234);
-        assert_eq!(
-            history.snapshot(),
-            vec![FailureRecord {
-                sequence: 0,
-                kind: FailureKind::MessageRejected,
-                code: 0x1234
-            }]
-        );
+        history.record_for_run(5, FailureKind::WasmTrap, 9, true);
+        for run in 0..200 {
+            history.record_for_run(run, FailureKind::PageFailed, 0, false);
+        }
+
+        let batch = history.snapshot_latest(MAX_HISTORY_BATCH);
+        assert_eq!(batch.len(), MAX_HISTORY_BATCH);
+        assert!(batch.iter().any(|record| {
+            record.run_id == 5 && record.kind == FailureKind::WasmTrap && record.critical
+        }));
+        assert!(batch.windows(2).all(|pair| pair[0].sequence < pair[1].sequence));
     }
 
     #[test]
-    fn concurrent_producers_do_not_corrupt_slots() {
-        let history = std::sync::Arc::new(FailureHistory::new());
-        let threads: Vec<_> = (0..8)
+    fn duplicate_generation_cannot_rewrite_a_published_slot() {
+        let slot = Slot::new();
+        assert!(slot.publish(7, 70, 7, FailureKind::WasmTrap, 1));
+        assert!(!slot.publish(7, 71, 8, FailureKind::Panic, 2));
+        let record = slot.snapshot(true).expect("original slot record remains");
+        assert_eq!(record.sequence, 70);
+        assert_eq!(record.run_id, 7);
+    }
+
+    #[test]
+    fn a_delayed_writer_cannot_overwrite_a_newer_slot_generation() {
+        let slot = Slot::new();
+        assert!(slot.publish(256, 900, 88, FailureKind::WasmTrap, 7));
+        assert!(!slot.publish(0, 1, 11, FailureKind::Panic, 2));
+        let record = slot.snapshot(true).expect("new generation remains published");
+        assert_eq!(record.sequence, 900);
+        assert_eq!(record.run_id, 88);
+        assert_eq!(record.kind, FailureKind::WasmTrap);
+    }
+
+    #[test]
+    fn latest_snapshot_keeps_run_ids_and_sequence_order() {
+        let history = FailureHistory::new();
+        history.record_for_run(10, FailureKind::RunStarted, 0, false);
+        history.record_for_run(10, FailureKind::RunCompleted, 0, false);
+        let records = history.snapshot_latest(MAX_HISTORY_BATCH);
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].run_id, 10);
+        assert_eq!(records[0].kind, FailureKind::RunStarted);
+        assert_eq!(records[1].kind, FailureKind::RunCompleted);
+        assert!(records[0].sequence < records[1].sequence);
+    }
+
+    #[test]
+    fn concurrent_producers_publish_only_consistent_bounded_records() {
+        let history = Arc::new(FailureHistory::new());
+        let workers: Vec<_> = (0..8)
             .map(|worker| {
-                let history = history.clone();
-                std::thread::spawn(move || {
-                    for i in 0..1000 {
-                        history.record(FailureKind::CallbackRejected, (worker * 1000 + i) as u16);
+                let history = Arc::clone(&history);
+                thread::spawn(move || {
+                    for index in 0..1000 {
+                        history.record_for_run(
+                            worker + 1,
+                            FailureKind::CallbackRejected,
+                            index as u16,
+                            false,
+                        );
                     }
                 })
             })
             .collect();
-        for thread in threads {
-            thread.join().unwrap();
+        for worker in workers {
+            worker.join().expect("producer thread must finish");
         }
-        assert_eq!(history.snapshot().len(), HISTORY_CAPACITY);
+
+        let records = history.snapshot();
+        let mut sequences = HashSet::new();
+        assert!(records.len() <= NORMAL_CAPACITY);
+        assert!(records.iter().all(|record| {
+            record.run_id > 0
+                && record.kind == FailureKind::CallbackRejected
+                && !record.critical
+        }));
+        for record in records {
+            assert!(sequences.insert(record.sequence));
+        }
     }
 }
