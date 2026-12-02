@@ -176,9 +176,7 @@ impl ProducerLane {
         critical: bool,
     ) -> u64 {
         let local_sequence = self.next_sequence.fetch_add(1, Ordering::Relaxed);
-        let sequence = local_sequence
-            .wrapping_shl(4)
-            .wrapping_add(lane_id as u64);
+        let sequence = local_sequence.wrapping_shl(4).wrapping_add(lane_id as u64);
 
         let (counter, slots, dropped): (&AtomicU64, &[Slot], &AtomicU64) = if critical {
             (
@@ -227,13 +225,7 @@ impl FailureHistory {
         self.record_for_run(0, kind, code, false)
     }
 
-    pub fn record_for_run(
-        &self,
-        run_id: u64,
-        kind: FailureKind,
-        code: u16,
-        critical: bool,
-    ) -> u64 {
+    pub fn record_for_run(&self, run_id: u64, kind: FailureKind, code: u16, critical: bool) -> u64 {
         let lane_id = self.producer_lane();
         self.lanes[lane_id].record(lane_id, run_id, kind, code, critical)
     }
