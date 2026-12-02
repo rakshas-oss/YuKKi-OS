@@ -118,6 +118,21 @@ impl WorkerDirective {
         }
     }
 
+    /// Mark a model task as inference while retaining the caller's NUMA lane
+    /// as an advisory broker placement hint. Accelerator choice remains a
+    /// separate BRK2 device preference.
+    pub const fn inference_on_numa_node(
+        preferred_numa_node: Option<u32>,
+        deadline_unix_ns: Option<u64>,
+    ) -> Self {
+        Self {
+            worker_class: WorkerClass::Inference,
+            spatial_affinity_key: None,
+            preferred_numa_node,
+            deadline_unix_ns,
+        }
+    }
+
     /// Build a deterministic stream-affinity hint from a resolved NXR1 route.
     /// The key identifies a logical source/destination stream, not a geographic
     /// coordinate or physical CPU. The resolver's NUMA value remains advisory.

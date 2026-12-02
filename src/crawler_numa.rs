@@ -5,6 +5,7 @@
 //! task placement, and the scheduler remains correct on portable/WASM targets.
 
 use crate::numa::NumaTopology;
+use crate::worker_policy::WorkerDirective;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
@@ -164,6 +165,13 @@ impl CrawlerNumaAdvisor {
 impl CrawlerNumaPermit {
     pub fn node_id(&self) -> u32 {
         self.node_id
+    }
+
+    /// Build broker intent for an optional inference subtask associated with
+    /// this crawler lane. The node remains advisory; it never promises that
+    /// accelerator memory is physically local to a CPU NUMA node.
+    pub fn inference_directive(&self) -> WorkerDirective {
+        WorkerDirective::inference_on_numa_node(Some(self.node_id), None)
     }
 }
 

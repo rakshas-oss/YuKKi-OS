@@ -3010,6 +3010,24 @@ impl LifecycleClient {
         timeout_ms: u32,
         device_preference: &str,
     ) -> Result<BrokerTaskExecution, GpuAdapterError> {
+        let directive = WorkerDirective::inference();
+        self.submit_inference_task_with_directive(
+            task_id, payload, priority, timeout_ms, device_preference, &directive,
+        ).await
+    }
+
+    /// Submit inference while preserving caller-supplied worker and NUMA hints.
+    /// This lets an inference subtask inherit a crawler/stream NUMA lane while
+    /// the Overhauled broker independently selects the actual accelerator.
+    pub async fn submit_inference_task_with_directive(
+        &self,
+        task_id: &str,
+        payload: &[u8],
+        priority: u8,
+        timeout_ms: u32,
+        device_preference: &str,
+        directive: &WorkerDirective,
+    ) -> Result<BrokerTaskExecution, GpuAdapterError> {
         if !matches!(device_preference, "cpu" | "gpu" | "npu") {
             return Err(GpuAdapterError::InvalidRequest(
                 "device_preference must be cpu, gpu, or npu".into(),
@@ -3019,7 +3037,6 @@ impl LifecycleClient {
         if !config.enabled {
             return Err(GpuAdapterError::Disabled);
         }
-        let directive = WorkerDirective::inference();
         let (request_id, frame) = encode_brk2_broker_request_with_worker_directive(
             task_id,
             "inference",
@@ -3027,7 +3044,7 @@ impl LifecycleClient {
             timeout_ms,
             payload.to_vec(),
             Some(device_preference),
-            Some(&directive),
+            Some(directive),
         )?;
         if frame.len() > config.max_frame_size {
             return Err(GpuAdapterError::FrameTooLarge {
