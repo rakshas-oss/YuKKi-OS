@@ -279,6 +279,7 @@ impl FailureHistory {
 }
 
 #[cfg(test)]
+#[allow(unused_imports)]
 mod tests {
     use super::*;
     use std::{collections::HashSet, sync::Arc, thread};
@@ -370,18 +371,14 @@ mod tests {
 
         // Simulate a delayed producer whose target slot has already advanced
         // beyond its generation. The publication must be rejected and counted.
-        assert!(lane.normal[0].publish(
-            100,
-            100,
-            1,
-            FailureKind::MessageRejected,
-            0,
-        ));
+        assert!(lane.normal[0].publish(100, 100, 1, FailureKind::MessageRejected, 0));
 
         lane.record(0, 2, FailureKind::MessageRejected, 1, false);
 
-        let (_, dropped) = (lane.dropped_critical.load(Ordering::Relaxed),
-                           lane.dropped_normal.load(Ordering::Relaxed));
+        let (_, dropped) = (
+            lane.dropped_critical.load(Ordering::Relaxed),
+            lane.dropped_normal.load(Ordering::Relaxed),
+        );
         assert_eq!(dropped.1, 1);
         assert_eq!(lane.normal[0].snapshot(false).unwrap().sequence, 100);
     }
