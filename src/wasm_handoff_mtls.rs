@@ -90,7 +90,7 @@ impl std::fmt::Debug for MtlsHandoffTransport {
 impl MtlsHandoffTransport {
     pub fn new(config: MtlsHandoffConfig) -> Result<Self, HandoffError> {
         validate_domain_id(&config.user_domain)?;
-        config.sender_identity.validate_for_transport()?;
+        validate_sender_identity(&config.sender_identity)?;
         if config.timeout.is_zero() || config.timeout > Duration::from_secs(3600) {
             return Err(HandoffError::InvalidInput(
                 "mTLS transport timeout must be in 1..=3600 seconds".into(),
@@ -327,6 +327,23 @@ fn read_bounded_response(
     }
     context.check().map_err(|error| error.to_string())?;
     Ok((status, bytes))
+}
+
+fn validate_sender_identity(identity: &HandoffIdentity) -> Result<(), HandoffError> {
+    let valid = |value: &str, maximum: usize| {
+        !value.is_empty()
+            && value.len() <= maximum
+            && !value.contains(['\\r', '\\n', '|'])
+    };
+    if !valid(&identity.issuer, 256)
+        || !valid(&identity.subject, 256)
+        || !valid(&identity.key_id, 128)
+    {
+        return Err(HandoffError::InvalidInput(
+            "sender issuer, subject or key_id is outside the handoff identity bounds".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn validate_domain_id(domain: &str) -> Result<(), HandoffError> {
