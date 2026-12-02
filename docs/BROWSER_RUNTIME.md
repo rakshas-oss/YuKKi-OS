@@ -318,3 +318,44 @@ broker delegation overhead. They are not page-render FPS, WebGL/WebGPU
 throughput, display latency, or WebKit driver benchmarks. Browser page
 rasterization remains local to the native WebView and is not automatically
 delegated by this PR.
+
+## Bounded crawler run history and fault handling
+
+The crawler utility keeps a session-scoped run history without retaining executable
+state. JavaScript event-listener closures remain attached only to their live DOM
+nodes; the native diagnostic path stores compact records (run ID, sequence,
+monotonic elapsed time, event kind and numeric code), never callback objects,
+captured environments, page scripts, or arbitrary page text.
+
+The native runtime uses two fixed-capacity lock-free MPMC rings: 32 reserved
+critical slots for WASM traps and native task panics, plus 256 ordinary slots
+for lifecycle and page-failure events. Queue producers do not format strings,
+allocate records, or wait for the UI. Full queues drop the incoming record and
+increment a lane-specific counter; ordinary event floods cannot consume the
+critical lane. The utility displays the most recent 64 diagnostic rows and
+retains at most 200 result cards in its DOM. This history is in memory for the
+current utility session; it is not a durable audit log and is not preserved
+across browser restarts.
+
+Crawler guest panics trap immediately instead of spinning until the Wasmtime
+fuel budget is exhausted. The native host records caught task panics, classifies
+WASM execution/fuel failures, and uses an RAII running-state guard so a task
+panic does not leave the crawler permanently marked as busy. Every crawler
+event carries a monotonic run ID; the utility ignores late page/status messages
+from a previous run.
+
+The message boundary is action-specific. Crawler and toolbar IPC bodies remain
+capped at 16 KiB and 4 KiB respectively, unknown JSON fields are rejected, and
+each action must carry only its permitted fields. Summary messages are limited
+to eight links of at most 1,024 bytes each. Browser page events apply the same
+eight-link/1,024-byte bound before serialization. WebView title updates are
+limited to 256 bytes and at most one event per 250 ms per tab.
+
+The separate browser-WASM gateway client enforces a 10 MiB streamed response
+cap, a 4 MiB browser-WASM module cap, at most 128 stream descriptors, no more
+than the requested number of observations (up to 128), and no more than the
+requested number of media chunks (up to eight). These checks defend the
+JavaScript/DOM side against oversized or extraneous gateway responses; the
+Rust WASM verifier's own pointer, fixed-buffer and frame-length checks remain
+in force.
+
