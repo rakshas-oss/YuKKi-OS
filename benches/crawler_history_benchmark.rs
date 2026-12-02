@@ -18,7 +18,6 @@ use std::{
 };
 
 const NORMAL_CAPACITY: usize = 256;
-const CRITICAL_CAPACITY: usize = 32;
 const EVENTS_PER_WORKER: usize = 30_000;
 const SAMPLES: usize = 5;
 const MAX_REGRESSION_PERCENT: f64 = 15.0;
@@ -151,6 +150,7 @@ fn median(mut values: Vec<Duration>) -> Duration {
 
 fn main() {
     let mut failed = false;
+    let mut previous_delta: Option<f64> = None;
     println!("workers,shared_events_per_sec,sharded_events_per_sec,sharded_delta_percent");
     for workers in [1usize, 2, 4, 8] {
         // Warm both paths before collecting measured samples.
@@ -179,6 +179,20 @@ fn main() {
             );
             failed = true;
         }
+
+        // Compare adjacent points on the concurrency curve. A sharp loss in
+        // relative advantage indicates contention or lane saturation that a
+        // single aggregate throughput number would hide.
+        if let Some(previous) = previous_delta {
+            let curve_drop = previous - delta;
+            if curve_drop > 20.0 {
+                eprintln!(
+                    "CRITICAL CURVE FAILURE: moving to {workers} workers degraded the sharded-vs-shared margin by {curve_drop:.2} percentage points (limit: 20.00)."
+                );
+                failed = true;
+            }
+        }
+        previous_delta = Some(delta);
     }
 
     if failed {
