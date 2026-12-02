@@ -51,6 +51,29 @@ artifacts should be loaded.
 A future signed-plugin policy can build on the existing artifact-signature
 infrastructure; this initial crawler does not claim publisher verification.
 
+## NUMA-assisted crawl scheduling
+
+Native crawler page work now uses `CrawlerNumaAdvisor`. At crawler startup it
+discovers the host topology through the existing `NumaTopology` API and
+creates bounded admission lanes weighted by each node's logical CPU count.
+Page tasks reserve the currently least-loaded lane before acquiring the global
+page-concurrency permit. The global semaphore remains the hard upper bound;
+per-domain pacing, robots policy, page/total byte limits and WASM fuel limits
+are unchanged.
+
+This is an advisory scheduling layer, not a claim of hard CPU affinity or
+NUMA-local memory allocation. Tokio controls which worker thread polls a task,
+and ordinary Rust allocations remain under the process allocator. The lane
+snapshot exposes active work and lane capacity for telemetry. Unsupported
+platforms and discovery failures use the existing portable single-node
+fallback without blocking crawler startup.
+
+The design deliberately keeps the page data path in-process: no broker
+round-trip, payload serialization, or extra payload copy is introduced by
+NUMA lane selection. A later optimization may add OS thread affinity and
+NUMA-aware buffer pools only after benchmarks show a repeatable improvement
+and portability/fallback behavior is covered.
+
 ## Run a crawl
 
 First choose domains that you are authorized to crawl. Every seed and
