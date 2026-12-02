@@ -39,18 +39,33 @@ impl Slot {
         }
     }
 
-    fn publish(&self, generation: u64, sequence: u64, run_id: u64, metadata: u64) {
-        // Baseline models the previous shared-ring writer: one global sequence
-        // fetch_add followed by bounded atomic slot stores, without a CAS loop.
+    fn publish(&self, generation: u64, sequence: u64, run_id: u64, metadata: u64) -> bool {
+        // Match the production slot's single-CAS publication and reject stale
+        // writers so the comparison measures sharding, not weaker safety.
+        let tag = generation.wrapping_add(1);
+        let committed = tag.wrapping_shl(1);
+        let writing = committed | 1;
+        let observed = self.generation.load(Ordering::Acquire);
+        if observed & 1 != 0 || observed >> 1 >= tag {
+            return false;
+        }
+        if self.generation.compare_exchange(
+            observed, writing, Ordering::AcqRel, Ordering::Acquire
+        ).is_err() {
+            return false;
+        }
         self.sequence.store(sequence, Ordering::Relaxed);
         self.run_id.store(run_id, Ordering::Relaxed);
         self.metadata.store(metadata, Ordering::Relaxed);
-        self.generation.store(generation.wrapping_add(1), Ordering::Release);
+        self.generation.store(committed, Ordering::Release);
+        true
     }
 }
 
 struct SharedRing {
     sequence: AtomicU64,
+    next_normal_generation: AtomicU64,
+    next_critical_generation: AtomicU64,
     normal: [Slot; NORMAL_CAPACITY],
     critical: [Slot; 32],
 }
@@ -59,6 +74,8 @@ impl SharedRing {
     fn new() -> Self {
         Self {
             sequence: AtomicU64::new(0),
+            next_normal_generation: AtomicU64::new(0),
+            next_critical_generation: AtomicU64::new(0),
             normal: std::array::from_fn(|_| Slot::new()),
             critical: std::array::from_fn(|_| Slot::new()),
         }
@@ -66,14 +83,15 @@ impl SharedRing {
 
     fn record(&self, run_id: u64, kind: FailureKind, code: u16, critical: bool) {
         let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
-        let (slots, capacity) = if critical {
-            (&self.critical, 32usize)
+        let (counter, slots): (&AtomicU64, &[Slot]) = if critical {
+            (&self.next_critical_generation, &self.critical)
         } else {
-            (&self.normal, NORMAL_CAPACITY)
+            (&self.next_normal_generation, &self.normal)
         };
-        let slot = &slots[sequence as usize % capacity];
+        let generation = counter.fetch_add(1, Ordering::Relaxed);
+        let slot = &slots[generation as usize % slots.len()];
         let metadata = ((kind as u64) << 16) | u64::from(code);
-        slot.publish(sequence, sequence, run_id, metadata);
+        let _ = slot.publish(generation, sequence, run_id, metadata);
     }
 }
 
@@ -96,8 +114,10 @@ fn run_sharded(workers: usize) -> Duration {
             });
         }
     });
+    let elapsed = start.elapsed();
+    // Consumer-side aggregation is intentionally outside producer timing.
     black_box(history.snapshot_latest(64));
-    start.elapsed()
+    elapsed
 }
 
 fn run_shared(workers: usize) -> Duration {
@@ -119,8 +139,9 @@ fn run_shared(workers: usize) -> Duration {
             });
         }
     });
+    let elapsed = start.elapsed();
     black_box(history.sequence.load(Ordering::Relaxed));
-    start.elapsed()
+    elapsed
 }
 
 fn median(mut values: Vec<Duration>) -> Duration {
