@@ -38,6 +38,7 @@ assert.match(nativeHost, /payload\.len\(\) > 16 \* 1024/);
 assert.match(history, /CRITICAL_CAPACITY:\s*usize\s*=\s*32/);
 assert.match(history, /NORMAL_CAPACITY:\s*usize\s*=\s*256/);
 assert.match(history, /MAX_DRAIN_BATCH:\s*usize\s*=\s*64/);
+assert.match(history, /MAX_QUEUE_RETRIES:\s*usize\s*=\s*16/);
 assert.match(history, /AtomicUsize/);
 assert.match(history, /dropped_critical/);
 assert.match(history, /dropped_normal/);
