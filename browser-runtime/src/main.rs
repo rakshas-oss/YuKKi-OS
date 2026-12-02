@@ -256,7 +256,7 @@ impl Drop for CrawlerRunningGuard {
             let (acknowledgement, _receiver) = tokio::sync::oneshot::channel();
             let _ = self.proxy.send_event(RuntimeEvent::CrawlerUpdate {
                 tab_id: self.tab_id,
-                payload: "{\\"kind\\":\\"history_flush\\"}".to_owned(),
+                payload: "{\"kind\":\"history_flush\"}".to_owned(),
                 acknowledgement,
             });
         }
@@ -272,10 +272,14 @@ fn truncate_utf8(value: &str, max_bytes: usize) -> String {
 }
 
 fn truncate_json_string(value: &mut serde_json::Value, key: &str, max_bytes: usize) {
-    if let Some(text) = value.get_mut(key).and_then(serde_json::Value::as_str) {
-        if text.len() > max_bytes {
-            *value.get_mut(key).expect("checked JSON field") =
-                serde_json::Value::String(truncate_utf8(text, max_bytes));
+    let bounded = value
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .filter(|text| text.len() > max_bytes)
+        .map(|text| truncate_utf8(text, max_bytes));
+    if let (Some(bounded), Some(object)) = (bounded, value.as_object_mut()) {
+        if let Some(field) = object.get_mut(key) {
+            *field = serde_json::Value::String(bounded);
         }
     }
 }
