@@ -176,11 +176,11 @@ impl<T> CrawlerBroker<T> {
         let lane_index = (hash.rotate_left(17) as usize) % lanes.lanes_per_node;
         let flat_index = node_index * lanes.lanes_per_node + lane_index;
         let lane = &lanes.lanes[flat_index];
-        let sequence = lane.next_sequence.fetch_add(1, Ordering::Relaxed);
-        if sequence == u64::MAX {
-            lane.next_sequence.store(u64::MAX, Ordering::Relaxed);
-            return Err(CrawlerBrokerError::SequenceExhausted);
-        }
+        let sequence = lane.next_sequence.fetch_update(
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+            |current| current.checked_add(1),
+        ).map_err(|_| CrawlerBrokerError::SequenceExhausted)?;
         match lane.queue.try_send(payload) {
             Ok(()) => Ok(CrawlerBrokerReceipt {
                 numa_node: node_id,
