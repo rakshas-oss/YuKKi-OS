@@ -64,3 +64,16 @@ jobs:
             throw "Expected browser executable was not produced: $binary"
           }
           Get-Item $binary | Format-List FullName,Length
+
+      - name: Smoke-test WebView2 startup and clean shutdown
+        shell: pwsh
+        run: |
+          $env:YUKKI_BROWSER_SMOKE_EXIT_AFTER_MS = "1500"
+          $process = Start-Process -FilePath $binary -ArgumentList "https://example.com" -PassThru
+          if (-not $process.WaitForExit(30000)) {
+            Stop-Process -Id $process.Id -Force
+            throw "WebView2 browser did not complete its startup smoke test within 30 seconds."
+          }
+          if ($process.ExitCode -ne 0) {
+            throw "WebView2 browser smoke test exited with code $($process.ExitCode)."
+          }
