@@ -38,7 +38,7 @@ client. Its implementation must use mutually authenticated TLS 1.3 or an
 equivalent authenticated protected channel, bind the peer certificate
 identity to the signed envelope sender, reject plaintext downgrade, bound
 frames before allocation, and map signed prepare decisions/receipts to the
-shared schema. No concrete TLS transport adapter is included yet.
+shared schema. The native TLS 1.3 mTLS client adapter is implemented in `wasm_handoff_mtls`. The paired Overhauled HTTPS receiver listener and routes are not yet implemented; see `docs/WASM_MTLS_TRANSPORT.md` for the explicit boundary and API contract.
 
 ## Authentication and replay
 
