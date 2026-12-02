@@ -169,6 +169,7 @@ function quoteLargeProtocolIntegers(raw) {
 }
 
 const MAX_GATEWAY_RESPONSE_BYTES = 10 * 1024 * 1024;
+const MAX_RESPONSE_CHUNKS = 512;
 const MAX_BROWSER_STREAMS = 128;
 
 async function readBoundedResponseBytes(response, maximum, label) {
@@ -191,6 +192,10 @@ async function readBoundedResponseBytes(response, maximum, label) {
     while (true) {
       const part = await reader.read();
       if (part.done) break;
+      if (chunks.length >= MAX_RESPONSE_CHUNKS) {
+        await reader.cancel();
+        throw new Error(label + " contains too many streamed fragments.");
+      }
       total += part.value.byteLength;
       if (total > maximum) {
         await reader.cancel();
