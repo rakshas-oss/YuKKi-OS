@@ -56,9 +56,15 @@ The receiver is not wired to the ordinary BRK1/BRK2 listener or a built-in HTTP 
 
 This trust domain applies only to executable artifacts. Untrusted NXR1/MED1/YKMC and stream-relay data remains accessible without a WASM publisher key and is protected by separate framing, storage, connection, rate and backpressure limits.
 
-## NPU dispatch and Ethos-U85 execution
+## Qualcomm GPU/NPU and Ethos-U85 execution
 
-YuKKi-OS remains the control plane and requests NPU placement using the existing BRK2 `device_preference=npu` contract; no new wire negotiation is required. The Overhauled broker owns physical Ethos-U85 execution via its opt-in mainline Linux DRM backend. Build it on Linux with:
+YuKKi-OS remains the control plane and requests placement using the existing BRK2 `device_preference` field; no new wire negotiation is required. `gpu` and `npu` select the broker's Adreno GPU and Hexagon HTP/NPU paths on supported Windows ARM64 systems. Build the Overhauled broker with `ENABLE_QNN=ON` and the extracted Qualcomm.ML.OnnxRuntime.QNN package as documented in [Overhauled's Windows ARM64 QNN guide](https://github.com/rakshas-oss/overhauled/blob/main/docs/QNN_WINDOWS_ARM64.md). Supply ONNX model paths with `--qnn-gpu-model` and/or `--qnn-htp-model`.
+
+YuKKi's `submit_inference_task_with_directive` lets a caller preserve its worker class and preferred NUMA node while selecting `gpu` or `npu`. Overhauled applies the class/node hint to its CPU worker queue, then executes the compatible model on the selected QNN backend. The broker response's backend is the evidence of where it ran; an Adreno request has no CUDA GPU ordinal.
+
+The crawler's existing fetch and HTML/Wasm extraction steps are not model inference. They remain on its NUMA-aware admission lanes and CPU/Wasm path. A separate inference stage can use the new directive-aware API after the caller has prepared numeric model inputs. The node hint is advisory for broker CPU scheduling and does not bind model tensors to physical accelerator memory.
+
+The existing physical Ethos-U85 backend remains an opt-in Linux DRM path. Build it on Linux with:
 
 ```sh
 cmake -S . -B build \
