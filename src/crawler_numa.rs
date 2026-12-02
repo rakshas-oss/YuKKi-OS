@@ -60,7 +60,10 @@ impl CrawlerNumaAdvisor {
         // CPU-rich nodes; all page work is still covered by the global cap.
         nodes.sort_by_key(|node| std::cmp::Reverse(node.cpus.len()));
         nodes.truncate(concurrency);
-        let total_cpus = nodes.iter().map(|node| node.cpus.len().max(1)).sum::<usize>();
+        let total_cpus = nodes
+            .iter()
+            .map(|node| node.cpus.len().max(1))
+            .sum::<usize>();
         let mut capacities = vec![1usize; nodes.len()];
         let remaining = concurrency.saturating_sub(nodes.len());
         let mut assigned_extra = 0usize;
@@ -181,8 +184,16 @@ mod tests {
     fn topology() -> NumaTopology {
         NumaTopology {
             nodes: vec![
-                NumaNode { id: 0, cpus: vec![0, 1, 2, 3], memory_bytes: Some(8 << 30) },
-                NumaNode { id: 1, cpus: vec![4, 5, 6, 7], memory_bytes: Some(8 << 30) },
+                NumaNode {
+                    id: 0,
+                    cpus: vec![0, 1, 2, 3],
+                    memory_bytes: Some(8 << 30),
+                },
+                NumaNode {
+                    id: 1,
+                    cpus: vec![4, 5, 6, 7],
+                    memory_bytes: Some(8 << 30),
+                },
             ],
             source: TopologySource::LinuxSysfs,
             numa_enabled: true,
@@ -203,10 +214,19 @@ mod tests {
     async fn lanes_are_bounded_and_report_active_work() {
         let advisor = CrawlerNumaAdvisor::from_topology(topology(), 4);
         let permit = advisor.acquire().await;
-        assert!(advisor.snapshot().iter().map(|lane| lane.active).sum::<usize>() == 1);
+        assert_eq!(
+            advisor.snapshot().iter().map(|lane| lane.active).sum::<usize>(),
+            1
+        );
         drop(permit);
-        assert_eq!(advisor.snapshot().iter().map(|lane| lane.active).sum::<usize>(), 0);
-        assert!(advisor.snapshot().iter().all(|lane| lane.lane_capacity > 0));
+        assert_eq!(
+            advisor.snapshot().iter().map(|lane| lane.active).sum::<usize>(),
+            0
+        );
+        assert!(advisor
+            .snapshot()
+            .iter()
+            .all(|lane| lane.lane_capacity > 0));
     }
 
     #[test]
@@ -214,7 +234,10 @@ mod tests {
         let advisor = CrawlerNumaAdvisor::from_topology(topology(), 1);
         let lanes = advisor.snapshot();
         assert_eq!(lanes.len(), 1);
-        assert_eq!(lanes.iter().map(|lane| lane.lane_capacity).sum::<usize>(), 1);
+        assert_eq!(
+            lanes.iter().map(|lane| lane.lane_capacity).sum::<usize>(),
+            1
+        );
     }
 
     #[tokio::test]
@@ -227,9 +250,19 @@ mod tests {
 }
 
 fn concurrency_for_memory(maximum: usize, available: u64, total: u64) -> usize {
-    if total == 0 { return maximum.max(1); }
+    if total == 0 {
+        return maximum.max(1);
+    }
     let percent = available.saturating_mul(100) / total;
-    let fraction = if percent < 10 { 25 } else if percent < 20 { 50 } else if percent < 35 { 75 } else { 100 };
+    let fraction = if percent < 10 {
+        25
+    } else if percent < 20 {
+        50
+    } else if percent < 35 {
+        75
+    } else {
+        100
+    };
     (maximum.max(1).saturating_mul(fraction) / 100).max(1)
 }
 
@@ -239,11 +272,19 @@ fn available_memory_bytes() -> Option<(u64, u64)> {
     let mut total_kib = None;
     let mut available_kib = None;
     for line in meminfo.lines() {
-        if let Some(value) = line.strip_prefix("MemTotal:") { total_kib = value.split_whitespace().next()?.parse::<u64>().ok(); }
-        else if let Some(value) = line.strip_prefix("MemAvailable:") { available_kib = value.split_whitespace().next()?.parse::<u64>().ok(); }
+        if let Some(value) = line.strip_prefix("MemTotal:") {
+            total_kib = value.split_whitespace().next()?.parse::<u64>().ok();
+        } else if let Some(value) = line.strip_prefix("MemAvailable:") {
+            available_kib = value.split_whitespace().next()?.parse::<u64>().ok();
+        }
     }
-    Some((available_kib?.checked_mul(1024)?, total_kib?.checked_mul(1024)?))
+    Some((
+        available_kib?.checked_mul(1024)?,
+        total_kib?.checked_mul(1024)?,
+    ))
 }
 
 #[cfg(not(target_os = "linux"))]
-fn available_memory_bytes() -> Option<(u64, u64)> { None }
+fn available_memory_bytes() -> Option<(u64, u64)> {
+    None
+}
