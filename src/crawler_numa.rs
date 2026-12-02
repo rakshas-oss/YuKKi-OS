@@ -29,6 +29,7 @@ struct Lane {
 pub struct CrawlerNumaAdvisor {
     lanes: Vec<Arc<Lane>>,
     numa_enabled: bool,
+    max_concurrency: usize,
 }
 
 pub struct CrawlerNumaPermit {
@@ -95,7 +96,18 @@ impl CrawlerNumaAdvisor {
         Self {
             lanes,
             numa_enabled: topology.numa_enabled,
+            max_concurrency: concurrency,
         }
+    }
+
+    /// Return a conservative admission target from host memory pressure.
+    /// This limits only new page-task admission; it never revokes in-flight work
+    /// or changes the configured hard semaphore ceiling.
+    pub fn recommended_concurrency(&self) -> usize {
+        let Some((available, total)) = available_memory_bytes() else {
+            return self.max_concurrency;
+        };
+        concurrency_for_memory(self.max_concurrency, available, total)
     }
 
     /// Select the least-loaded lane relative to its CPU-weighted capacity.
@@ -176,6 +188,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn memory_pressure_scales_admission_without_zeroing_capacity() {
+        assert_eq!(concurrency_for_memory(16, 5, 100), 4);
+        assert_eq!(concurrency_for_memory(16, 15, 100), 8);
+        assert_eq!(concurrency_for_memory(16, 30, 100), 12);
+        assert_eq!(concurrency_for_memory(16, 60, 100), 16);
+        assert_eq!(concurrency_for_memory(1, 0, 100), 1);
+        assert_eq!(concurrency_for_memory(8, 1, 0), 8);
+    }
+
     #[tokio::test]
     async fn lanes_are_bounded_and_report_active_work() {
         let advisor = CrawlerNumaAdvisor::from_topology(topology(), 4);
@@ -202,3 +224,25 @@ mod tests {
         assert_eq!(permit.node_id(), 0);
     }
 }
+
+fn concurrency_for_memory(maximum: usize, available: u64, total: u64) -> usize {
+    if total == 0 { return maximum.max(1); }
+    let percent = available.saturating_mul(100) / total;
+    let fraction = if percent < 10 { 25 } else if percent < 20 { 50 } else if percent < 35 { 75 } else { 100 };
+    (maximum.max(1).saturating_mul(fraction) / 100).max(1)
+}
+
+#[cfg(target_os = "linux")]
+fn available_memory_bytes() -> Option<(u64, u64)> {
+    let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let mut total_kib = None;
+    let mut available_kib = None;
+    for line in meminfo.lines() {
+        if let Some(value) = line.strip_prefix("MemTotal:") { total_kib = value.split_whitespace().next()?.parse::<u64>().ok(); }
+        else if let Some(value) = line.strip_prefix("MemAvailable:") { available_kib = value.split_whitespace().next()?.parse::<u64>().ok(); }
+    }
+    Some((available_kib?.checked_mul(1024)?, total_kib?.checked_mul(1024)?))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn available_memory_bytes() -> Option<(u64, u64)> { None }
