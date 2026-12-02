@@ -66,7 +66,7 @@ impl SharedRing {
 
     fn record(&self, run_id: u64, kind: FailureKind, code: u16, critical: bool) {
         let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
-        let (slots, capacity) = if critical {
+        let (slots, capacity): (&[Slot], usize) = if critical {
             (&self.critical, 32usize)
         } else {
             (&self.normal, NORMAL_CAPACITY)
