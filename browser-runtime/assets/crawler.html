@@ -186,8 +186,6 @@
             String(event.run_id) !== activeRunId) {
           return;
         }
-          return;
-        }
         if (event.kind === "page") {
           if (received === 0) results.replaceChildren();
           received += 1;
