@@ -578,15 +578,13 @@ impl Crawler {
         // Move the fetched allocation into the blocking extraction task and
         // return it alongside the result. This avoids cloning the entire HTML
         // document merely to cross the spawn_blocking boundary.
-        let (body, extraction) =
-            tokio::task::spawn_blocking(move || {
-                let extraction = extractor.extract(&body);
-                (body, extraction)
-            })
-            .await
-            .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
-        let extraction = extraction
-            .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
+        let (body, extraction) = tokio::task::spawn_blocking(move || {
+            let extraction = extractor.extract(&body);
+            (body, extraction)
+        })
+        .await
+        .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
+        let extraction = extraction.map_err(|error| (Some(status.as_u16()), error.to_string()))?;
         let extraction_ms = extraction_started.elapsed().as_secs_f64() * 1000.0;
 
         let mut links = Vec::new();
