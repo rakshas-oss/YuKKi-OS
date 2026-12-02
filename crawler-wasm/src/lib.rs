@@ -18,9 +18,9 @@ static mut OUTPUT: [u8; OUTPUT_CAP] = [0; OUTPUT_CAP];
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
-    loop {
-        core::hint::spin_loop();
-    }
+    // Trap immediately. The Wasmtime host classifies the trap and records it;
+    // spinning here would consume the guest fuel budget without recovery.
+    core::arch::wasm32::unreachable()
 }
 
 #[no_mangle]
