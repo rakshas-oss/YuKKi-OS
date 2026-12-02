@@ -71,6 +71,12 @@
     <div id="results" aria-live="polite"><p class="muted">Results will appear here as pages finish extraction.</p></div>
   </section>
 
+  <section class="panel" aria-labelledby="run-history-heading">
+    <h2 id="run-history-heading">Run history</h2>
+    <p class="muted">Recent crawler faults and lifecycle events. Callback closures and page scripts are never retained.</p>
+    <ol id="run-history" aria-live="polite"><li class="muted">No run diagnostics recorded.</li></ol>
+  </section>
+
   <script>
     const $ = (id) => document.getElementById(id);
     const send = (message) => window.ipc.postMessage(JSON.stringify(message));
@@ -79,6 +85,9 @@
     const status = $("status");
     const results = $("results");
     const metrics = $("metrics");
+    const runHistory = $("run-history");
+    const MAX_RESULT_CARDS = 200;
+    const MAX_HISTORY_ROWS = 64;
     let received = 0;
 
     function lines(value) {
@@ -174,6 +183,9 @@
           if (received === 0) results.replaceChildren();
           received += 1;
           results.append(makeResult(event.page));
+          while (results.children.length > MAX_RESULT_CARDS) {
+            results.firstElementChild.remove();
+          }
           metrics.textContent = received + " page(s) received. Crawl is still running…";
           status.textContent = "Crawling · " + received + " page(s) processed";
           return;
@@ -191,6 +203,28 @@
           status.textContent = event.message || "Crawler failed.";
           return;
         }
+        if (event.kind === "diagnostics" && Array.isArray(event.events)) {
+          if (runHistory.children.length === 1 &&
+              runHistory.firstElementChild.classList.contains("muted")) {
+            runHistory.replaceChildren();
+          }
+          for (const diagnostic of event.events.slice(0, 64)) {
+            if (!diagnostic || typeof diagnostic.kind !== "string") continue;
+            const row = document.createElement("li");
+            row.textContent = [
+              "Run " + String(diagnostic.run_id ?? "unknown"),
+              "event " + String(diagnostic.sequence ?? "unknown"),
+              diagnostic.kind,
+              "code " + String(diagnostic.code ?? 0)
+            ].join(" · ");
+            runHistory.append(row);
+          }
+          while (runHistory.children.length > MAX_HISTORY_ROWS) {
+            runHistory.firstElementChild.remove();
+          }
+          return;
+        }
+        if (event.kind === "history_flush") return;
         if (event.kind === "publish") {
           status.textContent = event.message || "Control-plane publishing finished.";
         }
