@@ -1,0 +1,66 @@
+name: Browser Runtime MSVC
+
+on:
+  pull_request:
+    paths:
+      - "browser-runtime/**"
+      - "docs/BROWSER_RUNTIME.md"
+      - "docs/PLATFORM_SUPPORT.md"
+      - ".github/workflows/browser-msvc.yml"
+      - "Cargo.lock"
+      - "Cargo.toml"
+  push:
+    branches: [main]
+    paths:
+      - "browser-runtime/**"
+      - "docs/BROWSER_RUNTIME.md"
+      - "docs/PLATFORM_SUPPORT.md"
+      - ".github/workflows/browser-msvc.yml"
+      - "Cargo.lock"
+      - "Cargo.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-msvc-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser-runtime-msvc:
+    name: WebView2 browser runtime (x86_64 MSVC)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Rust toolchain
+        run: rustup show
+
+      - name: Verify MSVC toolchain
+        shell: pwsh
+        run: |
+          rustc -vV
+          cargo -V
+          if ((rustc -vV | Select-String "host: x86_64-pc-windows-msvc") -eq $null) {
+            throw "The runner is not using the x86_64-pc-windows-msvc Rust host."
+          }
+          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+            throw "MSVC C++ build tools (cl.exe) are unavailable."
+          }
+
+      - name: Test native browser runtime
+        run: cargo test --manifest-path browser-runtime/Cargo.toml --locked
+
+      - name: Build native browser executable
+        run: cargo build --manifest-path browser-runtime/Cargo.toml --release --locked --bin yukki-browser
+
+      - name: Verify browser executable
+        shell: pwsh
+        run: |
+          $binary = "browser-runtime/target/release/yukki-browser.exe"
+          if (-not (Test-Path $binary)) {
+            throw "Expected browser executable was not produced: $binary"
+          }
+          Get-Item $binary | Format-List FullName,Length
