@@ -64,7 +64,7 @@ are unchanged.
 This is an advisory scheduling layer, not a claim of hard CPU affinity or
 NUMA-local memory allocation. Tokio controls which worker thread polls a task,
 and ordinary Rust allocations remain under the process allocator. The lane
-snapshot exposes active work and lane capacity for telemetry. Unsupported
+snapshot exposes active work and lane capacity for telemetry. On Linux, the scheduler samples `/proc/meminfo` before admitting another page batch and scales new task admission to 25%, 50%, 75% or 100% of configured concurrency according to available-memory headroom. It never cancels in-flight pages or raises the configured semaphore ceiling. If memory telemetry is unavailable (including non-Linux platforms), admission stays at the configured limit. Unsupported
 platforms and discovery failures use the existing portable single-node
 fallback without blocking crawler startup.
 
