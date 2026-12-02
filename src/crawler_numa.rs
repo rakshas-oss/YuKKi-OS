@@ -212,7 +212,6 @@ fn available_memory_bytes() -> Option<(u64, u64)> {
 fn available_memory_bytes() -> Option<(u64, u64)> {
     None
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,7 +260,11 @@ mod tests {
         );
         drop(permit);
         assert_eq!(
-            advisor.snapshot().iter().map(|lane| lane.active).sum::<usize>(),
+            advisor
+                .snapshot()
+                .iter()
+                .map(|lane| lane.active)
+                .sum::<usize>(),
             0
         );
         assert!(advisor.snapshot().iter().all(|lane| lane.lane_capacity > 0));
