@@ -1,7 +1,6 @@
 #[cfg(target_os = "linux")]
 use gtk::prelude::*;
 use serde::Deserialize;
-#[cfg(target_os = "linux")]
 use std::time::Duration;
 use std::{
     env,
@@ -1171,6 +1170,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                                                             }
                                                         }
                                                     }
+                                                    }
                                                     let mut page_payload = serde_json::to_value(&page).unwrap_or(serde_json::Value::Null);
                                                     if let Some(links) = page_payload.get_mut("links").and_then(serde_json::Value::as_array_mut) {
                                                         links.truncate(8);
@@ -1256,6 +1256,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                                                 serde_json::json!({"kind":"error","message":message}),
                                             ).await;
                                         }
+                                        send_crawler_update(
+                                            &event_proxy,
+                                            tab_id,
+                                            serde_json::json!({"kind":"history_flush"}),
+                                        ).await;
                                     });
                                     let message = if let Some(warning) = startup_publish_warning.as_deref() {
                                         format!("Crawl started. Publishing is unavailable: {warning}")
