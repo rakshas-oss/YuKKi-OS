@@ -40,8 +40,8 @@ pub struct CrawlerNumaPermit {
 
 impl CrawlerNumaAdvisor {
     pub fn discover(max_concurrency: usize) -> Self {
-        let topology = NumaTopology::discover()
-            .unwrap_or_else(|_| NumaTopology::portable_fallback());
+        let topology =
+            NumaTopology::discover().unwrap_or_else(|_| NumaTopology::portable_fallback());
         Self::from_topology(topology, max_concurrency)
     }
 
@@ -122,10 +122,7 @@ impl CrawlerNumaAdvisor {
             .lanes
             .iter()
             .min_by_key(|lane| {
-                lane.active
-                    .load(Ordering::Relaxed)
-                    .saturating_mul(1024)
-                    / lane.capacity.max(1)
+                lane.active.load(Ordering::Relaxed).saturating_mul(1024) / lane.capacity.max(1)
             })
             .expect("advisor always has a fallback lane")
             .clone();
@@ -216,7 +213,6 @@ fn available_memory_bytes() -> Option<(u64, u64)> {
     None
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,7 +252,11 @@ mod tests {
         let advisor = CrawlerNumaAdvisor::from_topology(topology(), 4);
         let permit = advisor.acquire().await;
         assert_eq!(
-            advisor.snapshot().iter().map(|lane| lane.active).sum::<usize>(),
+            advisor
+                .snapshot()
+                .iter()
+                .map(|lane| lane.active)
+                .sum::<usize>(),
             1
         );
         drop(permit);
@@ -264,10 +264,7 @@ mod tests {
             advisor.snapshot().iter().map(|lane| lane.active).sum::<usize>(),
             0
         );
-        assert!(advisor
-            .snapshot()
-            .iter()
-            .all(|lane| lane.lane_capacity > 0));
+        assert!(advisor.snapshot().iter().all(|lane| lane.lane_capacity > 0));
     }
 
     #[test]
