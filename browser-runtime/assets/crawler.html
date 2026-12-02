@@ -90,6 +90,7 @@
     const MAX_HISTORY_ROWS = 64;
     let received = 0;
     let activeRunId = null;
+    let lastDropSummary = "";
 
     function lines(value) {
       return value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
@@ -226,6 +227,16 @@
               "code " + String(diagnostic.code ?? 0)
             ].join(" · ");
             runHistory.append(row);
+          }
+          const dropSummary = String(event.dropped_critical ?? 0) + "/" +
+            String(event.dropped_normal ?? 0);
+          if ((event.dropped_critical ?? 0) > 0 || (event.dropped_normal ?? 0) > 0) {
+            if (dropSummary !== lastDropSummary) {
+              const row = document.createElement("li");
+              row.textContent = "Diagnostic records dropped (critical / ordinary): " + dropSummary;
+              runHistory.append(row);
+              lastDropSummary = dropSummary;
+            }
           }
           while (runHistory.children.length > MAX_HISTORY_ROWS) {
             runHistory.firstElementChild.remove();
