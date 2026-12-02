@@ -84,6 +84,7 @@ impl std::fmt::Debug for MtlsHandoffTransport {
         f.debug_struct("MtlsHandoffTransport")
             .field("endpoint", &self.endpoint)
             .field("user_domain", &self.user_domain)
+            .field("receiver_audience", &self.receiver_audience)
             .field("sender_identity", &self.sender_identity)
             .field("timeout", &self.timeout)
             .finish_non_exhaustive()
@@ -427,6 +428,7 @@ mod tests {
             client: Client::builder().build().unwrap(),
             endpoint: Url::parse("https://overhauled.example/").unwrap(),
             user_domain: "tenant-a".into(),
+            receiver_audience: "overhauled".into(),
             sender_identity: identity,
             timeout: Duration::from_secs(10),
         };
