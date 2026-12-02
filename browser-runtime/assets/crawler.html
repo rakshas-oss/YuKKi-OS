@@ -89,6 +89,7 @@
     const MAX_RESULT_CARDS = 200;
     const MAX_HISTORY_ROWS = 64;
     let received = 0;
+    let activeRunId = null;
 
     function lines(value) {
       return value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
@@ -176,7 +177,14 @@
     window.yukkiCrawler = {
       append(event) {
         if (event.kind === "status") {
+          if (event.run_id !== undefined) activeRunId = String(event.run_id);
           status.textContent = event.message;
+          return;
+        }
+        if (event.run_id !== undefined && activeRunId !== null &&
+            String(event.run_id) !== activeRunId) {
+          return;
+        }
           return;
         }
         if (event.kind === "page") {
