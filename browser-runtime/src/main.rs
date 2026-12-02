@@ -53,6 +53,7 @@ static FAILURE_HISTORY: failure_history::FailureHistory = failure_history::Failu
 const TOOLBAR_HEIGHT: f64 = 122.0;
 const MAX_TITLE_BYTES: usize = 512;
 static LAST_TITLE_EVENT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static NEXT_CRAWL_RUN_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 #[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,60 +216,118 @@ fn valid_crawler_ui_message(message: &CrawlerUiMessage) -> bool {
         }
         "start_crawl" => {
             let seeds_ok = message.seeds.as_ref().is_some_and(|items| {
-                !items.is_empty()
-                    && items.len() <= 16
-                    && items
-                        .iter()
-                        .all(|item| !item.trim().is_empty() && item.len() <= 2048)
+                !items.is_empty() && items.len() <= 16
+                    && items.iter().all(|item| {
+                        item == item.trim()
+                            && !item.is_empty()
+                            && item.len() <= 2048
+                            && !item.chars().any(char::is_whitespace)
+                    })
             });
             let domains_ok = message.allowed_domains.as_ref().is_some_and(|items| {
                 !items.is_empty()
                     && items.len() <= 256
-                    && items
-                        .iter()
-                        .all(|item| !item.trim().is_empty() && item.len() <= 253)
+                    && items.iter().all(|item| {
+                        item == item.trim()
+                            && !item.is_empty()
+                            && item.len() <= 253
+                            && !item.contains('/')
+                            && !item.contains(':')
+                            && !item.contains('*')
+                            && !item.chars().any(char::is_whitespace)
+                    })
             });
-            seeds_ok
-                && domains_ok
-                && message
-                    .max_pages
-                    .is_some_and(|pages| (1..=1000).contains(&pages))
-                && message.url.is_none()
-                && message.title.is_none()
-                && message.summary.is_none()
-                && message.fetched_at_unix_ms.is_none()
-                && message.status_code.is_none()
-                && message.document_bytes.is_none()
-                && message.depth.is_none()
-                && message.sha256.is_none()
+            seeds_ok && domains_ok
+                && message.max_pages.is_some_and(|pages| (1..=1000).contains(&pages))
+                && message.url.is_none() && message.title.is_none()
+                && message.summary.is_none() && message.fetched_at_unix_ms.is_none()
+                && message.status_code.is_none() && message.document_bytes.is_none()
+                && message.depth.is_none() && message.sha256.is_none()
                 && message.links.is_none()
         }
         "open_summary" => {
-            message.seeds.is_none()
-                && message.allowed_domains.is_none()
-                && message.max_pages.is_none()
-                && message.publish_to_control_plane.is_none()
-                && message
-                    .url
-                    .as_ref()
-                    .is_some_and(|value| !value.is_empty() && value.len() <= 2048)
-                && message
-                    .title
-                    .as_ref()
-                    .is_some_and(|value| value.len() <= 512)
-                && message
-                    .summary
-                    .as_ref()
-                    .is_some_and(|value| value.len() <= 4096)
-                && message
-                    .sha256
-                    .as_ref()
-                    .is_some_and(|value| value.len() == 64)
-                && message.links.as_ref().is_some_and(|items| {
-                    items.len() <= 8 && items.iter().all(|item| item.len() <= 1024)
+            message.seeds.is_none() && message.allowed_domains.is_none()
+                && message.max_pages.is_none() && message.publish_to_control_plane.is_none()
+                && message.url.as_ref().is_some_and(|value| !value.trim().is_empty() && value.len() <= 2048)
+                && message.title.as_ref().is_some_and(|value| value.len() <= 256)
+                && message.summary.as_ref().is_some_and(|value| value.len() <= 480)
+                && message.sha256.as_ref().is_some_and(|value| {
+                    value.is_empty()
+                        || (value.len() == 64 && value.chars().all(|ch| ch.is_ascii_hexdigit()))
                 })
+                && message.links.as_ref().is_some_and(|items| {
+                    items.len() <= 8
+                        && items.iter().all(|item| {
+                            !item.trim().is_empty()
+                                && item.len() <= 1024
+                                && !item.chars().any(char::is_whitespace)
+                        })
+                })
+                && message.depth.is_none_or(|depth| depth <= 1000)
         }
         _ => false,
+    }
+}
+
+fn valid_ui_message(message: &UiMessage) -> bool {
+    let url_valid = message.url.as_ref().is_none_or(|url| {
+        !url.trim().is_empty() && url.len() <= 2048
+    });
+    match message.action.as_str() {
+        "navigate" => url_valid && message.url.is_some() && message.tab_id.is_none(),
+        "new_tab" => url_valid && message.tab_id.is_none(),
+        "switch_tab" => message.url.is_none() && message.tab_id.is_some(),
+        "close_tab" => message.url.is_none() && message.tab_id.is_none(),
+        "ready" | "back" | "forward" | "reload" | "bookmark" | "graphics_test"
+        | "crawler_tab" => message.url.is_none() && message.tab_id.is_none(),
+        _ => false,
+    }
+}
+
+fn is_wasm_failure(message: &str) -> bool {
+    let normalized = message.to_ascii_lowercase();
+    normalized.contains("wasm")
+        || normalized.contains("webassembly")
+        || normalized.contains("fuel")
+        || normalized.contains("trap")
+}
+
+fn truncate_utf8(value: &str, max_bytes: usize) -> String {
+    let mut end = value.len().min(max_bytes);
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    value[..end].to_owned()
+}
+
+fn truncate_json_string(value: &mut serde_json::Value, key: &str, max_bytes: usize) {
+    let bounded = value
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .filter(|text| text.len() > max_bytes)
+        .map(|text| truncate_utf8(text, max_bytes));
+    if let (Some(bounded), Some(object)) = (bounded, value.as_object_mut()) {
+        if let Some(field) = object.get_mut(key) {
+            *field = serde_json::Value::String(bounded);
+        }
+    }
+}
+
+fn bound_crawler_payload(payload: &mut serde_json::Value) {
+    truncate_json_string(payload, "message", 2048);
+    if let Some(page) = payload.get_mut("page") {
+        truncate_json_string(page, "url", 2048);
+        truncate_json_string(page, "title", 256);
+        truncate_json_string(page, "summary", 480);
+        truncate_json_string(page, "error", 256);
+        if let Some(links) = page.get_mut("links").and_then(serde_json::Value::as_array_mut) {
+            links.truncate(8);
+            for link in links {
+                if let Some(value) = link.as_str() {
+                    *link = serde_json::Value::String(truncate_utf8(value, 1024));
+                }
+            }
+        }
     }
 }
 
@@ -318,6 +377,40 @@ struct Tab {
 
 struct WryEngineAdapter {
     view: WebView,
+}
+
+struct CrawlerRunningGuard {
+    running: Arc<AtomicBool>,
+    proxy: EventLoopProxy<RuntimeEvent>,
+    tab_id: u64,
+    run_id: u64,
+    completed: bool,
+}
+
+impl Drop for CrawlerRunningGuard {
+    fn drop(&mut self) {
+        self.running.store(false, Ordering::Release);
+        if self.completed {
+            return;
+        }
+        let panicking = std::thread::panicking();
+        FAILURE_HISTORY.record_for_run(
+            self.run_id,
+            if panicking {
+                failure_history::FailureKind::Panic
+            } else {
+                failure_history::FailureKind::RunFailed
+            },
+            4,
+            panicking,
+        );
+        let (acknowledgement, _receiver) = tokio::sync::oneshot::channel();
+        let _ = self.proxy.send_event(RuntimeEvent::CrawlerUpdate {
+            tab_id: self.tab_id,
+            payload: r#"{"kind":"history_flush"}"#.to_owned(),
+            acknowledgement,
+        });
+    }
 }
 
 impl EngineAdapter for WryEngineAdapter {
@@ -540,6 +633,7 @@ fn build_crawler_utility(
         .with_devtools(cfg!(debug_assertions))
         .with_ipc_handler(move |request| {
             if request.body().len() > 16 * 1024 {
+                FAILURE_HISTORY.record(failure_history::FailureKind::BoundsViolation, 2);
                 return;
             }
             if let Ok(message) = serde_json::from_str::<CrawlerUiMessage>(request.body()) {
@@ -577,6 +671,7 @@ fn build_toolbar(
             // The toolbar is local, but still treat its IPC as untrusted input:
             // cap the body before JSON parsing and constrain the command schema.
             if request.body().len() > 4096 {
+                FAILURE_HISTORY.record(failure_history::FailureKind::BoundsViolation, 3);
                 return;
             }
             if let Ok(message) = serde_json::from_str::<UiMessage>(request.body()) {
@@ -594,10 +689,13 @@ fn build_toolbar(
                         | "graphics_test"
                         | "crawler_tab"
                 );
-                let valid_url = message.url.as_ref().is_none_or(|url| url.len() <= 2048);
-                if known_action && message.action.len() <= 32 && valid_url {
+                if known_action && message.action.len() <= 32 && valid_ui_message(&message) {
                     let _ = ipc_proxy.send_event(RuntimeEvent::Ui(message));
+                } else {
+                    FAILURE_HISTORY.record(failure_history::FailureKind::MessageRejected, 3);
                 }
+            } else {
+                FAILURE_HISTORY.record(failure_history::FailureKind::MessageRejected, 4);
             }
         });
     #[cfg(target_os = "linux")]
@@ -827,11 +925,25 @@ fn crawler_publish_config(enabled: bool) -> Result<Option<(String, String, Strin
 async fn send_crawler_update(
     proxy: &EventLoopProxy<RuntimeEvent>,
     tab_id: u64,
-    payload: serde_json::Value,
+    run_id: u64,
+    mut payload: serde_json::Value,
 ) {
+    bound_crawler_payload(&mut payload);
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("run_id".to_owned(), serde_json::json!(run_id));
+    }
     let Ok(payload) = serde_json::to_string(&payload) else {
         return;
     };
+    if payload.len() > 16 * 1024 {
+        FAILURE_HISTORY.record_for_run(
+            run_id,
+            failure_history::FailureKind::BoundsViolation,
+            1,
+            false,
+        );
+        return;
+    }
     let (acknowledgement, acknowledged) = tokio::sync::oneshot::channel();
     if proxy
         .send_event(RuntimeEvent::CrawlerUpdate {
@@ -911,6 +1023,12 @@ fn persist_state(path: &PathBuf, state: &BrowserState) {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    let previous_panic_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic_info| {
+        FAILURE_HISTORY.record_for_run(0, failure_history::FailureKind::Panic, 0, true);
+        previous_panic_hook(panic_info);
+    }));
+
     #[cfg(target_os = "linux")]
     configure_linux_display_backend()?;
 
@@ -1048,10 +1166,37 @@ fn main() -> Result<(), Box<dyn Error>> {
                 if let Some(tab) = tabs.iter().find(|tab| tab.id == tab_id && tab.kind == TabKind::CrawlerUtility) {
                     let script = format!("window.yukkiCrawler && window.yukkiCrawler.append({payload});");
                     let _ = tab.engine.view.evaluate_script(&script);
+
+                    let records =
+                        FAILURE_HISTORY.snapshot_latest(failure_history::MAX_HISTORY_BATCH);
+                    let (dropped_critical, dropped_normal) = FAILURE_HISTORY.dropped_counts();
+                    if !records.is_empty() || dropped_critical > 0 || dropped_normal > 0 {
+                        let diagnostic_event = serde_json::json!({
+                            "kind": "diagnostics",
+                            "events": records,
+                            "dropped_critical": dropped_critical,
+                            "dropped_normal": dropped_normal,
+                        });
+                        if let Ok(json) = serde_json::to_string(&diagnostic_event) {
+                            let script = format!(
+                                "window.yukkiCrawler && window.yukkiCrawler.append({json});"
+                            );
+                            let _ = tab.engine.view.evaluate_script(&script);
+                        }
+                    }
                 }
                 let _ = acknowledgement.send(());
             }
-            Event::UserEvent(RuntimeEvent::CrawlerUi { message, .. }) if message.action == "ready" => {}
+            Event::UserEvent(RuntimeEvent::CrawlerUi { tab_id, message })
+                if message.action == "ready" =>
+            {
+                let (acknowledgement, _receiver) = tokio::sync::oneshot::channel();
+                let _ = proxy.send_event(RuntimeEvent::CrawlerUpdate {
+                    tab_id,
+                    payload: r#"{"kind":"history_flush"}"#.to_owned(),
+                    acknowledgement,
+                });
+            }
             Event::UserEvent(RuntimeEvent::CrawlerUi { tab_id, message }) => {
                 match message.action.as_str() {
                     "start_crawl" => {
@@ -1082,18 +1227,36 @@ fn main() -> Result<(), Box<dyn Error>> {
                                 ));
                             }
                         } else {
-                            let wasm_path = env::var_os("YUKKI_CRAWLER_WASM").map(PathBuf::from);
-                            let setup = wasm_path
-                                .ok_or_else(|| "Set YUKKI_CRAWLER_WASM to the compiled crawler extraction guest.".to_owned())
-                                .and_then(|path| fs::read(&path).map_err(|error| format!("Cannot read crawler guest {}: {error}", path.display())))
-                                .and_then(|wasm| {
-                                    let mut config = CrawlerConfig::default();
-                                    config.allowed_domains = domains;
-                                    config.max_pages = max_pages;
-                                    Crawler::new(config, &wasm).map_err(|error| error.to_string())
-                                });
+                            let run_id = NEXT_CRAWL_RUN_ID.fetch_add(1, Ordering::Relaxed);
+                            let setup = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                let wasm_path = env::var_os("YUKKI_CRAWLER_WASM").map(PathBuf::from);
+                                wasm_path
+                                    .ok_or_else(|| "Set YUKKI_CRAWLER_WASM to the compiled crawler extraction guest.".to_owned())
+                                    .and_then(|path| fs::read(&path).map_err(|error| format!("Cannot read crawler guest {}: {error}", path.display())))
+                                    .and_then(|wasm| {
+                                        let mut config = CrawlerConfig::default();
+                                        config.allowed_domains = domains;
+                                        config.max_pages = max_pages;
+                                        Crawler::new(config, &wasm).map_err(|error| error.to_string())
+                                    })
+                            }))
+                            .unwrap_or_else(|_| {
+                                FAILURE_HISTORY.record_for_run(
+                                    run_id,
+                                    failure_history::FailureKind::Panic,
+                                    5,
+                                    true,
+                                );
+                                Err("Crawler setup panicked; see the run history.".to_owned())
+                            });
                             match setup {
                                 Ok(crawler) => {
+                                    FAILURE_HISTORY.record_for_run(
+                                        run_id,
+                                        failure_history::FailureKind::RunStarted,
+                                        0,
+                                        false,
+                                    );
                                     let publish_enabled = message.publish_to_control_plane.unwrap_or(false);
                                     let (publisher, publish_warning) = match crawler_publish_config(publish_enabled) {
                                         Ok(config) => (config, None),
@@ -1102,8 +1265,16 @@ fn main() -> Result<(), Box<dyn Error>> {
                                     let startup_publish_warning = publish_warning.clone();
                                     let (event_sender, mut event_receiver) = tokio::sync::mpsc::channel(8);
                                     let event_proxy = proxy.clone();
+                                    let guard_proxy = event_proxy.clone();
                                     let running = Arc::clone(&crawler_running);
                                     async_runtime.spawn(async move {
+                                        let mut running_guard = CrawlerRunningGuard {
+                                            running,
+                                            proxy: guard_proxy,
+                                            tab_id,
+                                            run_id,
+                                            completed: false,
+                                        };
                                         let job = tokio::spawn(async move {
                                             crawler.crawl_with_events(&seeds, event_sender).await
                                         });
@@ -1114,6 +1285,19 @@ fn main() -> Result<(), Box<dyn Error>> {
                                         while let Some(event) = event_receiver.recv().await {
                                             let payload = match event {
                                                 CrawlEvent::PageCompleted(page) => {
+                                                    if let Some(error) = page.error.as_deref() {
+                                                        let wasm_fault = is_wasm_failure(error);
+                                                        FAILURE_HISTORY.record_for_run(
+                                                            run_id,
+                                                            if wasm_fault {
+                                                                failure_history::FailureKind::WasmTrap
+                                                            } else {
+                                                                failure_history::FailureKind::PageFailed
+                                                            },
+                                                            0,
+                                                            wasm_fault,
+                                                        );
+                                                    }
                                                     if let Some((_, _, source_id)) = publisher.as_ref() {
                                                         if publish_error.is_none() {
                                                             let timestamp = u64::try_from(page.fetched_at_unix_ms)
@@ -1151,11 +1335,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                                                             }
                                                         }
                                                     }
-                                                    serde_json::json!({"kind":"page","page":page})
+                                                    let page_payload =
+                                                        serde_json::to_value(&page).unwrap_or(serde_json::Value::Null);
+                                                    serde_json::json!({"kind":"page","page":page_payload})
                                                 }
                                                 CrawlEvent::Finished(metrics) => serde_json::json!({"kind":"finished","metrics":metrics}),
                                             };
-                                            send_crawler_update(&event_proxy, tab_id, payload).await;
+                                            send_crawler_update(&event_proxy, tab_id, run_id, payload).await;
                                         }
                                         if publish_error.is_none() && !publish_batch.is_empty() {
                                             if let Some((gateway, token, source)) = publisher.as_ref() {
@@ -1170,6 +1356,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                                                 send_crawler_update(
                                                     &event_proxy,
                                                     tab_id,
+                                                    run_id,
                                                     serde_json::json!({"kind":"publish","message":message}),
                                                 ).await;
                                             }
@@ -1188,22 +1375,65 @@ fn main() -> Result<(), Box<dyn Error>> {
                                             send_crawler_update(
                                                 &event_proxy,
                                                 tab_id,
+                                                run_id,
                                                 serde_json::json!({"kind":"publish","message":message}),
                                             ).await;
                                         }
                                         let failure = match job.await {
-                                            Ok(Ok(_)) => None,
-                                            Ok(Err(error)) => Some(error.to_string()),
-                                            Err(error) => Some(format!("Crawler task failed: {error}")),
+                                            Ok(Ok(_)) => {
+                                                FAILURE_HISTORY.record_for_run(
+                                                    run_id,
+                                                    failure_history::FailureKind::RunCompleted,
+                                                    0,
+                                                    false,
+                                                );
+                                                None
+                                            }
+                                            Ok(Err(error)) => {
+                                                let message = error.to_string();
+                                                let wasm_fault = is_wasm_failure(&message);
+                                                FAILURE_HISTORY.record_for_run(
+                                                    run_id,
+                                                    if wasm_fault {
+                                                        failure_history::FailureKind::WasmTrap
+                                                    } else {
+                                                        failure_history::FailureKind::RunFailed
+                                                    },
+                                                    1,
+                                                    wasm_fault,
+                                                );
+                                                Some(message)
+                                            }
+                                            Err(error) => {
+                                                let panicked = error.is_panic();
+                                                FAILURE_HISTORY.record_for_run(
+                                                    run_id,
+                                                    if panicked {
+                                                        failure_history::FailureKind::Panic
+                                                    } else {
+                                                        failure_history::FailureKind::RunFailed
+                                                    },
+                                                    2,
+                                                    panicked,
+                                                );
+                                                Some(format!("Crawler task failed: {error}"))
+                                            }
                                         };
                                         if let Some(message) = failure {
                                             send_crawler_update(
                                                 &event_proxy,
                                                 tab_id,
+                                                run_id,
                                                 serde_json::json!({"kind":"error","message":message}),
                                             ).await;
                                         }
-                                        running.store(false, Ordering::Release);
+                                        send_crawler_update(
+                                            &event_proxy,
+                                            tab_id,
+                                            run_id,
+                                            serde_json::json!({"kind":"history_flush"}),
+                                        ).await;
+                                        running_guard.completed = true;
                                     });
                                     let message = if let Some(warning) = startup_publish_warning.as_deref() {
                                         format!("Crawl started. Publishing is unavailable: {warning}")
@@ -1212,7 +1442,12 @@ fn main() -> Result<(), Box<dyn Error>> {
                                     } else {
                                         "Crawl started. Results will stream here.".to_owned()
                                     };
-                                    let payload = serde_json::json!({"kind":"status","message":message});
+                                    let payload = serde_json::json!({
+                                        "kind":"status",
+                                        "message":message,
+                                        "run_id":run_id,
+                                        "run_start":true
+                                    });
                                     if let Some(tab) = tabs.iter().find(|tab| tab.id == tab_id) {
                                         let _ = tab.engine.view.evaluate_script(&format!(
                                             "window.yukkiCrawler && window.yukkiCrawler.append({});", payload
@@ -1221,12 +1456,29 @@ fn main() -> Result<(), Box<dyn Error>> {
                                 }
                                 Err(error) => {
                                     crawler_running.store(false, Ordering::Release);
-                                    let payload = serde_json::json!({"kind":"error","message":error});
+                                    FAILURE_HISTORY.record_for_run(
+                                        run_id,
+                                        failure_history::FailureKind::RunFailed,
+                                        3,
+                                        false,
+                                    );
+                                    let payload = serde_json::json!({
+                                        "kind":"error",
+                                        "message":error,
+                                        "run_id":run_id,
+                                        "run_start":true
+                                    });
                                     if let Some(tab) = tabs.iter().find(|tab| tab.id == tab_id) {
                                         let _ = tab.engine.view.evaluate_script(&format!(
                                             "window.yukkiCrawler && window.yukkiCrawler.append({});", payload
                                         ));
                                     }
+                                    let (acknowledgement, _receiver) = tokio::sync::oneshot::channel();
+                                    let _ = proxy.send_event(RuntimeEvent::CrawlerUpdate {
+                                        tab_id,
+                                        payload: r#"{"kind":"history_flush"}"#.to_owned(),
+                                        acknowledgement,
+                                    });
                                 }
                             }
                         }
@@ -1544,3 +1796,117 @@ mod linux_display_backend_tests {
         assert!(parse_linux_display_backend(Some("nested")).is_err());
     }
 }
+
+#[cfg(test)]
+mod crawler_security_tests {
+    use super::*;
+
+    #[test]
+    fn crawler_ipc_rejects_unknown_and_cross_action_fields() {
+        let valid: CrawlerUiMessage = serde_json::from_str(
+            r#"{"action":"start_crawl","seeds":["https://example.org"],"allowed_domains":["example.org"],"max_pages":100}"#,
+        )
+        .expect("valid crawler message should deserialize");
+        assert!(valid_crawler_ui_message(&valid));
+
+        let mixed: CrawlerUiMessage = serde_json::from_str(
+            r#"{"action":"start_crawl","seeds":["https://example.org"],"allowed_domains":["example.org"],"max_pages":100,"url":"https://attacker.invalid"}"#,
+        )
+        .expect("known cross-action fields deserialize before validation");
+        assert!(!valid_crawler_ui_message(&mixed));
+
+        let unknown = serde_json::from_str::<CrawlerUiMessage>(
+            r#"{"action":"ready","unexpected_signal":true}"#,
+        );
+        assert!(unknown.is_err());
+    }
+
+    #[test]
+    fn crawler_ipc_rejects_oversized_and_noncanonical_domains() {
+        let oversized: CrawlerUiMessage = serde_json::from_value(serde_json::json!({
+            "action": "start_crawl",
+            "seeds": [format!("https://{}.example", "a".repeat(2050))],
+            "allowed_domains": ["example.org"],
+            "max_pages": 1
+        }))
+        .expect("oversized fields remain valid JSON");
+        assert!(!valid_crawler_ui_message(&oversized));
+
+        let wildcard: CrawlerUiMessage = serde_json::from_str(
+            r#"{"action":"start_crawl","seeds":["https://example.org"],"allowed_domains":["*.example.org"],"max_pages":1}"#,
+        )
+        .expect("wildcard domain is valid JSON");
+        assert!(!valid_crawler_ui_message(&wildcard));
+
+        let padded: CrawlerUiMessage = serde_json::from_str(
+            r#"{"action":"start_crawl","seeds":["https://example.org"],"allowed_domains":[" example.org "],"max_pages":1}"#,
+        )
+        .expect("padded domain is valid JSON");
+        assert!(!valid_crawler_ui_message(&padded));
+    }
+
+    #[test]
+    fn summary_ipc_accepts_missing_digest_but_rejects_bad_digest() {
+        let valid: CrawlerUiMessage = serde_json::from_str(
+            r#"{"action":"open_summary","url":"https://example.org/","title":"Example","summary":"Preview","sha256":"","links":[]}"#,
+        )
+        .expect("valid summary should deserialize");
+        assert!(valid_crawler_ui_message(&valid));
+
+        let invalid: CrawlerUiMessage = serde_json::from_str(
+            r#"{"action":"open_summary","url":"https://example.org/","title":"Example","summary":"Preview","sha256":"not-a-digest","links":[]}"#,
+        )
+        .expect("invalid digest remains valid JSON");
+        assert!(!valid_crawler_ui_message(&invalid));
+    }
+
+    #[test]
+    fn toolbar_ipc_requires_exact_action_fields() {
+        let valid: UiMessage =
+            serde_json::from_str(r#"{"action":"switch_tab","tab_id":4}"#)
+                .expect("valid switch-tab should deserialize");
+        assert!(valid_ui_message(&valid));
+
+        let mixed: UiMessage = serde_json::from_str(
+            r#"{"action":"navigate","url":"https://example.org","tab_id":4}"#,
+        )
+        .expect("known fields deserialize before shape validation");
+        assert!(!valid_ui_message(&mixed));
+
+        let unknown: UiMessage =
+            serde_json::from_str(r#"{"action":"made_up"}"#).expect("valid JSON");
+        assert!(!valid_ui_message(&unknown));
+    }
+
+    #[test]
+    fn crawler_event_text_limits_are_utf8_safe_and_field_specific() {
+        let original = "🦀".repeat(400);
+        let truncated = truncate_utf8(&original, 1023);
+        assert_eq!(truncated.len(), 1020);
+        assert!(truncated.is_char_boundary(truncated.len()));
+
+        let mut payload = serde_json::json!({
+            "kind": "page",
+            "page": {
+                "url": "u".repeat(3000),
+                "title": "t".repeat(400),
+                "summary": original,
+                "links": vec!["l".repeat(1500); 12]
+            }
+        });
+        bound_crawler_payload(&mut payload);
+        assert_eq!(payload["page"]["url"].as_str().unwrap().len(), 2048);
+        assert_eq!(payload["page"]["title"].as_str().unwrap().len(), 256);
+        assert_eq!(payload["page"]["summary"].as_str().unwrap().len(), 480);
+        assert_eq!(payload["page"]["links"].as_array().unwrap().len(), 8);
+        assert_eq!(payload["page"]["links"][0].as_str().unwrap().len(), 1024);
+    }
+
+    #[test]
+    fn wasm_fault_classifier_distinguishes_guest_failures() {
+        assert!(is_wasm_failure("WebAssembly unreachable trap"));
+        assert!(is_wasm_failure("Wasmtime fuel exhausted"));
+        assert!(!is_wasm_failure("connection refused"));
+    }
+}
+
