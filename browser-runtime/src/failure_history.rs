@@ -171,60 +171,23 @@ impl FailureHistory {
 
     /// Records a process-level event in the ordinary lane (run_id = 0).
     pub fn record(&self, kind: FailureKind, code: u16) -> u64 {
-        self.record_for_run(0, kind, code, false)
-    }
-
-    /// Records a compact run-scoped event. Critical faults have their own
-    /// reserved 32-slot lane and cannot be displaced by ordinary event floods.
-    /// Publication performs one compare-exchange and never waits for a slot.
-    pub fn record_for_run(
-        &self,
-        run_id: u64,
-        kind: FailureKind,
-        code: u16,
-        critical: bool,
-    ) -> u64 {
-        let sequence = self.next_sequence.fetch_add(1, Ordering::Relaxed);
-        let (generation, slots, dropped): (u64, &[Slot], &AtomicU64) = if critical {
-            (
-                self.critical_generation.fetch_add(1, Ordering::Relaxed),
-                &self.critical[..],
-                &self.dropped_critical,
-            )
-        } else {
-            (
-                self.normal_generation.fetch_add(1, Ordering::Relaxed),
-                &self.normal[..],
-                &self.dropped_normal,
-            )
-        };
-        let slot = &slots[generation as usize % slots.len()];
-        if !slot.publish(generation, sequence, run_id, kind, code) {
-            dropped.fetch_add(1, Ordering::Relaxed);
-        }
+        let sequence = self.next.fetch_add(1, Ordering::Relaxed);
+        let packed = ((sequence + 1) << (KIND_BITS + CODE_BITS))
+            | ((kind as u64) << CODE_BITS)
+            | (u64::from(code) & VALUE_MASK);
+        self.slots[sequence as usize % HISTORY_CAPACITY].store(packed, Ordering::Release);
         sequence
     }
 
     /// Copies the newest bounded records on the consumer/UI side.
     pub fn snapshot(&self) -> Vec<FailureRecord> {
-        let mut records = Vec::with_capacity(CRITICAL_CAPACITY + NORMAL_CAPACITY);
-        records.extend(self.critical.iter().filter_map(|slot| slot.snapshot(true)));
-        records.extend(self.normal.iter().filter_map(|slot| slot.snapshot(false)));
-        records.sort_unstable_by_key(|record| record.sequence);
-        records
-    }
-
-    /// Returns the newest bounded records. The UI de-duplicates by sequence;
-    /// this avoids advancing a cursor past a producer that reserved its sequence
-    /// but has not finished publishing its slot yet.
-    pub fn snapshot_latest(&self, limit: usize) -> Vec<FailureRecord> {
-        let mut critical = Vec::new();
-        let mut ordinary = Vec::new();
-        for record in self.snapshot() {
-            if record.critical {
-                critical.push(record);
-            } else {
-                ordinary.push(record);
+        let end = self.next.load(Ordering::Acquire);
+        let start = end.saturating_sub(HISTORY_CAPACITY as u64);
+        let mut records = Vec::with_capacity((end - start) as usize);
+        for sequence in start..end {
+            let packed = self.slots[sequence as usize % HISTORY_CAPACITY].load(Ordering::Acquire);
+            if packed >> (KIND_BITS + CODE_BITS) != sequence + 1 {
+                continue;
             }
         }
 
