@@ -51,6 +51,32 @@ artifacts should be loaded.
 A future signed-plugin policy can build on the existing artifact-signature
 infrastructure; this initial crawler does not claim publisher verification.
 
+## NUMA-assisted crawl scheduling
+
+Native crawler page work now uses `CrawlerNumaAdvisor`. At crawler startup it
+discovers the host topology through the existing `NumaTopology` API and
+creates bounded admission lanes weighted by each node's logical CPU count.
+Page tasks reserve the currently least-loaded lane before acquiring the global
+page-concurrency permit. The global semaphore remains the hard upper bound;
+per-domain pacing, robots policy, page/total byte limits and WASM fuel limits
+are unchanged.
+
+This is an advisory scheduling layer, not a claim of hard CPU affinity or
+NUMA-local memory allocation. Tokio controls which worker thread polls a task,
+and ordinary Rust allocations remain under the process allocator. The lane
+snapshot exposes active work and lane capacity for telemetry. On Linux, the scheduler samples `/proc/meminfo` before admitting another page batch and scales new task admission to 25%, 50%, 75% or 100% of configured concurrency according to available-memory headroom. It never cancels in-flight pages or raises the configured semaphore ceiling. If memory telemetry is unavailable (including non-Linux platforms), admission stays at the configured limit. Unsupported
+platforms and discovery failures use the existing portable single-node
+fallback without blocking crawler startup.
+
+The design deliberately keeps the page data path in-process: no broker
+round-trip or payload serialization is introduced by NUMA lane selection.
+HTML extraction moves ownership of the fetched byte allocation into the
+blocking extraction task and returns it with the extraction result, avoiding
+a full-document clone at that boundary. NUMA-local buffer pools and OS thread affinity remain later stages: the
+current topology snapshot does not bind allocations or guarantee Tokio worker
+placement. Those features require platform-specific allocator/affinity support
+and benchmark evidence before they should be enabled.
+
 ## Run a crawl
 
 First choose domains that you are authorized to crawl. Every seed and

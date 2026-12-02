@@ -177,6 +177,7 @@ struct CrawlerInner {
     domain_gates: Mutex<HashMap<String, Arc<Mutex<Instant>>>>,
     robots: Mutex<HashMap<String, RobotsPolicy>>,
     page_slots: Arc<Semaphore>,
+    numa_advisor: Arc<crate::crawler_numa::CrawlerNumaAdvisor>,
 }
 
 struct CachedClient {
@@ -237,6 +238,9 @@ impl Crawler {
         Ok(Self {
             inner: Arc::new(CrawlerInner {
                 page_slots: Arc::new(Semaphore::new(config.max_concurrency)),
+                numa_advisor: Arc::new(crate::crawler_numa::CrawlerNumaAdvisor::discover(
+                    config.max_concurrency,
+                )),
                 config,
                 allowed_domains,
                 extractor: Arc::new(extractor),
@@ -309,7 +313,8 @@ impl Crawler {
         while records.len() < self.inner.config.max_pages
             && (!frontier.is_empty() || !tasks.is_empty())
         {
-            while tasks.len() < self.inner.config.max_concurrency
+            let admission_limit = self.inner.numa_advisor.recommended_concurrency();
+            while tasks.len() < admission_limit
                 && records.len() + tasks.len() < self.inner.config.max_pages
             {
                 let Some((url, depth)) = frontier.pop_front() else {
@@ -410,6 +415,8 @@ impl Crawler {
         crawl_byte_budget: Arc<AtomicUsize>,
         execution: Option<Arc<CrawlerExecution>>,
     ) -> CrawledPage {
+        // Reserve a topology-weighted NUMA lane before page work. The global
+        // page semaphore remains the hard concurrency ceiling.
         let started = Instant::now();
         let url_text = url.as_str().to_string();
         let fetched_at_unix_ms = now_unix_ms();
@@ -436,6 +443,7 @@ impl Crawler {
                 return record;
             }
         };
+        let _numa_lane = self.inner.numa_advisor.acquire().await;
         let result = self.fetch_payload(&url, &crawl_byte_budget).await;
         drop(permit);
         record.fetched_at_unix_ms = now_unix_ms();
@@ -567,11 +575,16 @@ impl Crawler {
         let sha256 = hex_digest(&body);
         let extraction_started = Instant::now();
         let extractor = self.inner.extractor.clone();
-        let extraction_input = body.clone();
-        let extraction = tokio::task::spawn_blocking(move || extractor.extract(&extraction_input))
-            .await
-            .map_err(|error| (Some(status.as_u16()), error.to_string()))?
-            .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
+        // Move the fetched allocation into the blocking extraction task and
+        // return it alongside the result. This avoids cloning the entire HTML
+        // document merely to cross the spawn_blocking boundary.
+        let (body, extraction) = tokio::task::spawn_blocking(move || {
+            let extraction = extractor.extract(&body);
+            (body, extraction)
+        })
+        .await
+        .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
+        let extraction = extraction.map_err(|error| (Some(status.as_u16()), error.to_string()))?;
         let extraction_ms = extraction_started.elapsed().as_secs_f64() * 1000.0;
 
         let mut links = Vec::new();

@@ -1,0 +1,291 @@
+//! NUMA-aware admission lanes for crawler page work.
+//!
+//! Lanes provide topology-weighted concurrency hints and bounded per-node
+//! admission. They do not claim CPU affinity or memory binding: Tokio owns
+//! task placement, and the scheduler remains correct on portable/WASM targets.
+
+use crate::numa::NumaTopology;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CrawlerNumaSnapshot {
+    pub node_id: u32,
+    pub active: usize,
+    pub lane_capacity: usize,
+    pub numa_enabled: bool,
+}
+
+struct Lane {
+    node_id: u32,
+    capacity: usize,
+    active: Arc<AtomicUsize>,
+    permits: Arc<Semaphore>,
+}
+
+pub struct CrawlerNumaAdvisor {
+    lanes: Vec<Arc<Lane>>,
+    numa_enabled: bool,
+    max_concurrency: usize,
+}
+
+pub struct CrawlerNumaPermit {
+    node_id: u32,
+    active: Arc<AtomicUsize>,
+    _permit: OwnedSemaphorePermit,
+}
+
+impl CrawlerNumaAdvisor {
+    pub fn discover(max_concurrency: usize) -> Self {
+        let topology = NumaTopology::discover()
+            .unwrap_or_else(|_| NumaTopology::portable_fallback());
+        Self::from_topology(topology, max_concurrency)
+    }
+
+    pub fn from_topology(topology: NumaTopology, max_concurrency: usize) -> Self {
+        let concurrency = max_concurrency.max(1);
+        let mut nodes: Vec<_> = topology
+            .nodes
+            .iter()
+            .filter(|node| !node.cpus.is_empty())
+            .collect();
+        if nodes.is_empty() {
+            nodes = topology.nodes.first().into_iter().collect();
+        }
+        // Never create more active lanes than the global concurrency budget.
+        // If the machine exposes more nodes than crawler slots, prefer the
+        // CPU-rich nodes; all page work is still covered by the global cap.
+        nodes.sort_by_key(|node| std::cmp::Reverse(node.cpus.len()));
+        nodes.truncate(concurrency);
+        let total_cpus = nodes
+            .iter()
+            .map(|node| node.cpus.len().max(1))
+            .sum::<usize>();
+        let mut capacities = vec![1usize; nodes.len()];
+        let remaining = concurrency.saturating_sub(nodes.len());
+        let mut assigned_extra = 0usize;
+        for (index, node) in nodes.iter().enumerate() {
+            let share = remaining.saturating_mul(node.cpus.len().max(1)) / total_cpus.max(1);
+            capacities[index] = capacities[index].saturating_add(share);
+            assigned_extra = assigned_extra.saturating_add(share);
+        }
+        let mut remainder = remaining.saturating_sub(assigned_extra);
+        let mut index = 0usize;
+        while remainder > 0 && !capacities.is_empty() {
+            let lane_count = capacities.len();
+            capacities[index % lane_count] += 1;
+            index += 1;
+            remainder -= 1;
+        }
+        let mut lanes = Vec::with_capacity(nodes.len().max(1));
+        for (node, capacity) in nodes.into_iter().zip(capacities) {
+            lanes.push(Arc::new(Lane {
+                node_id: node.id,
+                capacity,
+                active: Arc::new(AtomicUsize::new(0)),
+                permits: Arc::new(Semaphore::new(capacity)),
+            }));
+        }
+        if lanes.is_empty() {
+            lanes.push(Arc::new(Lane {
+                node_id: 0,
+                capacity: concurrency,
+                active: Arc::new(AtomicUsize::new(0)),
+                permits: Arc::new(Semaphore::new(concurrency)),
+            }));
+        }
+        Self {
+            lanes,
+            numa_enabled: topology.numa_enabled,
+            max_concurrency: concurrency,
+        }
+    }
+
+    /// Return a conservative admission target from host memory pressure.
+    /// This limits only new page-task admission; it never revokes in-flight work
+    /// or changes the configured hard semaphore ceiling.
+    pub fn recommended_concurrency(&self) -> usize {
+        let Some((available, total)) = available_memory_bytes() else {
+            return self.max_concurrency;
+        };
+        concurrency_for_memory(self.max_concurrency, available, total)
+    }
+
+    /// Select the least-loaded lane relative to its CPU-weighted capacity.
+    /// The load reservation is made before awaiting, preventing a burst of
+    /// concurrent callers from all selecting the same apparently idle lane.
+    pub async fn acquire(&self) -> CrawlerNumaPermit {
+        let lane = self
+            .lanes
+            .iter()
+            .min_by_key(|lane| {
+                lane.active
+                    .load(Ordering::Relaxed)
+                    .saturating_mul(1024)
+                    / lane.capacity.max(1)
+            })
+            .expect("advisor always has a fallback lane")
+            .clone();
+        lane.active.fetch_add(1, Ordering::AcqRel);
+        match lane.permits.clone().acquire_owned().await {
+            Ok(permit) => CrawlerNumaPermit {
+                node_id: lane.node_id,
+                active: lane.active.clone(),
+                _permit: permit,
+            },
+            Err(_) => {
+                lane.active.fetch_sub(1, Ordering::AcqRel);
+                // A closed lane is not expected during crawler lifetime.
+                // Retry on a fresh portable lane rather than hanging.
+                let fallback = Arc::new(Semaphore::new(1));
+                let permit = fallback.acquire_owned().await.expect("fresh semaphore");
+                CrawlerNumaPermit {
+                    node_id: lane.node_id,
+                    active: Arc::new(AtomicUsize::new(1)),
+                    _permit: permit,
+                }
+            }
+        }
+    }
+
+    pub fn snapshot(&self) -> Vec<CrawlerNumaSnapshot> {
+        self.lanes
+            .iter()
+            .map(|lane| CrawlerNumaSnapshot {
+                node_id: lane.node_id,
+                active: lane.active.load(Ordering::Acquire),
+                lane_capacity: lane.capacity,
+                numa_enabled: self.numa_enabled,
+            })
+            .collect()
+    }
+}
+
+impl CrawlerNumaPermit {
+    pub fn node_id(&self) -> u32 {
+        self.node_id
+    }
+}
+
+impl Drop for CrawlerNumaPermit {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn concurrency_for_memory(maximum: usize, available: u64, total: u64) -> usize {
+    if total == 0 {
+        return maximum.max(1);
+    }
+    let percent = available.saturating_mul(100) / total;
+    let fraction = if percent < 10 {
+        25
+    } else if percent < 20 {
+        50
+    } else if percent < 35 {
+        75
+    } else {
+        100
+    };
+    (maximum.max(1).saturating_mul(fraction) / 100).max(1)
+}
+
+#[cfg(target_os = "linux")]
+fn available_memory_bytes() -> Option<(u64, u64)> {
+    let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let mut total_kib = None;
+    let mut available_kib = None;
+    for line in meminfo.lines() {
+        if let Some(value) = line.strip_prefix("MemTotal:") {
+            total_kib = value.split_whitespace().next()?.parse::<u64>().ok();
+        } else if let Some(value) = line.strip_prefix("MemAvailable:") {
+            available_kib = value.split_whitespace().next()?.parse::<u64>().ok();
+        }
+    }
+    Some((
+        available_kib?.checked_mul(1024)?,
+        total_kib?.checked_mul(1024)?,
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn available_memory_bytes() -> Option<(u64, u64)> {
+    None
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::numa::{NumaNode, TopologySource};
+
+    fn topology() -> NumaTopology {
+        NumaTopology {
+            nodes: vec![
+                NumaNode {
+                    id: 0,
+                    cpus: vec![0, 1, 2, 3],
+                    memory_bytes: Some(8 << 30),
+                },
+                NumaNode {
+                    id: 1,
+                    cpus: vec![4, 5, 6, 7],
+                    memory_bytes: Some(8 << 30),
+                },
+            ],
+            source: TopologySource::LinuxSysfs,
+            numa_enabled: true,
+        }
+    }
+
+    #[test]
+    fn memory_pressure_scales_admission_without_zeroing_capacity() {
+        assert_eq!(concurrency_for_memory(16, 5, 100), 4);
+        assert_eq!(concurrency_for_memory(16, 15, 100), 8);
+        assert_eq!(concurrency_for_memory(16, 30, 100), 12);
+        assert_eq!(concurrency_for_memory(16, 60, 100), 16);
+        assert_eq!(concurrency_for_memory(1, 0, 100), 1);
+        assert_eq!(concurrency_for_memory(8, 1, 0), 8);
+    }
+
+    #[tokio::test]
+    async fn lanes_are_bounded_and_report_active_work() {
+        let advisor = CrawlerNumaAdvisor::from_topology(topology(), 4);
+        let permit = advisor.acquire().await;
+        assert_eq!(
+            advisor.snapshot().iter().map(|lane| lane.active).sum::<usize>(),
+            1
+        );
+        drop(permit);
+        assert_eq!(
+            advisor.snapshot().iter().map(|lane| lane.active).sum::<usize>(),
+            0
+        );
+        assert!(advisor
+            .snapshot()
+            .iter()
+            .all(|lane| lane.lane_capacity > 0));
+    }
+
+    #[test]
+    fn lane_capacities_never_exceed_global_concurrency() {
+        let advisor = CrawlerNumaAdvisor::from_topology(topology(), 1);
+        let lanes = advisor.snapshot();
+        assert_eq!(lanes.len(), 1);
+        assert_eq!(
+            lanes.iter().map(|lane| lane.lane_capacity).sum::<usize>(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn fallback_topology_has_a_working_lane() {
+        let advisor = CrawlerNumaAdvisor::from_topology(NumaTopology::portable_fallback(), 2);
+        let permit = advisor.acquire().await;
+        assert_eq!(advisor.snapshot().len(), 1);
+        assert_eq!(permit.node_id(), 0);
+    }
+}
