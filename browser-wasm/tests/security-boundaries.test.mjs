@@ -11,6 +11,7 @@ const utility = await read("../../browser-runtime/assets/crawler.html");
 const crawlerGuest = await read("../../crawler-wasm/src/lib.rs");
 
 assert.match(app, /MAX_GATEWAY_RESPONSE_BYTES\s*=\s*10\s*\*\s*1024\s*\*\s*1024/);
+assert.match(app, /MAX_RESPONSE_CHUNKS\s*=\s*512/);
 assert.match(app, /MAX_BROWSER_STREAMS\s*=\s*128/);
 assert.match(app, /response\.body\.getReader\(\)/);
 assert.match(app, /await reader\.cancel\(\)/);
@@ -31,6 +32,7 @@ assert.match(nativeHost, /DiagnosticKind::NativePanic/);
 assert.match(nativeHost, /DiagnosticKind::WasmTrap/);
 assert.match(nativeHost, /links\.truncate\(8\)/);
 assert.match(nativeHost, /truncate_utf8\(value, 1024\)/);
+assert.match(nativeHost, /payload\.len\(\) > 16 \* 1024/);
 
 assert.match(history, /CRITICAL_CAPACITY:\s*usize\s*=\s*32/);
 assert.match(history, /NORMAL_CAPACITY:\s*usize\s*=\s*256/);
