@@ -1,0 +1,65 @@
+name: Crawler History Performance Gate
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "browser-runtime/src/failure_history.rs"
+      - "benches/crawler_history_benchmark.rs"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/crawler-history-performance.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "browser-runtime/src/failure_history.rs"
+      - "benches/crawler_history_benchmark.rs"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/crawler-history-performance.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crawler-history-performance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    name: Critical crawler-history regression curve
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: 1.98.1
+      - name: Run shared-versus-sharded benchmark and curve gate
+        run: cargo bench --locked --bench crawler_history_benchmark
+      - name: Upload benchmark curve report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: crawler-history-regression-curve
+          path: target/criterion/
+          if-no-files-found: ignore
+
+  required-gate:
+    name: Required crawler-history benchmark gate
+    if: always()
+    needs: [benchmark]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Reject benchmark failures or skips
+        env:
+          BENCHMARK_RESULT: ${{ needs.benchmark.result }}
+        run: |
+          if [[ "$BENCHMARK_RESULT" != "success" ]]; then
+            echo "::error::Critical crawler-history benchmark did not pass: $BENCHMARK_RESULT"
+            exit 1
+          fi
+          echo "Critical crawler-history benchmark passed."
