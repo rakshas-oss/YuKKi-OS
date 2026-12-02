@@ -31,6 +31,8 @@ use wry::{
     WebView, WebViewBuilder,
 };
 
+mod failure_history;
+
 use yukki_browser_runtime::{
     accelerator::{rgba_gain_cpu, BrowserAcceleratorScheduler},
     policy::{resolve_address, validate_navigation},
@@ -45,6 +47,9 @@ use yukkios::{
 };
 
 const DEFAULT_URL: &str = "https://example.com";
+
+// Compact atomic diagnostic ring. Records contain only enums and numeric codes.
+static FAILURE_HISTORY: failure_history::FailureHistory = failure_history::FailureHistory::new();
 const TOOLBAR_HEIGHT: f64 = 122.0;
 
 #[cfg(target_os = "linux")]
