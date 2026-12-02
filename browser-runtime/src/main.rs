@@ -829,8 +829,12 @@ fn crawler_publish_config(enabled: bool) -> Result<Option<(String, String, Strin
 async fn send_crawler_update(
     proxy: &EventLoopProxy<RuntimeEvent>,
     tab_id: u64,
-    payload: serde_json::Value,
+    run_id: u64,
+    mut payload: serde_json::Value,
 ) {
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("run_id".to_owned(), serde_json::json!(run_id));
+    }
     let Ok(payload) = serde_json::to_string(&payload) else {
         return;
     };
@@ -1185,7 +1189,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                                                 }
                                                 CrawlEvent::Finished(metrics) => serde_json::json!({"kind":"finished","metrics":metrics}),
                                             };
-                                            send_crawler_update(&event_proxy, tab_id, payload).await;
+                                            send_crawler_update(&event_proxy, tab_id, run_id, payload).await;
                                         }
                                         if publish_error.is_none() && !publish_batch.is_empty() {
                                             if let Some((gateway, token, source)) = publisher.as_ref() {
@@ -1200,6 +1204,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                                                 send_crawler_update(
                                                     &event_proxy,
                                                     tab_id,
+                                                    run_id,
                                                     serde_json::json!({"kind":"publish","message":message}),
                                                 ).await;
                                             }
@@ -1218,6 +1223,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                                             send_crawler_update(
                                                 &event_proxy,
                                                 tab_id,
+                                                run_id,
                                                 serde_json::json!({"kind":"publish","message":message}),
                                             ).await;
                                         }
@@ -1253,12 +1259,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                                             send_crawler_update(
                                                 &event_proxy,
                                                 tab_id,
+                                                run_id,
                                                 serde_json::json!({"kind":"error","message":message}),
                                             ).await;
                                         }
                                         send_crawler_update(
                                             &event_proxy,
                                             tab_id,
+                                            run_id,
                                             serde_json::json!({"kind":"history_flush"}),
                                         ).await;
                                     });
@@ -1269,7 +1277,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                                     } else {
                                         "Crawl started. Results will stream here.".to_owned()
                                     };
-                                    let payload = serde_json::json!({"kind":"status","message":message});
+                                    let payload = serde_json::json!({"kind":"status","message":message,"run_id":run_id});
                                     if let Some(tab) = tabs.iter().find(|tab| tab.id == tab_id) {
                                         let _ = tab.engine.view.evaluate_script(&format!(
                                             "window.yukkiCrawler && window.yukkiCrawler.append({});", payload
