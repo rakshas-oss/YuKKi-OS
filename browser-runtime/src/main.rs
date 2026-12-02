@@ -1740,15 +1740,13 @@ mod security_boundary_tests {
         .expect("valid navigate message should deserialize");
         assert!(valid_ui_message(&navigate));
 
-        let mixed: UiMessage = serde_json::from_str(
-            r#"{"action":"navigate","url":"https://example.org","tab_id":4}"#,
-        )
-        .expect("known fields should deserialize before shape validation");
+        let mixed: UiMessage =
+            serde_json::from_str(r#"{"action":"navigate","url":"https://example.org","tab_id":4}"#)
+                .expect("known fields should deserialize before shape validation");
         assert!(!valid_ui_message(&mixed));
 
-        let switch_tab: UiMessage =
-            serde_json::from_str(r#"{"action":"switch_tab","tab_id":4}"#)
-                .expect("valid switch-tab message should deserialize");
+        let switch_tab: UiMessage = serde_json::from_str(r#"{"action":"switch_tab","tab_id":4}"#)
+            .expect("valid switch-tab message should deserialize");
         assert!(valid_ui_message(&switch_tab));
 
         let bad_switch: UiMessage = serde_json::from_str(r#"{"action":"switch_tab"}"#)
@@ -1766,7 +1764,10 @@ mod security_boundary_tests {
         let mut payload = serde_json::json!({"summary": original});
         truncate_json_string(&mut payload, "summary", 479);
         assert_eq!(
-            payload["summary"].as_str().expect("summary remains a string").len(),
+            payload["summary"]
+                .as_str()
+                .expect("summary remains a string")
+                .len(),
             476
         );
     }
@@ -1778,4 +1779,3 @@ mod security_boundary_tests {
         assert!(!is_wasm_failure("connection refused"));
     }
 }
-
