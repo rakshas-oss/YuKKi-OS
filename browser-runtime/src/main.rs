@@ -1056,10 +1056,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                     let script = format!("window.yukkiCrawler && window.yukkiCrawler.append({payload});");
                     let _ = tab.engine.view.evaluate_script(&script);
                     let diagnostics = run_history.drain(64);
-                    if !diagnostics.is_empty() {
+                    let (dropped_critical, dropped_normal) = run_history.dropped_counts();
+                    if !diagnostics.is_empty() || dropped_critical > 0 || dropped_normal > 0 {
                         if let Ok(json) = serde_json::to_string(&diagnostics) {
                             let script = format!(
-                                "window.yukkiCrawler && window.yukkiCrawler.append({{kind:'diagnostics',events:{json}}});"
+                                "window.yukkiCrawler && window.yukkiCrawler.append({{kind:'diagnostics',events:{json},dropped_critical:{dropped_critical},dropped_normal:{dropped_normal}}});"
                             );
                             let _ = tab.engine.view.evaluate_script(&script);
                         }
