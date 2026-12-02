@@ -22,7 +22,7 @@ pub struct CrawlerNumaSnapshot {
 struct Lane {
     node_id: u32,
     capacity: usize,
-    active: AtomicUsize,
+    active: Arc<AtomicUsize>,
     permits: Arc<Semaphore>,
 }
 
@@ -72,7 +72,8 @@ impl CrawlerNumaAdvisor {
         let mut remainder = remaining.saturating_sub(assigned_extra);
         let mut index = 0usize;
         while remainder > 0 && !capacities.is_empty() {
-            capacities[index % capacities.len()] += 1;
+            let lane_count = capacities.len();
+            capacities[index % lane_count] += 1;
             index += 1;
             remainder -= 1;
         }
@@ -81,7 +82,7 @@ impl CrawlerNumaAdvisor {
             lanes.push(Arc::new(Lane {
                 node_id: node.id,
                 capacity,
-                active: AtomicUsize::new(0),
+                active: Arc::new(AtomicUsize::new(0)),
                 permits: Arc::new(Semaphore::new(capacity)),
             }));
         }
