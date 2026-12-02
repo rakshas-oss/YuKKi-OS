@@ -1,5 +1,6 @@
 use yukki_browser_runtime::{
     policy::{resolve_address, validate_navigation, NavigationError},
+    run_history::{DiagnosticKind, RunHistory, CRITICAL_CAPACITY, MAX_DRAIN_BATCH, NORMAL_CAPACITY},
     store::BrowserState,
     MAX_TABS,
 };
@@ -78,4 +79,37 @@ fn local_chrome_exposes_navigation_and_graphics_capability_probe() {
     assert!(!native_host.contains("WINIT_UNIX_BACKEND"));
     assert!(shell.contains("navigator.gpu"));
     assert!(shell.contains("getContext(\"webgl2\")"));
+}
+
+
+#[test]
+fn crawler_run_history_reserves_critical_fault_capacity() {
+    let history = RunHistory::new();
+    for run_id in 0..(NORMAL_CAPACITY as u64 + 5) {
+        assert_eq!(
+            history.record(run_id, DiagnosticKind::PageFailed, 0, false),
+            run_id < NORMAL_CAPACITY as u64
+        );
+    }
+
+    for run_id in 0..CRITICAL_CAPACITY as u64 {
+        assert!(history.record(run_id, DiagnosticKind::WasmTrap, 9, true));
+    }
+    assert!(!history.record(999, DiagnosticKind::NativePanic, 10, true));
+
+    let drained = history.drain(usize::MAX);
+    assert_eq!(drained.len(), MAX_DRAIN_BATCH);
+    assert!(drained.iter().any(|entry| entry.kind == DiagnosticKind::WasmTrap));
+    let (dropped_critical, dropped_normal) = history.dropped_counts();
+    assert_eq!(dropped_critical, 1);
+    assert_eq!(dropped_normal, 5);
+}
+
+#[test]
+fn crawler_utility_keeps_history_and_result_dom_bounded() {
+    let crawler = include_str!("../assets/crawler.html");
+    assert!(crawler.contains("MAX_RESULT_CARDS = 200"));
+    assert!(crawler.contains("MAX_HISTORY_ROWS = 64"));
+    assert!(crawler.contains("event.run_id"));
+    assert!(crawler.contains("event.kind === \"diagnostics\""));
 }
