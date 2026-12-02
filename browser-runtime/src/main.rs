@@ -216,7 +216,8 @@ fn valid_crawler_ui_message(message: &CrawlerUiMessage) -> bool {
         }
         "start_crawl" => {
             let seeds_ok = message.seeds.as_ref().is_some_and(|items| {
-                !items.is_empty() && items.len() <= 16
+                !items.is_empty()
+                    && items.len() <= 16
                     && items.iter().all(|item| {
                         item == item.trim()
                             && !item.is_empty()
@@ -237,20 +238,38 @@ fn valid_crawler_ui_message(message: &CrawlerUiMessage) -> bool {
                             && !item.chars().any(char::is_whitespace)
                     })
             });
-            seeds_ok && domains_ok
-                && message.max_pages.is_some_and(|pages| (1..=1000).contains(&pages))
-                && message.url.is_none() && message.title.is_none()
-                && message.summary.is_none() && message.fetched_at_unix_ms.is_none()
-                && message.status_code.is_none() && message.document_bytes.is_none()
-                && message.depth.is_none() && message.sha256.is_none()
+            seeds_ok
+                && domains_ok
+                && message
+                    .max_pages
+                    .is_some_and(|pages| (1..=1000).contains(&pages))
+                && message.url.is_none()
+                && message.title.is_none()
+                && message.summary.is_none()
+                && message.fetched_at_unix_ms.is_none()
+                && message.status_code.is_none()
+                && message.document_bytes.is_none()
+                && message.depth.is_none()
+                && message.sha256.is_none()
                 && message.links.is_none()
         }
         "open_summary" => {
-            message.seeds.is_none() && message.allowed_domains.is_none()
-                && message.max_pages.is_none() && message.publish_to_control_plane.is_none()
-                && message.url.as_ref().is_some_and(|value| !value.trim().is_empty() && value.len() <= 2048)
-                && message.title.as_ref().is_some_and(|value| value.len() <= 256)
-                && message.summary.as_ref().is_some_and(|value| value.len() <= 480)
+            message.seeds.is_none()
+                && message.allowed_domains.is_none()
+                && message.max_pages.is_none()
+                && message.publish_to_control_plane.is_none()
+                && message
+                    .url
+                    .as_ref()
+                    .is_some_and(|value| !value.trim().is_empty() && value.len() <= 2048)
+                && message
+                    .title
+                    .as_ref()
+                    .is_some_and(|value| value.len() <= 256)
+                && message
+                    .summary
+                    .as_ref()
+                    .is_some_and(|value| value.len() <= 480)
                 && message.sha256.as_ref().is_some_and(|value| {
                     value.is_empty()
                         || (value.len() == 64 && value.chars().all(|ch| ch.is_ascii_hexdigit()))
@@ -270,16 +289,18 @@ fn valid_crawler_ui_message(message: &CrawlerUiMessage) -> bool {
 }
 
 fn valid_ui_message(message: &UiMessage) -> bool {
-    let url_valid = message.url.as_ref().is_none_or(|url| {
-        !url.trim().is_empty() && url.len() <= 2048
-    });
+    let url_valid = message
+        .url
+        .as_ref()
+        .is_none_or(|url| !url.trim().is_empty() && url.len() <= 2048);
     match message.action.as_str() {
         "navigate" => url_valid && message.url.is_some() && message.tab_id.is_none(),
         "new_tab" => url_valid && message.tab_id.is_none(),
         "switch_tab" => message.url.is_none() && message.tab_id.is_some(),
         "close_tab" => message.url.is_none() && message.tab_id.is_none(),
-        "ready" | "back" | "forward" | "reload" | "bookmark" | "graphics_test"
-        | "crawler_tab" => message.url.is_none() && message.tab_id.is_none(),
+        "ready" | "back" | "forward" | "reload" | "bookmark" | "graphics_test" | "crawler_tab" => {
+            message.url.is_none() && message.tab_id.is_none()
+        }
         _ => false,
     }
 }
@@ -320,7 +341,10 @@ fn bound_crawler_payload(payload: &mut serde_json::Value) {
         truncate_json_string(page, "title", 256);
         truncate_json_string(page, "summary", 480);
         truncate_json_string(page, "error", 256);
-        if let Some(links) = page.get_mut("links").and_then(serde_json::Value::as_array_mut) {
+        if let Some(links) = page
+            .get_mut("links")
+            .and_then(serde_json::Value::as_array_mut)
+        {
             links.truncate(8);
             for link in links {
                 if let Some(value) = link.as_str() {
@@ -1862,15 +1886,13 @@ mod crawler_security_tests {
 
     #[test]
     fn toolbar_ipc_requires_exact_action_fields() {
-        let valid: UiMessage =
-            serde_json::from_str(r#"{"action":"switch_tab","tab_id":4}"#)
-                .expect("valid switch-tab should deserialize");
+        let valid: UiMessage = serde_json::from_str(r#"{"action":"switch_tab","tab_id":4}"#)
+            .expect("valid switch-tab should deserialize");
         assert!(valid_ui_message(&valid));
 
-        let mixed: UiMessage = serde_json::from_str(
-            r#"{"action":"navigate","url":"https://example.org","tab_id":4}"#,
-        )
-        .expect("known fields deserialize before shape validation");
+        let mixed: UiMessage =
+            serde_json::from_str(r#"{"action":"navigate","url":"https://example.org","tab_id":4}"#)
+                .expect("known fields deserialize before shape validation");
         assert!(!valid_ui_message(&mixed));
 
         let unknown: UiMessage =
@@ -1909,4 +1931,3 @@ mod crawler_security_tests {
         assert!(!is_wasm_failure("connection refused"));
     }
 }
-
