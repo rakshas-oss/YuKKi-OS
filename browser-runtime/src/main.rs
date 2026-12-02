@@ -214,29 +214,55 @@ fn valid_crawler_ui_message(message: &CrawlerUiMessage) -> bool {
         "start_crawl" => {
             let seeds_ok = message.seeds.as_ref().is_some_and(|items| {
                 !items.is_empty() && items.len() <= 16
-                    && items.iter().all(|item| !item.trim().is_empty() && item.len() <= 2048)
+                    && items
+                        .iter()
+                        .all(|item| !item.trim().is_empty() && item.len() <= 2048)
             });
             let domains_ok = message.allowed_domains.as_ref().is_some_and(|items| {
                 !items.is_empty() && items.len() <= 256
-                    && items.iter().all(|item| !item.trim().is_empty() && item.len() <= 253)
+                    && items
+                        .iter()
+                        .all(|item| !item.trim().is_empty() && item.len() <= 253)
             });
-            seeds_ok && domains_ok
-                && message.max_pages.is_some_and(|pages| (1..=1000).contains(&pages))
-                && message.url.is_none() && message.title.is_none()
-                && message.summary.is_none() && message.fetched_at_unix_ms.is_none()
-                && message.status_code.is_none() && message.document_bytes.is_none()
-                && message.depth.is_none() && message.sha256.is_none()
+            seeds_ok
+                && domains_ok
+                && message
+                    .max_pages
+                    .is_some_and(|pages| (1..=1000).contains(&pages))
+                && message.url.is_none()
+                && message.title.is_none()
+                && message.summary.is_none()
+                && message.fetched_at_unix_ms.is_none()
+                && message.status_code.is_none()
+                && message.document_bytes.is_none()
+                && message.depth.is_none()
+                && message.sha256.is_none()
                 && message.links.is_none()
         }
         "open_summary" => {
-            message.seeds.is_none() && message.allowed_domains.is_none()
-                && message.max_pages.is_none() && message.publish_to_control_plane.is_none()
-                && message.url.as_ref().is_some_and(|value| !value.is_empty() && value.len() <= 2048)
-                && message.title.as_ref().is_some_and(|value| value.len() <= 512)
-                && message.summary.as_ref().is_some_and(|value| value.len() <= 4096)
-                && message.sha256.as_ref().is_some_and(|value| value.len() == 64)
-                && message.links.as_ref().is_some_and(|items| items.len() <= 8
-                    && items.iter().all(|item| item.len() <= 1024))
+            message.seeds.is_none()
+                && message.allowed_domains.is_none()
+                && message.max_pages.is_none()
+                && message.publish_to_control_plane.is_none()
+                && message
+                    .url
+                    .as_ref()
+                    .is_some_and(|value| !value.is_empty() && value.len() <= 2048)
+                && message
+                    .title
+                    .as_ref()
+                    .is_some_and(|value| value.len() <= 512)
+                && message
+                    .summary
+                    .as_ref()
+                    .is_some_and(|value| value.len() <= 4096)
+                && message
+                    .sha256
+                    .as_ref()
+                    .is_some_and(|value| value.len() == 64)
+                && message.links.as_ref().is_some_and(|items| {
+                    items.len() <= 8 && items.iter().all(|item| item.len() <= 1024)
+                })
         }
         _ => false,
     }
