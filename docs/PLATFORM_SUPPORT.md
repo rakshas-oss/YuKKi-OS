@@ -23,7 +23,7 @@ cargo build --manifest-path browser-runtime/Cargo.toml --release --locked --bin 
 .\\browser-runtime\\target\\release\\yukki-browser.exe https://example.com
 ```
 
-The browser requires the Microsoft Edge WebView2 Evergreen Runtime at execution time. It is not bundled or installed automatically. The `Browser Runtime MSVC` workflow compiles and tests the browser package on a Windows runner; an interactive desktop smoke test remains required before a desktop release.
+The browser requires the Microsoft Edge WebView2 Evergreen Runtime at execution time. It is not bundled or installed automatically. The `Browser Runtime MSVC` workflow compiles, tests, and launches the browser for a bounded WebView2 startup/shutdown smoke test on a Windows runner. A separate interactive desktop acceptance test remains recommended before a desktop release.
 
 The optional `native-crypto` feature requires separately installed and configured mbedTLS libraries and is not part of the default Windows build.
 

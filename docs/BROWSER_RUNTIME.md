@@ -61,7 +61,7 @@ cargo test --manifest-path browser-runtime/Cargo.toml
 cargo run --manifest-path browser-runtime/Cargo.toml -- https://example.com
 ```
 
-The native runtime targets Windows MSVC, macOS, and Linux. Windows uses WebView2; Linux uses WebKitGTK hosted in GTK containers, which is the Wry-supported integration for native Wayland and X11/XWayland. Windows MSVC is not an advertised YuKKi-OS target. The existing `browser-wasm` target remains independently built and deployable as a static web application.
+The native runtime targets Windows MSVC, macOS, and Linux. Windows uses WebView2; Linux uses WebKitGTK hosted in GTK containers, which is the Wry-supported integration for native Wayland and X11/XWayland. The existing `browser-wasm` target remains independently built and deployable as a static web application.
 
 ### Enable the crawler utility
 
