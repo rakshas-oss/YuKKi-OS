@@ -416,7 +416,6 @@ impl Crawler {
     ) -> CrawledPage {
         // Reserve a topology-weighted NUMA lane before page work. The global
         // page semaphore remains the hard concurrency ceiling.
-        let _numa_lane = self.inner.numa_advisor.acquire().await;
         let started = Instant::now();
         let url_text = url.as_str().to_string();
         let fetched_at_unix_ms = now_unix_ms();
@@ -443,6 +442,7 @@ impl Crawler {
                 return record;
             }
         };
+        let _numa_lane = self.inner.numa_advisor.acquire().await;
         let result = self.fetch_payload(&url, &crawl_byte_budget).await;
         drop(permit);
         record.fetched_at_unix_ms = now_unix_ms();
@@ -574,10 +574,17 @@ impl Crawler {
         let sha256 = hex_digest(&body);
         let extraction_started = Instant::now();
         let extractor = self.inner.extractor.clone();
-        let extraction_input = body.clone();
-        let extraction = tokio::task::spawn_blocking(move || extractor.extract(&extraction_input))
+        // Move the fetched allocation into the blocking extraction task and
+        // return it alongside the result. This avoids cloning the entire HTML
+        // document merely to cross the spawn_blocking boundary.
+        let (body, extraction) =
+            tokio::task::spawn_blocking(move || {
+                let extraction = extractor.extract(&body);
+                (body, extraction)
+            })
             .await
-            .map_err(|error| (Some(status.as_u16()), error.to_string()))?
+            .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
+        let extraction = extraction
             .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
         let extraction_ms = extraction_started.elapsed().as_secs_f64() * 1000.0;
 
