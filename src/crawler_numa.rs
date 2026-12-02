@@ -186,6 +186,14 @@ mod tests {
         assert!(advisor.snapshot().iter().all(|lane| lane.lane_capacity > 0));
     }
 
+    #[test]
+    fn lane_capacities_never_exceed_global_concurrency() {
+        let advisor = CrawlerNumaAdvisor::from_topology(topology(), 1);
+        let lanes = advisor.snapshot();
+        assert_eq!(lanes.len(), 1);
+        assert_eq!(lanes.iter().map(|lane| lane.lane_capacity).sum::<usize>(), 1);
+    }
+
     #[tokio::test]
     async fn fallback_topology_has_a_working_lane() {
         let advisor = CrawlerNumaAdvisor::from_topology(NumaTopology::portable_fallback(), 2);
