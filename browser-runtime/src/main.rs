@@ -250,7 +250,13 @@ impl Drop for CrawlerRunningGuard {
     fn drop(&mut self) {
         self.running.store(false, Ordering::Release);
         if !self.completed {
-            self.history.record(self.run_id, DiagnosticKind::NativePanic, 4, true);
+            let panicking = std::thread::panicking();
+            self.history.record(
+                self.run_id,
+                if panicking { DiagnosticKind::NativePanic } else { DiagnosticKind::RunFailed },
+                4,
+                panicking,
+            );
             // The compact queue record is authoritative. This fixed wake-up
             // only asks the UI consumer to drain it; it carries no page data.
             let (acknowledgement, _receiver) = tokio::sync::oneshot::channel();
@@ -1344,7 +1350,12 @@ fn main() -> Result<(), Box<dyn Error>> {
                                     } else {
                                         "Crawl started. Results will stream here.".to_owned()
                                     };
-                                    let payload = serde_json::json!({"kind":"status","message":message,"run_id":run_id});
+                                    let payload = serde_json::json!({
+                                        "kind":"status",
+                                        "message":message,
+                                        "run_id":run_id,
+                                        "run_start":true
+                                    });
                                     if let Some(tab) = tabs.iter().find(|tab| tab.id == tab_id) {
                                         let _ = tab.engine.view.evaluate_script(&format!(
                                             "window.yukkiCrawler && window.yukkiCrawler.append({});", payload
