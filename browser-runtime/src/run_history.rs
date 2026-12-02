@@ -257,6 +257,76 @@ mod tests {
     }
 
     #[test]
+    fn mpmc_queue_roundtrips_under_concurrent_producers_and_consumers() {
+        const PRODUCERS: usize = 4;
+        const CONSUMERS: usize = 3;
+        const ITEMS_PER_PRODUCER: usize = 400;
+        const TOTAL: usize = PRODUCERS * ITEMS_PER_PRODUCER;
+
+        let queue = Arc::new(BoundedQueue::<64>::new());
+        let barrier = Arc::new(std::sync::Barrier::new(PRODUCERS + CONSUMERS));
+        let consumed = Arc::new(AtomicUsize::new(0));
+        let duplicates = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::new(std::sync::Mutex::new(HashSet::new()));
+        let mut workers = Vec::new();
+
+        for producer in 0..PRODUCERS {
+            let queue = Arc::clone(&queue);
+            let barrier = Arc::clone(&barrier);
+            workers.push(thread::spawn(move || {
+                barrier.wait();
+                for index in 0..ITEMS_PER_PRODUCER {
+                    let entry = RunDiagnostic {
+                        run_id: producer as u64,
+                        sequence: (producer * ITEMS_PER_PRODUCER + index) as u64,
+                        elapsed_micros: 0,
+                        kind: DiagnosticKind::RunStarted,
+                        code: 0,
+                    };
+                    loop {
+                        if queue.try_push(entry).is_ok() {
+                            break;
+                        }
+                        thread::yield_now();
+                    }
+                }
+            }));
+        }
+
+        for _ in 0..CONSUMERS {
+            let queue = Arc::clone(&queue);
+            let barrier = Arc::clone(&barrier);
+            let consumed = Arc::clone(&consumed);
+            let duplicates = Arc::clone(&duplicates);
+            let seen = Arc::clone(&seen);
+            workers.push(thread::spawn(move || {
+                barrier.wait();
+                while consumed.load(Ordering::Acquire) < TOTAL {
+                    if let Some(entry) = queue.try_pop() {
+                        let inserted = seen
+                            .lock()
+                            .expect("test sequence set lock must not be poisoned")
+                            .insert(entry.sequence);
+                        if !inserted {
+                            duplicates.fetch_add(1, Ordering::Relaxed);
+                        }
+                        consumed.fetch_add(1, Ordering::Release);
+                    } else {
+                        thread::yield_now();
+                    }
+                }
+            }));
+        }
+
+        for worker in workers {
+            worker.join().expect("MPMC test worker must finish");
+        }
+        assert_eq!(consumed.load(Ordering::Acquire), TOTAL);
+        assert_eq!(duplicates.load(Ordering::Relaxed), 0);
+        assert_eq!(seen.lock().expect("test sequence set lock must not be poisoned").len(), TOTAL);
+    }
+
+    #[test]
     fn concurrent_producers_do_not_publish_duplicate_sequences() {
         let history = Arc::new(RunHistory::new());
         let workers: Vec<_> = (0..4)
