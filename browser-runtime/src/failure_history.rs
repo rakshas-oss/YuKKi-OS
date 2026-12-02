@@ -33,7 +33,6 @@ pub struct FailureRecord {
 
 pub struct FailureHistory {
     next: AtomicU64,
-    dropped: AtomicU64,
     slots: [AtomicU64; HISTORY_CAPACITY],
 }
 
@@ -47,7 +46,6 @@ impl FailureHistory {
     pub const fn new() -> Self {
         Self {
             next: AtomicU64::new(0),
-            dropped: AtomicU64::new(0),
             slots: [const { AtomicU64::new(0) }; HISTORY_CAPACITY],
         }
     }
@@ -95,9 +93,6 @@ impl FailureHistory {
         records
     }
 
-    pub fn dropped_count(&self) -> u64 {
-        self.dropped.load(Ordering::Relaxed)
-    }
 
     pub fn capacity(&self) -> usize {
         HISTORY_CAPACITY
