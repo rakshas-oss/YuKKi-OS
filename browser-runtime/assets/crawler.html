@@ -178,7 +178,14 @@
     window.yukkiCrawler = {
       append(event) {
         if (event.kind === "status") {
-          if (event.run_id !== undefined) activeRunId = String(event.run_id);
+          if (event.run_id !== undefined) {
+            const incomingRunId = String(event.run_id);
+            if (activeRunId !== null && incomingRunId !== activeRunId &&
+                event.run_start !== true) {
+              return;
+            }
+            activeRunId = incomingRunId;
+          }
           status.textContent = event.message;
           return;
         }
