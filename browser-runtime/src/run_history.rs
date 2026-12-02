@@ -16,6 +16,7 @@ use serde::Serialize;
 pub const CRITICAL_CAPACITY: usize = 32;
 pub const NORMAL_CAPACITY: usize = 256;
 pub const MAX_DRAIN_BATCH: usize = 64;
+const MAX_QUEUE_RETRIES: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -53,7 +54,9 @@ impl Slot {
 }
 
 /// Bounded MPMC ring using per-slot sequence numbers (Vyukov queue pattern).
-/// The only stored type is Copy, so there is no heap-backed destructor state.
+/// Each operation makes at most MAX_QUEUE_RETRIES CAS attempts; producers fail
+/// closed under contention rather than spinning indefinitely. The only stored
+/// type is Copy, so there is no heap-backed destructor state.
 struct BoundedQueue<const N: usize> {
     enqueue: AtomicUsize,
     dequeue: AtomicUsize,
@@ -79,14 +82,14 @@ impl<const N: usize> BoundedQueue<N> {
     }
 
     fn try_push(&self, value: RunDiagnostic) -> Result<(), RunDiagnostic> {
-        loop {
+        for _ in 0..MAX_QUEUE_RETRIES {
             let position = self.enqueue.load(Ordering::Relaxed);
             let slot = &self.slots[position % N];
             let sequence = slot.sequence.load(Ordering::Acquire);
             let difference = sequence.wrapping_sub(position) as isize;
 
-            if difference == 0 {
-                if self
+            if difference == 0
+                && self
                     .enqueue
                     .compare_exchange_weak(
                         position,
@@ -95,32 +98,34 @@ impl<const N: usize> BoundedQueue<N> {
                         Ordering::Relaxed,
                     )
                     .is_ok()
-                {
-                    // SAFETY: this producer exclusively reserved this slot.
-                    unsafe {
-                        (*slot.value.get()).write(value);
-                    }
-                    slot.sequence
-                        .store(position.wrapping_add(1), Ordering::Release);
-                    return Ok(());
+            {
+                // SAFETY: this producer exclusively reserved this slot.
+                unsafe {
+                    (*slot.value.get()).write(value);
                 }
-            } else if difference < 0 {
-                return Err(value);
-            } else {
-                std::hint::spin_loop();
+                slot.sequence
+                    .store(position.wrapping_add(1), Ordering::Release);
+                return Ok(());
             }
+            if difference < 0 {
+                return Err(value);
+            }
+            std::hint::spin_loop();
         }
+        // The producer path is bounded even under contention. The caller
+        // records this failed reservation in the selected lane's drop counter.
+        Err(value)
     }
 
     fn try_pop(&self) -> Option<RunDiagnostic> {
-        loop {
+        for _ in 0..MAX_QUEUE_RETRIES {
             let position = self.dequeue.load(Ordering::Relaxed);
             let slot = &self.slots[position % N];
             let sequence = slot.sequence.load(Ordering::Acquire);
             let difference = sequence.wrapping_sub(position.wrapping_add(1)) as isize;
 
-            if difference == 0 {
-                if self
+            if difference == 0
+                && self
                     .dequeue
                     .compare_exchange_weak(
                         position,
@@ -129,19 +134,19 @@ impl<const N: usize> BoundedQueue<N> {
                         Ordering::Relaxed,
                     )
                     .is_ok()
-                {
-                    // SAFETY: this consumer exclusively owns the initialized slot.
-                    let value = unsafe { (*slot.value.get()).assume_init_read() };
-                    slot.sequence
-                        .store(position.wrapping_add(N), Ordering::Release);
-                    return Some(value);
-                }
-            } else if difference < 0 {
-                return None;
-            } else {
-                std::hint::spin_loop();
+            {
+                // SAFETY: this consumer exclusively owns the initialized slot.
+                let value = unsafe { (*slot.value.get()).assume_init_read() };
+                slot.sequence
+                    .store(position.wrapping_add(N), Ordering::Release);
+                return Some(value);
             }
+            if difference < 0 {
+                return None;
+            }
+            std::hint::spin_loop();
         }
+        None
     }
 }
 
