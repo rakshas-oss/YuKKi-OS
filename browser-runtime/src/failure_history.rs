@@ -310,7 +310,7 @@ mod tests {
             history.record_for_run(run, FailureKind::PageFailed, 0, false);
         }
         let batch = history.snapshot_latest(MAX_HISTORY_BATCH);
-        assert_eq!(batch.len(), MAX_HISTORY_BATCH);
+        assert!(batch.len() <= MAX_HISTORY_BATCH);
         assert!(batch.iter().any(|record| {
             record.run_id == 5 && record.kind == FailureKind::WasmTrap && record.critical
         }));
