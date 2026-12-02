@@ -50,9 +50,11 @@ impl Slot {
         if observed & 1 != 0 || observed >> 1 >= tag {
             return false;
         }
-        if self.generation.compare_exchange(
-            observed, writing, Ordering::AcqRel, Ordering::Acquire
-        ).is_err() {
+        if self
+            .generation
+            .compare_exchange(observed, writing, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
             return false;
         }
         self.sequence.store(sequence, Ordering::Relaxed);
@@ -107,7 +109,11 @@ fn run_sharded(workers: usize) -> Duration {
                     let critical = index % 16 == 0;
                     history.record_for_run(
                         worker as u64 + 1,
-                        if critical { FailureKind::WasmTrap } else { FailureKind::MessageRejected },
+                        if critical {
+                            FailureKind::WasmTrap
+                        } else {
+                            FailureKind::MessageRejected
+                        },
                         index as u16,
                         critical,
                     );
