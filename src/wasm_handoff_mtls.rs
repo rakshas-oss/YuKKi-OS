@@ -442,8 +442,7 @@ mod tests {
             sender_identity: identity,
             timeout: Duration::from_secs(10),
         };
-        let context =
-            HandoffCallContext::new(Duration::from_secs(1), Default::default()).unwrap();
+        let context = HandoffCallContext::new(Duration::from_secs(1), Default::default()).unwrap();
         assert!(transport
             .post(PREPARE_PATH, b"", MAX_PREPARE_FRAME_BYTES, &context)
             .is_err());
