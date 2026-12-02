@@ -9,6 +9,8 @@ pub mod broker_discovery;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crawler;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod crawler_broker;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod crawler_data_exec;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crawler_wasm;
@@ -87,6 +89,11 @@ pub use interop_encryption::{
     derive_hybrid_key, generate_interop_secret, InteropAead, InteropSession,
 };
 pub use origin_client::OriginChunkClient;
+#[cfg(not(target_arch = "wasm32"))]
+pub use crawler_broker::{
+    CrawlerBroker, CrawlerBrokerConfig, CrawlerBrokerDomainConfig, CrawlerBrokerError,
+    CrawlerBrokerReceipt, CRAWLER_BROKER_DEFAULT_LANE_CAPACITY,
+};
 pub use spatiotemporal_resolver::{
     PayloadReceiver, ResolvedPayload, ResolverError, SequencePolicy, SpatiotemporalPayloadResolver,
 };
