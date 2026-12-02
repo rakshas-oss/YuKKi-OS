@@ -352,9 +352,11 @@ eight-link/1,024-byte bound before serialization. WebView title updates are
 limited to 256 bytes and at most one event per 250 ms per tab.
 
 The separate browser-WASM gateway client enforces a 10 MiB streamed response
-cap, a 4 MiB browser-WASM module cap, at most 128 stream descriptors, no more
-than the requested number of observations (up to 128), and no more than the
-requested number of media chunks (up to eight). These checks defend the
+cap, at most 512 stream fragments per response, a 4 MiB browser-WASM module cap,
+at most 128 stream descriptors, no more than the requested number of
+observations (up to 128), and no more than the requested number of media chunks
+(up to eight). The native crawler UI event serializer also rejects payloads
+larger than 16 KiB after the per-field bounds are applied. These checks defend the
 JavaScript/DOM side against oversized or extraneous gateway responses; the
 Rust WASM verifier's own pointer, fixed-buffer and frame-length checks remain
 in force.
