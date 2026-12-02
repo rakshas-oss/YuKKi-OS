@@ -5,8 +5,8 @@
 //! benchmark is diagnostic: it records scaling; it does not impose a noisy
 //! wall-clock pass/fail threshold in CI.
 
-use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
-use std::thread;
+use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
+use std::{hint::black_box, thread};
 use yukkios::stream_observation::ObservationStore;
 
 const RECORDS_PER_PRODUCER: usize = 16;
