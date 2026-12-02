@@ -72,10 +72,14 @@ frames and unauthorized publisher provenance.
 - The deployment context's remaining monotonic deadline is applied to every
   HTTP request; cancellation is checked before and after network operations.
 
-The synchronous reqwest adapter cannot forcibly interrupt an in-flight
-blocking socket operation on cancellation; its remaining-deadline timeout
-bounds that operation. Use the context-aware deployment API rather than the
-legacy unbounded transport interface.
+The synchronous reqwest adapter must run on a blocking worker, not directly
+on a Tokio executor thread (reqwest's blocking client cannot be invoked from
+inside an async runtime). If the caller is async, move the complete deployment
+operation to a dedicated blocking task with owned/Arc-backed signer handles.
+It cannot forcibly interrupt an in-flight blocking socket operation on
+cancellation; its remaining-deadline timeout bounds that operation. Use the
+context-aware deployment API rather than the legacy unbounded transport
+interface.
 
 ## Example configuration
 
