@@ -180,7 +180,7 @@ impl ProducerLane {
             .wrapping_shl(4)
             .wrapping_add(lane_id as u64);
 
-        let (counter, slots, dropped) = if critical {
+        let (counter, slots, dropped): (&AtomicU64, &[Slot], &AtomicU64) = if critical {
             (
                 &self.next_critical_generation,
                 &self.critical,
