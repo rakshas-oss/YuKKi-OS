@@ -212,16 +212,18 @@ fn valid_crawler_ui_message(message: &CrawlerUiMessage) -> bool {
                 && message.depth.is_none()
                 && message.sha256.is_none()
                 && message.links.is_none()
-        },
+        }
         "start_crawl" => {
             let seeds_ok = message.seeds.as_ref().is_some_and(|items| {
-                !items.is_empty() && items.len() <= 16
+                !items.is_empty()
+                    && items.len() <= 16
                     && items
                         .iter()
                         .all(|item| !item.trim().is_empty() && item.len() <= 2048)
             });
             let domains_ok = message.allowed_domains.as_ref().is_some_and(|items| {
-                !items.is_empty() && items.len() <= 256
+                !items.is_empty()
+                    && items.len() <= 256
                     && items
                         .iter()
                         .all(|item| !item.trim().is_empty() && item.len() <= 253)
