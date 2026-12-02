@@ -237,11 +237,46 @@ struct WryEngineAdapter {
     view: WebView,
 }
 
-struct CrawlerRunningGuard(Arc<AtomicBool>);
+struct CrawlerRunningGuard {
+    running: Arc<AtomicBool>,
+    history: Arc<RunHistory>,
+    proxy: EventLoopProxy<RuntimeEvent>,
+    tab_id: u64,
+    run_id: u64,
+    completed: bool,
+}
 
 impl Drop for CrawlerRunningGuard {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
+        self.running.store(false, Ordering::Release);
+        if !self.completed {
+            self.history.record(self.run_id, DiagnosticKind::NativePanic, 4, true);
+            // The compact queue record is authoritative. This fixed wake-up
+            // only asks the UI consumer to drain it; it carries no page data.
+            let (acknowledgement, _receiver) = tokio::sync::oneshot::channel();
+            let _ = self.proxy.send_event(RuntimeEvent::CrawlerUpdate {
+                tab_id: self.tab_id,
+                payload: "{\\"kind\\":\\"history_flush\\"}".to_owned(),
+                acknowledgement,
+            });
+        }
+    }
+}
+
+fn truncate_utf8(value: &str, max_bytes: usize) -> String {
+    let mut end = value.len().min(max_bytes);
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    value[..end].to_owned()
+}
+
+fn truncate_json_string(value: &mut serde_json::Value, key: &str, max_bytes: usize) {
+    if let Some(text) = value.get_mut(key).and_then(serde_json::Value::as_str) {
+        if text.len() > max_bytes {
+            *value.get_mut(key).expect("checked JSON field") =
+                serde_json::Value::String(truncate_utf8(text, max_bytes));
+        }
     }
 }
 
@@ -1124,7 +1159,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                                     let running = Arc::clone(&crawler_running);
                                     let task_history = Arc::clone(&run_history);
                                     async_runtime.spawn(async move {
-                                        let _running_guard = CrawlerRunningGuard(running);
+                                        let mut running_guard = CrawlerRunningGuard {
+                                            running,
+                                            history: Arc::clone(&task_history),
+                                            proxy: event_proxy.clone(),
+                                            tab_id,
+                                            run_id,
+                                            completed: false,
+                                        };
                                         let job = tokio::spawn(async move {
                                             crawler.crawl_with_events(&seeds, event_sender).await
                                         });
@@ -1177,12 +1219,15 @@ fn main() -> Result<(), Box<dyn Error>> {
                                                     }
                                                     }
                                                     let mut page_payload = serde_json::to_value(&page).unwrap_or(serde_json::Value::Null);
+                                                    truncate_json_string(&mut page_payload, "url", 2048);
+                                                    truncate_json_string(&mut page_payload, "title", 256);
+                                                    truncate_json_string(&mut page_payload, "summary", 480);
+                                                    truncate_json_string(&mut page_payload, "error", 256);
                                                     if let Some(links) = page_payload.get_mut("links").and_then(serde_json::Value::as_array_mut) {
                                                         links.truncate(8);
                                                         for link in links {
                                                             if let Some(value) = link.as_str() {
-                                                                let bounded: String = value.chars().take(1024).collect();
-                                                                *link = serde_json::Value::String(bounded);
+                                                                *link = serde_json::Value::String(truncate_utf8(value, 1024));
                                                             }
                                                         }
                                                     }
@@ -1270,6 +1315,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                                             run_id,
                                             serde_json::json!({"kind":"history_flush"}),
                                         ).await;
+                                        running_guard.completed = true;
                                     });
                                     let message = if let Some(warning) = startup_publish_warning.as_deref() {
                                         format!("Crawl started. Publishing is unavailable: {warning}")
