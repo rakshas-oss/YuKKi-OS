@@ -36,6 +36,71 @@ let selectedDataStream = null;
 let pollHandle = null;
 let readInFlight = false;
 
+const MAX_GATEWAY_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_WASM_MODULE_BYTES = 4 * 1024 * 1024;
+const MAX_STREAM_DESCRIPTORS = 128;
+const MAX_DATA_STREAM_DESCRIPTORS = 128;
+const MAX_FAILURE_HISTORY = 64;
+const failureHistory = [];
+let failureSequence = 0;
+
+function recordFailure(kind, code = 0) {
+  // Store only bounded categorical metadata; never retain Error objects,
+  // closures, URLs, bearer tokens, page content, or stack traces.
+  failureHistory.push(Object.freeze({
+    sequence: failureSequence++,
+    at: Date.now(),
+    kind: String(kind).slice(0, 24),
+    code: Number.isInteger(code) ? Math.max(0, Math.min(code, 65535)) : 0
+  }));
+  if (failureHistory.length > MAX_FAILURE_HISTORY) failureHistory.shift();
+}
+
+async function readBoundedText(response, maxBytes) {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error("Gateway response exceeds the configured byte ceiling.");
+  }
+  if (!response.body || typeof response.body.getReader !== "function") {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) throw new Error("Response exceeds the configured byte ceiling.");
+    return new TextDecoder().decode(bytes);
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error("Response exceeds the configured byte ceiling.");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+}
+
+function boundedList(value, maximum, label) {
+  if (!Array.isArray(value)) throw new Error("Gateway returned an invalid " + label + ".");
+  if (value.length > maximum) {
+    recordFailure("message_rejected", 1);
+    throw new Error(label + " exceeds the configured item ceiling.");
+  }
+  return value;
+}
+
 gatewayInput.value = window.location.origin;
 
 function setStatus(node, message, kind = "info") {
@@ -66,6 +131,7 @@ async function loadWasm() {
   });
   if (!response.ok) throw new Error("Unable to load the browser verifier (HTTP " + response.status + ").");
   const bytes = await response.arrayBuffer();
+  if (bytes.byteLength > MAX_WASM_MODULE_BYTES) throw new Error("Browser WASM module exceeds the 4 MiB ceiling.");
   const result = await WebAssembly.instantiate(bytes, {});
   wasm = result.instance.exports;
   for (const name of ["memory", "yukki_input_ptr", "yukki_input_capacity", "yukki_validate_ykmc", "yukki_observation_input_ptr", "yukki_observation_input_capacity", "yukki_validate_observation", "adi_mmo_reset", "adi_mmo_entity_count", "adi_mmo_upsert_entity", "adi_mmo_entity_id", "adi_mmo_entity_lat", "adi_mmo_entity_lon", "adi_mmo_entity_alt", "adi_mmo_entity_timestamp_ns", "adi_mmo_resolve_nearest", "adi_mmo_wgs84_to_ecef", "adi_mmo_simplify_reset", "adi_mmo_simplify_push_wgs84", "adi_mmo_simplify_run", "adi_mmo_simplify_output_count", "adi_mmo_simplify_output_index", "adi_mmo_simplify_output_lat", "adi_mmo_simplify_output_lon", "adi_mmo_simplify_output_alt"]) {
@@ -194,9 +260,10 @@ async function gatewayFetch(path) {
       error.status = response.status;
       throw error;
     }
-    const raw = await response.text();
+    const raw = await readBoundedText(response, MAX_GATEWAY_RESPONSE_BYTES);
     return JSON.parse(quoteLargeProtocolIntegers(raw));
   } catch (error) {
+    recordFailure(error.name === "AbortError" ? "timeout" : "gateway_error", error.status || 0);
     if (error.name === "AbortError") throw new Error("Gateway request timed out after 12 seconds.");
     if (error instanceof TypeError) {
       throw new Error("Network/CORS failure. Check the gateway URL, TLS certificate, and YUKKI_GATEWAY_CORS_ORIGINS allow-list.");
@@ -309,8 +376,7 @@ async function refreshDataStreams() {
   setStatus(dataStreamStatus, "Loading control-plane data stream descriptors…");
   try {
     const data = await gatewayFetch("/v1/data-streams");
-    if (!Array.isArray(data)) throw new Error("Gateway returned an invalid data stream list.");
-    dataStreams = data;
+    dataStreams = boundedList(data, MAX_DATA_STREAM_DESCRIPTORS, "data stream list");
     renderDataStreams();
     setStatus(dataStreamStatus, dataStreams.length + " data stream(s) available for WASM adoption.");
   } catch (error) {
@@ -359,9 +425,10 @@ async function readDataObservations() {
     if (!range || range.source_id !== selectedDataStream.source_id || !Array.isArray(range.records)) {
       throw new Error("Gateway returned an invalid observation range.");
     }
+    const records = boundedList(range.records, limit, "observation range");
     dataObservationList.replaceChildren();
     let lastSequence = null;
-    for (const record of range.records) {
+    for (const record of records) {
       const validated = validateDataObservation(record, range.source_id);
       lastSequence = validated.sequence;
       const item = document.createElement("li");
@@ -483,6 +550,7 @@ function renderChunks(chunks) {
     return;
   }
 
+  boundedList(chunks, 8, "chunk response");
   let lastSequence = null;
   for (const chunk of chunks) {
     const sequence = verifyChunkWithWasm(chunk);
@@ -557,8 +625,7 @@ connectForm.addEventListener("submit", async (event) => {
     if (!bearerToken) throw new Error("Enter a gateway bearer token.");
     setStatus(connectionStatus, "Authenticating and loading stream list…");
     const data = await gatewayFetch("/v1/streams");
-    if (!Array.isArray(data)) throw new Error("Gateway returned an invalid stream list.");
-    streams = data;
+    streams = boundedList(data, MAX_STREAM_DESCRIPTORS, "stream list");
     renderStreams();
     disconnectButton.disabled = false;
     dataStreamRefresh.disabled = false;
