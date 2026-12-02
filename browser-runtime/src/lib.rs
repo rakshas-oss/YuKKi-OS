@@ -6,6 +6,7 @@
 
 pub mod accelerator;
 pub mod policy;
+pub mod run_history;
 pub mod store;
 
 use url::Url;
