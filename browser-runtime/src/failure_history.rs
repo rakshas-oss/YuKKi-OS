@@ -365,12 +365,24 @@ mod tests {
     }
 
     #[test]
-    fn saturated_lane_counts_dropped_publications() {
-        let history = FailureHistory::new();
-        for code in 0..500 {
-            history.record(FailureKind::MessageRejected, code);
-        }
-        let (_, dropped) = history.dropped_counts();
-        assert!(dropped > 0);
+    fn stale_publication_is_counted_as_dropped() {
+        let lane = ProducerLane::new();
+
+        // Simulate a delayed producer whose target slot has already advanced
+        // beyond its generation. The publication must be rejected and counted.
+        assert!(lane.normal[0].publish(
+            100,
+            100,
+            1,
+            FailureKind::MessageRejected,
+            0,
+        ));
+
+        lane.record(0, 2, FailureKind::MessageRejected, 1, false);
+
+        let (_, dropped) = (lane.dropped_critical.load(Ordering::Relaxed),
+                           lane.dropped_normal.load(Ordering::Relaxed));
+        assert_eq!(dropped.1, 1);
+        assert_eq!(lane.normal[0].snapshot(false).unwrap().sequence, 100);
     }
 }
