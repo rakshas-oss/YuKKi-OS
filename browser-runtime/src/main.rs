@@ -330,7 +330,8 @@ fn valid_crawler_ui_message(message: &CrawlerUiMessage) -> bool {
                     && domains.len() <= 256
                     && domains.iter().all(|domain| {
                         let value = domain.trim();
-                        !value.is_empty()
+                        value == domain
+                            && !value.is_empty()
                             && value.len() <= 253
                             && !value.contains('/')
                             && !value.contains(':')
@@ -380,7 +381,9 @@ fn valid_ui_message(message: &UiMessage) -> bool {
         "new_tab" => url_valid && message.tab_id.is_none(),
         "switch_tab" => message.url.is_none() && message.tab_id.is_some(),
         "close_tab" => message.url.is_none() && message.tab_id.is_none(),
-        _ => message.url.is_none() && message.tab_id.is_none(),
+        "ready" | "back" | "forward" | "reload" | "bookmark" | "graphics_test"
+        | "crawler_tab" => message.url.is_none() && message.tab_id.is_none(),
+        _ => false,
     }
 }
 
@@ -1758,6 +1761,10 @@ mod security_boundary_tests {
         )
         .expect("known fields should deserialize before shape validation");
         assert!(!valid_ui_message(&bad_close));
+
+        let unknown: UiMessage =
+            serde_json::from_str(r#"{"action":"invented"}"#).expect("valid JSON shape");
+        assert!(!valid_ui_message(&unknown));
     }
 
     #[test]
