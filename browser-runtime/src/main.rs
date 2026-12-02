@@ -379,7 +379,7 @@ fn valid_ui_message(message: &UiMessage) -> bool {
         "navigate" => url_valid && message.url.is_some() && message.tab_id.is_none(),
         "new_tab" => url_valid && message.tab_id.is_none(),
         "switch_tab" => message.url.is_none() && message.tab_id.is_some(),
-        "close_tab" => message.url.is_none(),
+        "close_tab" => message.url.is_none() && message.tab_id.is_none(),
         _ => message.url.is_none() && message.tab_id.is_none(),
     }
 }
@@ -1752,6 +1752,12 @@ mod security_boundary_tests {
         let bad_switch: UiMessage = serde_json::from_str(r#"{"action":"switch_tab"}"#)
             .expect("missing optional field should deserialize");
         assert!(!valid_ui_message(&bad_switch));
+
+        let bad_close: UiMessage = serde_json::from_str(
+            r#"{"action":"close_tab","tab_id":4}"#,
+        )
+        .expect("known fields should deserialize before shape validation");
+        assert!(!valid_ui_message(&bad_close));
     }
 
     #[test]
