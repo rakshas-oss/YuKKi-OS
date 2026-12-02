@@ -40,44 +40,25 @@ impl Slot {
     }
 
     fn publish(&self, generation: u64, sequence: u64, run_id: u64, metadata: u64) {
-        let tag = generation.wrapping_add(1);
-        let writing = tag.wrapping_shl(1) | 1;
-        let committed = tag.wrapping_shl(1);
-        loop {
-            let observed = self.generation.load(Ordering::Acquire);
-            if observed & 1 != 0 || observed >> 1 >= tag {
-                return;
-            }
-            if self.generation.compare_exchange(
-                observed,
-                writing,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ).is_ok() {
-                self.sequence.store(sequence, Ordering::Relaxed);
-                self.run_id.store(run_id, Ordering::Relaxed);
-                self.metadata.store(metadata, Ordering::Relaxed);
-                self.generation.store(committed, Ordering::Release);
-                return;
-            }
-        }
+        // Baseline models the previous shared-ring writer: one global sequence
+        // fetch_add followed by bounded atomic slot stores, without a CAS loop.
+        self.sequence.store(sequence, Ordering::Relaxed);
+        self.run_id.store(run_id, Ordering::Relaxed);
+        self.metadata.store(metadata, Ordering::Relaxed);
+        self.generation.store(generation.wrapping_add(1), Ordering::Release);
     }
 }
 
 struct SharedRing {
     sequence: AtomicU64,
-    normal_generation: AtomicU64,
-    critical_generation: AtomicU64,
     normal: [Slot; NORMAL_CAPACITY],
-    critical: [Slot; CRITICAL_CAPACITY],
+    critical: [Slot; 32],
 }
 
 impl SharedRing {
     fn new() -> Self {
         Self {
             sequence: AtomicU64::new(0),
-            normal_generation: AtomicU64::new(0),
-            critical_generation: AtomicU64::new(0),
             normal: std::array::from_fn(|_| Slot::new()),
             critical: std::array::from_fn(|_| Slot::new()),
         }
@@ -85,15 +66,14 @@ impl SharedRing {
 
     fn record(&self, run_id: u64, kind: FailureKind, code: u16, critical: bool) {
         let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
-        let (counter, slots) = if critical {
-            (&self.critical_generation, &self.critical)
+        let (slots, capacity) = if critical {
+            (&self.critical, 32usize)
         } else {
-            (&self.normal_generation, &self.normal)
+            (&self.normal, NORMAL_CAPACITY)
         };
-        let generation = counter.fetch_add(1, Ordering::Relaxed);
-        let slot = &slots[generation as usize % slots.len()];
+        let slot = &slots[sequence as usize % capacity];
         let metadata = ((kind as u64) << 16) | u64::from(code);
-        slot.publish(generation, sequence, run_id, metadata);
+        slot.publish(sequence, sequence, run_id, metadata);
     }
 }
 
