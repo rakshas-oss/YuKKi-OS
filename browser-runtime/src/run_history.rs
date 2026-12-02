@@ -60,7 +60,12 @@ struct BoundedQueue<const N: usize> {
     slots: [Slot; N],
 }
 
+// SAFETY: moving the queue does not move its slots after publication; all
+// slot accesses are coordinated by the per-slot sequence atomics below.
 unsafe impl<const N: usize> Send for BoundedQueue<N> {}
+// SAFETY: producers/consumers must reserve unique positions with the atomic
+// enqueue/dequeue counters before accessing UnsafeCell; release/acquire on each
+// slot sequence publishes writes and prevents overlapping reads/writes.
 unsafe impl<const N: usize> Sync for BoundedQueue<N> {}
 
 impl<const N: usize> BoundedQueue<N> {
@@ -74,7 +79,6 @@ impl<const N: usize> BoundedQueue<N> {
     }
 
     fn try_push(&self, value: RunDiagnostic) -> Result<(), RunDiagnostic> {
-        let mut value = Some(value);
         loop {
             let position = self.enqueue.load(Ordering::Relaxed);
             let slot = &self.slots[position % N];
@@ -94,14 +98,14 @@ impl<const N: usize> BoundedQueue<N> {
                 {
                     // SAFETY: this producer exclusively reserved this slot.
                     unsafe {
-                        (*slot.value.get()).write(value.take().expect("value is present"));
+                        (*slot.value.get()).write(value);
                     }
                     slot.sequence
                         .store(position.wrapping_add(1), Ordering::Release);
                     return Ok(());
                 }
             } else if difference < 0 {
-                return Err(value.take().expect("value is present"));
+                return Err(value);
             } else {
                 std::hint::spin_loop();
             }
