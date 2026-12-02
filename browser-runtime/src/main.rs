@@ -1688,3 +1688,94 @@ mod linux_display_backend_tests {
         assert!(parse_linux_display_backend(Some("nested")).is_err());
     }
 }
+
+#[cfg(test)]
+mod security_boundary_tests {
+    use super::*;
+
+    #[test]
+    fn crawler_ipc_rejects_unknown_and_cross_action_fields() {
+        let valid: CrawlerUiMessage = serde_json::from_str(
+            r#"{"action":"start_crawl","seeds":["https://example.org"],"allowed_domains":["example.org"],"max_pages":100}"#,
+        )
+        .expect("valid crawler message should deserialize");
+        assert!(valid_crawler_ui_message(&valid));
+
+        let cross_action: CrawlerUiMessage = serde_json::from_str(
+            r#"{"action":"start_crawl","seeds":["https://example.org"],"allowed_domains":["example.org"],"max_pages":100,"url":"https://attacker.invalid"}"#,
+        )
+        .expect("known fields should deserialize before shape validation");
+        assert!(!valid_crawler_ui_message(&cross_action));
+
+        let unknown = serde_json::from_str::<CrawlerUiMessage>(
+            r#"{"action":"ready","extra_signal":true}"#,
+        );
+        assert!(unknown.is_err(), "unknown IPC fields must be rejected");
+    }
+
+    #[test]
+    fn crawler_ipc_rejects_oversized_and_wildcard_inputs() {
+        let oversized = serde_json::json!({
+            "action": "start_crawl",
+            "seeds": [format!("https://{}.example", "a".repeat(2050))],
+            "allowed_domains": ["example.org"],
+            "max_pages": 1
+        });
+        let oversized: CrawlerUiMessage =
+            serde_json::from_value(oversized).expect("oversized fields remain valid JSON");
+        assert!(!valid_crawler_ui_message(&oversized));
+
+        let wildcard: CrawlerUiMessage = serde_json::from_str(
+            r#"{"action":"start_crawl","seeds":["https://example.org"],"allowed_domains":["*.example.org"],"max_pages":1}"#,
+        )
+        .expect("wildcard domain is valid JSON");
+        assert!(!valid_crawler_ui_message(&wildcard));
+    }
+
+    #[test]
+    fn toolbar_ipc_requires_action_specific_fields() {
+        let navigate: UiMessage = serde_json::from_str(
+            r#"{"action":"navigate","url":"https://example.org"}"#,
+        )
+        .expect("valid navigate message should deserialize");
+        assert!(valid_ui_message(&navigate));
+
+        let mixed: UiMessage = serde_json::from_str(
+            r#"{"action":"navigate","url":"https://example.org","tab_id":4}"#,
+        )
+        .expect("known fields should deserialize before shape validation");
+        assert!(!valid_ui_message(&mixed));
+
+        let switch_tab: UiMessage =
+            serde_json::from_str(r#"{"action":"switch_tab","tab_id":4}"#)
+                .expect("valid switch-tab message should deserialize");
+        assert!(valid_ui_message(&switch_tab));
+
+        let bad_switch: UiMessage = serde_json::from_str(r#"{"action":"switch_tab"}"#)
+            .expect("missing optional field should deserialize");
+        assert!(!valid_ui_message(&bad_switch));
+    }
+
+    #[test]
+    fn event_text_limits_are_utf8_byte_safe() {
+        let original = "🦀".repeat(400);
+        let truncated = truncate_utf8(&original, 1024);
+        assert_eq!(truncated.len(), 1024);
+        assert!(truncated.is_char_boundary(truncated.len()));
+
+        let mut payload = serde_json::json!({"summary": original});
+        truncate_json_string(&mut payload, "summary", 480);
+        assert_eq!(
+            payload["summary"].as_str().expect("summary remains a string").len(),
+            480
+        );
+    }
+
+    #[test]
+    fn wasm_fault_classifier_separates_guest_traps_from_ordinary_errors() {
+        assert!(is_wasm_failure("WebAssembly unreachable trap"));
+        assert!(is_wasm_failure("Wasmtime fuel exhausted"));
+        assert!(!is_wasm_failure("connection refused"));
+    }
+}
+
