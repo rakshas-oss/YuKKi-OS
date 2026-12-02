@@ -69,7 +69,9 @@ impl std::fmt::Debug for MtlsHandoffConfig {
 ///
 /// Construct one transport per user domain. Do not share a transport across
 /// domains: the mTLS client certificate and signed sender identity are pinned
-/// to the configured domain for the lifetime of this object.
+/// to the configured domain for the lifetime of this object. This adapter uses
+/// reqwest's synchronous client; call it from a blocking worker, not directly
+/// on a Tokio async executor thread.
 pub struct MtlsHandoffTransport {
     client: Client,
     endpoint: Url,
