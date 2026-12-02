@@ -12,7 +12,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
-    time::Instant,
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 #[cfg(target_os = "linux")]
 use tao::platform::unix::WindowExtUnix;
@@ -51,6 +51,8 @@ const DEFAULT_URL: &str = "https://example.com";
 // Compact atomic diagnostic ring. Records contain only enums and numeric codes.
 static FAILURE_HISTORY: failure_history::FailureHistory = failure_history::FailureHistory::new();
 const TOOLBAR_HEIGHT: f64 = 122.0;
+const MAX_TITLE_BYTES: usize = 512;
+static LAST_TITLE_EVENT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[cfg(target_os = "linux")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -383,8 +385,31 @@ fn build_page(
         // Downloads are intentionally denied until a byte-quota and safe
         // destination manager exists. Never silently permit unbounded writes.
         .with_download_started_handler(|_url, _path| false)
-        .with_document_title_changed_handler(move |title| {
-            let _ = title_proxy.send_event(RuntimeEvent::TitleChanged { tab_id, title });
+        .with_document_title_changed_handler(move |mut title| {
+            if title.len() > MAX_TITLE_BYTES {
+                FAILURE_HISTORY.record(failure_history::FailureKind::BoundsViolation, 1);
+                while !title.is_char_boundary(MAX_TITLE_BYTES) {
+                    title.pop();
+                }
+                title.truncate(MAX_TITLE_BYTES);
+            }
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64;
+            let previous = LAST_TITLE_EVENT_MS.load(Ordering::Relaxed);
+            if now.saturating_sub(previous) < 100 {
+                FAILURE_HISTORY.record(failure_history::FailureKind::QueueOverflow, 1);
+                return;
+            }
+            if LAST_TITLE_EVENT_MS
+                .compare_exchange(previous, now, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+            {
+                let _ = title_proxy.send_event(RuntimeEvent::TitleChanged { tab_id, title });
+            } else {
+                FAILURE_HISTORY.record(failure_history::FailureKind::QueueOverflow, 2);
+            }
         })
         .with_on_page_load_handler(move |event, url| {
             if matches!(event, PageLoadEvent::Started) {
