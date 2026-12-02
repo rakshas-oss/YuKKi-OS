@@ -375,11 +375,8 @@ mod tests {
 
         lane.record(0, 2, FailureKind::MessageRejected, 1, false);
 
-        let (_, dropped) = (
-            lane.dropped_critical.load(Ordering::Relaxed),
-            lane.dropped_normal.load(Ordering::Relaxed),
-        );
-        assert_eq!(dropped.1, 1);
+        let dropped = lane.dropped_normal.load(Ordering::Relaxed);
+        assert_eq!(dropped, 1);
         assert_eq!(lane.normal[0].snapshot(false).unwrap().sequence, 100);
     }
 }
