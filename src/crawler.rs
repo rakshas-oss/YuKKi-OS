@@ -313,7 +313,8 @@ impl Crawler {
         while records.len() < self.inner.config.max_pages
             && (!frontier.is_empty() || !tasks.is_empty())
         {
-            while tasks.len() < self.inner.config.max_concurrency
+            let admission_limit = self.inner.numa_advisor.recommended_concurrency();
+            while tasks.len() < admission_limit
                 && records.len() + tasks.len() < self.inner.config.max_pages
             {
                 let Some((url, depth)) = frontier.pop_front() else {
