@@ -1,6 +1,8 @@
 use yukki_browser_runtime::{
     policy::{resolve_address, validate_navigation, NavigationError},
-    run_history::{DiagnosticKind, RunHistory, CRITICAL_CAPACITY, MAX_DRAIN_BATCH, NORMAL_CAPACITY},
+    run_history::{
+        DiagnosticKind, RunHistory, CRITICAL_CAPACITY, MAX_DRAIN_BATCH, NORMAL_CAPACITY,
+    },
     store::BrowserState,
     MAX_TABS,
 };
@@ -81,7 +83,6 @@ fn local_chrome_exposes_navigation_and_graphics_capability_probe() {
     assert!(shell.contains("getContext(\"webgl2\")"));
 }
 
-
 #[test]
 fn crawler_run_history_reserves_critical_fault_capacity() {
     let history = RunHistory::new();
@@ -99,7 +100,9 @@ fn crawler_run_history_reserves_critical_fault_capacity() {
 
     let drained = history.drain(usize::MAX);
     assert_eq!(drained.len(), MAX_DRAIN_BATCH);
-    assert!(drained.iter().any(|entry| entry.kind == DiagnosticKind::WasmTrap));
+    assert!(drained
+        .iter()
+        .any(|entry| entry.kind == DiagnosticKind::WasmTrap));
     let (dropped_critical, dropped_normal) = history.dropped_counts();
     assert_eq!(dropped_critical, 1);
     assert_eq!(dropped_normal, 5);
