@@ -44,6 +44,7 @@ pub const DEFAULT_TRANSPORT_TIMEOUT: Duration = Duration::from_secs(300);
 pub struct MtlsHandoffConfig {
     pub endpoint: String,
     pub user_domain: String,
+    pub receiver_audience: String,
     pub sender_identity: HandoffIdentity,
     pub client_identity_pem: Vec<u8>,
     pub server_ca_pem: Vec<u8>,
@@ -55,6 +56,7 @@ impl std::fmt::Debug for MtlsHandoffConfig {
         f.debug_struct("MtlsHandoffConfig")
             .field("endpoint", &self.endpoint)
             .field("user_domain", &self.user_domain)
+            .field("receiver_audience", &self.receiver_audience)
             .field("sender_identity", &self.sender_identity)
             .field("client_identity_pem", &"[REDACTED]")
             .field("server_ca_pem", &"[REDACTED]")
@@ -72,6 +74,7 @@ pub struct MtlsHandoffTransport {
     client: Client,
     endpoint: Url,
     user_domain: String,
+    receiver_audience: String,
     sender_identity: HandoffIdentity,
     timeout: Duration,
 }
@@ -90,6 +93,9 @@ impl std::fmt::Debug for MtlsHandoffTransport {
 impl MtlsHandoffTransport {
     pub fn new(config: MtlsHandoffConfig) -> Result<Self, HandoffError> {
         validate_domain_id(&config.user_domain)?;
+        if config.receiver_audience.is_empty() || config.receiver_audience.len() > 256 {
+            return Err(HandoffError::InvalidInput("receiver_audience must be 1..=256 bytes".into()));
+        }
         validate_sender_identity(&config.sender_identity)?;
         if config.timeout.is_zero() || config.timeout > Duration::from_secs(3600) {
             return Err(HandoffError::InvalidInput(
@@ -142,6 +148,7 @@ impl MtlsHandoffTransport {
             client,
             endpoint,
             user_domain: config.user_domain,
+            receiver_audience: config.receiver_audience,
             sender_identity: config.sender_identity,
             timeout: config.timeout,
         })
@@ -185,6 +192,17 @@ impl MtlsHandoffTransport {
             .map_err(|_| "signed handoff message is not valid JSON".to_string())?;
         if value.get("contract").and_then(Value::as_str) != Some("wasm-handoff/1") {
             return Err("signed handoff contract version mismatch".into());
+        }
+        if value.get("audience").and_then(Value::as_str) != Some(self.receiver_audience.as_str()) {
+            return Err("signed handoff audience does not match this receiver".into());
+        }
+        let signature = value.get("signature").and_then(Value::as_object)
+            .ok_or_else(|| "signed handoff signature is missing".to_string())?;
+        if signature.get("alg").and_then(Value::as_str) != Some("Ed25519")
+            || signature.get("key_id").and_then(Value::as_str) != Some(self.sender_identity.key_id.as_str())
+            || signature.get("value").and_then(Value::as_str).is_none_or(str::is_empty)
+        {
+            return Err("signed handoff signature metadata is invalid".into());
         }
         let sender = value
             .get("sender")
@@ -385,14 +403,17 @@ mod tests {
             client: Client::builder().build().unwrap(),
             endpoint: Url::parse("https://overhauled.example/").unwrap(),
             user_domain: "tenant-a".into(),
+            receiver_audience: "overhauled".into(),
             sender_identity: identity,
             timeout: Duration::from_secs(10),
         };
-        let valid = br#"{"contract":"wasm-handoff/1","sender":{"issuer":"tenant-a-issuer","subject":"node-17","key_id":"tenant-a-deploy-key"}}"#;
+        let valid = br#"{"contract":"wasm-handoff/1","audience":"overhauled","sender":{"issuer":"tenant-a-issuer","subject":"node-17","key_id":"tenant-a-deploy-key"},"signature":{"alg":"Ed25519","key_id":"tenant-a-deploy-key","value":"signature"}}"#;
         assert!(transport.validate_sender(valid).is_ok());
-        let other_tenant = br#"{"contract":"wasm-handoff/1","sender":{"issuer":"tenant-b-issuer","subject":"node-17","key_id":"tenant-b-deploy-key"}}"#;
+        let other_tenant = br#"{"contract":"wasm-handoff/1","audience":"overhauled","sender":{"issuer":"tenant-b-issuer","subject":"node-17","key_id":"tenant-b-deploy-key"},"signature":{"alg":"Ed25519","key_id":"tenant-b-deploy-key","value":"signature"}}"#;
         assert!(transport.validate_sender(other_tenant).is_err());
         assert!(transport.validate_sender(br#"{"contract":"wasm-handoff/2"}"#).is_err());
+        let wrong_audience = br#"{"contract":"wasm-handoff/1","audience":"another-service","sender":{"issuer":"tenant-a-issuer","subject":"node-17","key_id":"tenant-a-deploy-key"},"signature":{"alg":"Ed25519","key_id":"tenant-a-deploy-key","value":"signature"}}"#;
+        assert!(transport.validate_sender(wrong_audience).is_err());
     }
 
     #[test]
