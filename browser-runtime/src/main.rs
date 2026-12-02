@@ -34,6 +34,7 @@ use wry::{
 use yukki_browser_runtime::{
     accelerator::{rgba_gain_cpu, BrowserAcceleratorScheduler},
     policy::{resolve_address, validate_navigation},
+    run_history::{DiagnosticKind, RunHistory},
     store::{self, BrowserState},
     EngineAdapter, MAX_TABS,
 };
@@ -163,6 +164,7 @@ fn create_linux_webview_hosts(window: &Window) -> Result<(gtk::Fixed, gtk::Fixed
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct CrawlerUiMessage {
     action: String,
     seeds: Option<Vec<String>>,
@@ -181,6 +183,7 @@ struct CrawlerUiMessage {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct UiMessage {
     action: String,
     url: Option<String>,
@@ -233,6 +236,100 @@ struct Tab {
 
 struct WryEngineAdapter {
     view: WebView,
+}
+
+struct CrawlerRunningGuard(Arc<AtomicBool>);
+
+impl Drop for CrawlerRunningGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+static NEXT_CRAWL_RUN_ID: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(1);
+
+fn valid_crawler_ui_message(message: &CrawlerUiMessage) -> bool {
+    let no_start_fields = message.seeds.is_none()
+        && message.allowed_domains.is_none()
+        && message.max_pages.is_none()
+        && message.publish_to_control_plane.is_none();
+    match message.action.as_str() {
+        "ready" => {
+            no_start_fields
+                && message.url.is_none()
+                && message.title.is_none()
+                && message.summary.is_none()
+                && message.fetched_at_unix_ms.is_none()
+                && message.status_code.is_none()
+                && message.document_bytes.is_none()
+                && message.depth.is_none()
+                && message.sha256.is_none()
+                && message.links.is_none()
+        }
+        "start_crawl" => {
+            let seeds_valid = message.seeds.as_ref().is_some_and(|seeds| {
+                !seeds.is_empty()
+                    && seeds.len() <= 16
+                    && seeds.iter().all(|seed| !seed.trim().is_empty() && seed.len() <= 2048)
+            });
+            let domains_valid = message.allowed_domains.as_ref().is_some_and(|domains| {
+                !domains.is_empty()
+                    && domains.len() <= 256
+                    && domains.iter().all(|domain| {
+                        let value = domain.trim();
+                        !value.is_empty()
+                            && value.len() <= 253
+                            && !value.contains('/')
+                            && !value.contains(':')
+                            && !value.contains('*')
+                            && !value.chars().any(char::is_whitespace)
+                    })
+            });
+            seeds_valid
+                && domains_valid
+                && message.max_pages.is_some_and(|value| (1..=1000).contains(&value))
+                && message.url.is_none()
+                && message.title.is_none()
+                && message.summary.is_none()
+                && message.fetched_at_unix_ms.is_none()
+                && message.status_code.is_none()
+                && message.document_bytes.is_none()
+                && message.depth.is_none()
+                && message.sha256.is_none()
+                && message.links.is_none()
+        }
+        "open_summary" => {
+            no_start_fields
+                && message.url.as_ref().is_some_and(|url| {
+                    !url.trim().is_empty() && url.len() <= 2048
+                })
+                && message.title.as_ref().is_none_or(|value| value.len() <= 256)
+                && message.summary.as_ref().is_none_or(|value| value.len() <= 480)
+                && message.depth.is_none_or(|value| value <= 1000)
+                && message.sha256.as_ref().is_none_or(|value| {
+                    value.len() <= 64 && value.chars().all(|ch| ch.is_ascii_hexdigit())
+                })
+                && message.links.as_ref().is_none_or(|links| {
+                    links.len() <= 8
+                        && links.iter().all(|link| !link.trim().is_empty() && link.len() <= 1024)
+                })
+        }
+        _ => false,
+    }
+}
+
+fn valid_ui_message(message: &UiMessage) -> bool {
+    let url_valid = message.url.as_ref().is_none_or(|url| {
+        !url.trim().is_empty() && url.len() <= 2048
+    });
+    match message.action.as_str() {
+        "navigate" => url_valid && message.url.is_some() && message.tab_id.is_none(),
+        "new_tab" => url_valid && message.tab_id.is_none(),
+        "switch_tab" => message.url.is_none() && message.tab_id.is_some(),
+        "close_tab" => message.url.is_none(),
+        _ => message.url.is_none() && message.tab_id.is_none(),
+    }
 }
 
 impl EngineAdapter for WryEngineAdapter {
@@ -334,6 +431,8 @@ fn build_page(
 ) -> Result<WryEngineAdapter, Box<dyn Error>> {
     let navigation_proxy = proxy.clone();
     let title_proxy = proxy.clone();
+    let title_rate_limit = Arc::new(Mutex::new(None::<Instant>));
+    let title_rate_limit_state = Arc::clone(&title_rate_limit);
     let popup_proxy = proxy.clone();
     let load_proxy = proxy.clone();
     let proxy_config = configured_proxy().map_err(std::io::Error::other)?;
@@ -378,8 +477,25 @@ fn build_page(
         // Downloads are intentionally denied until a byte-quota and safe
         // destination manager exists. Never silently permit unbounded writes.
         .with_download_started_handler(|_url, _path| false)
-        .with_document_title_changed_handler(move |title| {
-            let _ = title_proxy.send_event(RuntimeEvent::TitleChanged { tab_id, title });
+        .with_document_title_changed_handler(move |mut title| {
+            // A hostile page can mutate document.title in a tight loop. Bound
+            // both payload size and event rate before it reaches Tao's queue.
+            if title.len() > 256 {
+                let mut boundary = 256;
+                while !title.is_char_boundary(boundary) {
+                    boundary -= 1;
+                }
+                title.truncate(boundary);
+            }
+            let now = Instant::now();
+            if let Ok(mut last_sent) = title_rate_limit_state.try_lock() {
+                if last_sent.is_none_or(|last| {
+                    now.saturating_duration_since(last) >= Duration::from_millis(250)
+                }) {
+                    *last_sent = Some(now);
+                    let _ = title_proxy.send_event(RuntimeEvent::TitleChanged { tab_id, title });
+                }
+            }
         })
         .with_on_page_load_handler(move |event, url| {
             if matches!(event, PageLoadEvent::Started) {
@@ -435,11 +551,7 @@ fn build_crawler_utility(
                 return;
             }
             if let Ok(message) = serde_json::from_str::<CrawlerUiMessage>(request.body()) {
-                if matches!(
-                    message.action.as_str(),
-                    "ready" | "start_crawl" | "open_summary"
-                ) && message.action.len() <= 32
-                {
+                if message.action.len() <= 32 && valid_crawler_ui_message(&message) {
                     let _ = ipc_proxy.send_event(RuntimeEvent::CrawlerUi { tab_id, message });
                 }
             }
@@ -486,8 +598,7 @@ fn build_toolbar(
                         | "graphics_test"
                         | "crawler_tab"
                 );
-                let valid_url = message.url.as_ref().is_none_or(|url| url.len() <= 2048);
-                if known_action && message.action.len() <= 32 && valid_url {
+                if known_action && message.action.len() <= 32 && valid_ui_message(&message) {
                     let _ = ipc_proxy.send_event(RuntimeEvent::Ui(message));
                 }
             }
@@ -873,6 +984,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let accelerator_scheduler = Arc::new(BrowserAcceleratorScheduler::from_env());
     let graphics_test_running = Arc::new(AtomicBool::new(false));
     let crawler_running = Arc::new(AtomicBool::new(false));
+    let run_history = Arc::new(RunHistory::new());
     let async_runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -940,6 +1052,15 @@ fn main() -> Result<(), Box<dyn Error>> {
                 if let Some(tab) = tabs.iter().find(|tab| tab.id == tab_id && tab.kind == TabKind::CrawlerUtility) {
                     let script = format!("window.yukkiCrawler && window.yukkiCrawler.append({payload});");
                     let _ = tab.engine.view.evaluate_script(&script);
+                    let diagnostics = run_history.drain(64);
+                    if !diagnostics.is_empty() {
+                        if let Ok(json) = serde_json::to_string(&diagnostics) {
+                            let script = format!(
+                                "window.yukkiCrawler && window.yukkiCrawler.append({{kind:'diagnostics',events:{json}}});"
+                            );
+                            let _ = tab.engine.view.evaluate_script(&script);
+                        }
+                    }
                 }
                 let _ = acknowledgement.send(());
             }
@@ -986,6 +1107,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                                 });
                             match setup {
                                 Ok(crawler) => {
+                                    let run_id = NEXT_CRAWL_RUN_ID.fetch_add(1, Ordering::Relaxed);
+                                    run_history.record(run_id, DiagnosticKind::RunStarted, 0, false);
                                     let publish_enabled = message.publish_to_control_plane.unwrap_or(false);
                                     let (publisher, publish_warning) = match crawler_publish_config(publish_enabled) {
                                         Ok(config) => (config, None),
@@ -995,7 +1118,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                                     let (event_sender, mut event_receiver) = tokio::sync::mpsc::channel(8);
                                     let event_proxy = proxy.clone();
                                     let running = Arc::clone(&crawler_running);
+                                    let task_history = Arc::clone(&run_history);
                                     async_runtime.spawn(async move {
+                                        let _running_guard = CrawlerRunningGuard(running);
                                         let job = tokio::spawn(async move {
                                             crawler.crawl_with_events(&seeds, event_sender).await
                                         });
@@ -1006,6 +1131,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                                         while let Some(event) = event_receiver.recv().await {
                                             let payload = match event {
                                                 CrawlEvent::PageCompleted(page) => {
+                                                    if page.error.is_some() {
+                                                        task_history.record(run_id, DiagnosticKind::PageFailed, 0, false);
+                                                    }
                                                     if let Some((_, _, source_id)) = publisher.as_ref() {
                                                         if publish_error.is_none() {
                                                             let timestamp = u64::try_from(page.fetched_at_unix_ms)
@@ -1029,8 +1157,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                                                             });
                                                             publish_sequence = publish_sequence.saturating_add(1);
                                                             if publish_batch.len() >= 16 {
-                                                                let (gateway, token, source) = publisher.as_ref().expect("publisher is present");
-                                                                match publish_observation_batch(gateway, token, source, &publish_batch).await {
+                                                                if let Some((gateway, token, source)) = publisher.as_ref() {
+                                                                    match publish_observation_batch(gateway, token, source, &publish_batch).await {
                                                                     Ok(()) => {
                                                                         published_records += publish_batch.len();
                                                                         publish_batch.clear();
@@ -1043,7 +1171,17 @@ fn main() -> Result<(), Box<dyn Error>> {
                                                             }
                                                         }
                                                     }
-                                                    serde_json::json!({"kind":"page","page":page})
+                                                    let mut page_payload = serde_json::to_value(&page).unwrap_or(serde_json::Value::Null);
+                                                    if let Some(links) = page_payload.get_mut("links").and_then(serde_json::Value::as_array_mut) {
+                                                        links.truncate(8);
+                                                        for link in links {
+                                                            if let Some(value) = link.as_str() {
+                                                                let bounded: String = value.chars().take(1024).collect();
+                                                                *link = serde_json::Value::String(bounded);
+                                                            }
+                                                        }
+                                                    }
+                                                    serde_json::json!({"kind":"page","page":page_payload})
                                                 }
                                                 CrawlEvent::Finished(metrics) => serde_json::json!({"kind":"finished","metrics":metrics}),
                                             };
@@ -1084,9 +1222,32 @@ fn main() -> Result<(), Box<dyn Error>> {
                                             ).await;
                                         }
                                         let failure = match job.await {
-                                            Ok(Ok(_)) => None,
-                                            Ok(Err(error)) => Some(error.to_string()),
-                                            Err(error) => Some(format!("Crawler task failed: {error}")),
+                                            Ok(Ok(_)) => {
+                                                task_history.record(run_id, DiagnosticKind::RunCompleted, 0, false);
+                                                None
+                                            }
+                                            Ok(Err(error)) => {
+                                                let message = error.to_string();
+                                                let wasm_fault = message.to_ascii_lowercase().contains("wasm")
+                                                    || message.to_ascii_lowercase().contains("fuel");
+                                                task_history.record(
+                                                    run_id,
+                                                    if wasm_fault { DiagnosticKind::WasmTrap } else { DiagnosticKind::RunFailed },
+                                                    1,
+                                                    wasm_fault,
+                                                );
+                                                Some(message)
+                                            }
+                                            Err(error) => {
+                                                let panicked = error.is_panic();
+                                                task_history.record(
+                                                    run_id,
+                                                    if panicked { DiagnosticKind::NativePanic } else { DiagnosticKind::RunFailed },
+                                                    2,
+                                                    panicked,
+                                                );
+                                                Some(format!("Crawler task failed: {error}"))
+                                            }
                                         };
                                         if let Some(message) = failure {
                                             send_crawler_update(
@@ -1095,7 +1256,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                                                 serde_json::json!({"kind":"error","message":message}),
                                             ).await;
                                         }
-                                        running.store(false, Ordering::Release);
                                     });
                                     let message = if let Some(warning) = startup_publish_warning.as_deref() {
                                         format!("Crawl started. Publishing is unavailable: {warning}")
@@ -1112,6 +1272,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                                     }
                                 }
                                 Err(error) => {
+                                    run_history.record(0, DiagnosticKind::RunFailed, 3, false);
                                     crawler_running.store(false, Ordering::Release);
                                     let payload = serde_json::json!({"kind":"error","message":error});
                                     if let Some(tab) = tabs.iter().find(|tab| tab.id == tab_id) {
