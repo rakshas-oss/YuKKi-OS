@@ -93,7 +93,6 @@ impl FailureHistory {
         records
     }
 
-
     pub fn capacity(&self) -> usize {
         HISTORY_CAPACITY
     }
