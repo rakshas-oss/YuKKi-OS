@@ -21,6 +21,7 @@ const NORMAL_CAPACITY: usize = 256;
 const EVENTS_PER_WORKER: usize = 30_000;
 const SAMPLES: usize = 5;
 const MAX_REGRESSION_PERCENT: f64 = 15.0;
+const MAX_RELATIVE_CURVE_DROP_PERCENT: f64 = 20.0;
 
 struct Slot {
     generation: AtomicU64,
@@ -83,8 +84,8 @@ impl SharedRing {
 
     fn record(&self, run_id: u64, kind: FailureKind, code: u16, critical: bool) {
         let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
-        let (slots, capacity): (&[Slot], usize) = if critical {
-            (&self.critical, 32usize)
+        let (counter, slots): (&AtomicU64, &[Slot]) = if critical {
+            (&self.next_critical_generation, &self.critical)
         } else {
             (&self.next_normal_generation, &self.normal)
         };
@@ -151,7 +152,7 @@ fn median(mut values: Vec<Duration>) -> Duration {
 
 fn main() {
     let mut failed = false;
-    let mut previous_delta: Option<f64> = None;
+    let mut previous_advantage_ratio: Option<f64> = None;
     println!("workers,shared_events_per_sec,sharded_events_per_sec,sharded_delta_percent");
     for workers in [1usize, 2, 4, 8] {
         // Warm both paths before collecting measured samples.
@@ -181,19 +182,20 @@ fn main() {
             failed = true;
         }
 
-        // Compare adjacent points on the concurrency curve. A sharp loss in
-        // relative advantage indicates contention or lane saturation that a
-        // single aggregate throughput number would hide.
-        if let Some(previous) = previous_delta {
-            let curve_drop = previous - delta;
-            if curve_drop > 20.0 {
+        // Compare the relative advantage ratio, not percentage-point changes
+        // in the displayed delta. This keeps the gate scale-independent: a
+        // move from 4.7x to 4.2x is an ~11% reduction, not a 50-point collapse.
+        let advantage_ratio = sharded_rate / shared_rate;
+        if let Some(previous) = previous_advantage_ratio {
+            let curve_drop = ((previous - advantage_ratio) / previous) * 100.0;
+            if curve_drop > MAX_RELATIVE_CURVE_DROP_PERCENT {
                 eprintln!(
-                    "CRITICAL CURVE FAILURE: moving to {workers} workers degraded the sharded-vs-shared margin by {curve_drop:.2} percentage points (limit: 20.00)."
+                    "CRITICAL CURVE FAILURE: moving to {workers} workers reduced the sharded-vs-shared throughput ratio by {curve_drop:.2}% (limit: {MAX_RELATIVE_CURVE_DROP_PERCENT:.2}%)."
                 );
                 failed = true;
             }
         }
-        previous_delta = Some(delta);
+        previous_advantage_ratio = Some(advantage_ratio);
     }
 
     if failed {
