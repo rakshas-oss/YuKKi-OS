@@ -69,10 +69,13 @@ platforms and discovery failures use the existing portable single-node
 fallback without blocking crawler startup.
 
 The design deliberately keeps the page data path in-process: no broker
-round-trip, payload serialization, or extra payload copy is introduced by
-NUMA lane selection. A later optimization may add OS thread affinity and
-NUMA-aware buffer pools only after benchmarks show a repeatable improvement
-and portability/fallback behavior is covered.
+round-trip or payload serialization is introduced by NUMA lane selection.
+HTML extraction moves ownership of the fetched byte allocation into the
+blocking extraction task and returns it with the extraction result, avoiding
+a full-document clone at that boundary. NUMA-local buffer pools and OS thread affinity remain later stages: the
+current topology snapshot does not bind allocations or guarantee Tokio worker
+placement. Those features require platform-specific allocator/affinity support
+and benchmark evidence before they should be enabled.
 
 ## Run a crawl
 
