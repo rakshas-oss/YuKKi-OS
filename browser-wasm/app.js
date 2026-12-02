@@ -168,7 +168,7 @@ function quoteLargeProtocolIntegers(raw) {
   return out;
 }
 
-const MAX_GATEWAY_RESPONSE_BYTES = 3 * 1024 * 1024;
+const MAX_GATEWAY_RESPONSE_BYTES = 10 * 1024 * 1024;
 const MAX_BROWSER_STREAMS = 128;
 
 async function readBoundedResponseBytes(response, maximum, label) {
