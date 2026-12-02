@@ -181,11 +181,7 @@ async function readBoundedResponseBytes(response, maximum, label) {
   }
 
   if (!response.body || typeof response.body.getReader !== "function") {
-    const buffer = await response.arrayBuffer();
-    if (buffer.byteLength > maximum) {
-      throw new Error(label + " exceeds the " + maximum + "-byte limit.");
-    }
-    return new Uint8Array(buffer);
+    throw new Error("Streaming response support is required to enforce the " + label + " byte limit.");
   }
 
   const reader = response.body.getReader();
