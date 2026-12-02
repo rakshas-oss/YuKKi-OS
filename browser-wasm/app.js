@@ -65,7 +65,7 @@ async function loadWasm() {
     redirect: "error"
   });
   if (!response.ok) throw new Error("Unable to load the browser verifier (HTTP " + response.status + ").");
-  const bytes = await response.arrayBuffer();
+  const bytes = await readBoundedResponseBytes(response, 4 * 1024 * 1024, "Browser WASM module");
   const result = await WebAssembly.instantiate(bytes, {});
   wasm = result.instance.exports;
   for (const name of ["memory", "yukki_input_ptr", "yukki_input_capacity", "yukki_validate_ykmc", "yukki_observation_input_ptr", "yukki_observation_input_capacity", "yukki_validate_observation", "adi_mmo_reset", "adi_mmo_entity_count", "adi_mmo_upsert_entity", "adi_mmo_entity_id", "adi_mmo_entity_lat", "adi_mmo_entity_lon", "adi_mmo_entity_alt", "adi_mmo_entity_timestamp_ns", "adi_mmo_resolve_nearest", "adi_mmo_wgs84_to_ecef", "adi_mmo_simplify_reset", "adi_mmo_simplify_push_wgs84", "adi_mmo_simplify_run", "adi_mmo_simplify_output_count", "adi_mmo_simplify_output_index", "adi_mmo_simplify_output_lat", "adi_mmo_simplify_output_lon", "adi_mmo_simplify_output_alt"]) {
@@ -168,6 +168,53 @@ function quoteLargeProtocolIntegers(raw) {
   return out;
 }
 
+const MAX_GATEWAY_RESPONSE_BYTES = 3 * 1024 * 1024;
+const MAX_BROWSER_STREAMS = 128;
+
+async function readBoundedResponseBytes(response, maximum, label) {
+  const declaredLength = response.headers.get("content-length");
+  if (declaredLength !== null) {
+    const declared = Number(declaredLength);
+    if (Number.isFinite(declared) && declared > maximum) {
+      throw new Error(label + " exceeds the " + maximum + "-byte limit.");
+    }
+  }
+
+  if (!response.body || typeof response.body.getReader !== "function") {
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > maximum) {
+      throw new Error(label + " exceeds the " + maximum + "-byte limit.");
+    }
+    return new Uint8Array(buffer);
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maximum) {
+        await reader.cancel();
+        throw new Error(label + " exceeds the " + maximum + "-byte limit.");
+      }
+      chunks.push(part.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
 async function gatewayFetch(path) {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 12000);
@@ -194,7 +241,15 @@ async function gatewayFetch(path) {
       error.status = response.status;
       throw error;
     }
-    const raw = await response.text();
+    const bytes = await readBoundedResponseBytes(
+      response, MAX_GATEWAY_RESPONSE_BYTES, "Gateway response"
+    );
+    let raw;
+    try {
+      raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch (_) {
+      throw new Error("Gateway response is not valid UTF-8.");
+    }
     return JSON.parse(quoteLargeProtocolIntegers(raw));
   } catch (error) {
     if (error.name === "AbortError") throw new Error("Gateway request timed out after 12 seconds.");
@@ -309,7 +364,9 @@ async function refreshDataStreams() {
   setStatus(dataStreamStatus, "Loading control-plane data stream descriptors…");
   try {
     const data = await gatewayFetch("/v1/data-streams");
-    if (!Array.isArray(data)) throw new Error("Gateway returned an invalid data stream list.");
+    if (!Array.isArray(data) || data.length > MAX_BROWSER_STREAMS) {
+      throw new Error("Gateway data-stream list exceeds the 128-stream browser limit.");
+    }
     dataStreams = data;
     renderDataStreams();
     setStatus(dataStreamStatus, dataStreams.length + " data stream(s) available for WASM adoption.");
@@ -356,8 +413,9 @@ async function readDataObservations() {
     const path = "/v1/data-streams/" + encodeURIComponent(selectedDataStream.source_id) +
       "/observations?from=" + encodeURIComponent(from) + "&limit=" + limit;
     const range = await gatewayFetch(path);
-    if (!range || range.source_id !== selectedDataStream.source_id || !Array.isArray(range.records)) {
-      throw new Error("Gateway returned an invalid observation range.");
+    if (!range || range.source_id !== selectedDataStream.source_id ||
+        !Array.isArray(range.records) || range.records.length > limit) {
+      throw new Error("Gateway returned an invalid or oversized observation range.");
     }
     dataObservationList.replaceChildren();
     let lastSequence = null;
@@ -474,6 +532,9 @@ function selectStream(stream) {
 }
 
 function renderChunks(chunks) {
+  if (!Array.isArray(chunks) || chunks.length > 8) {
+    throw new Error("Gateway returned more than the 8-chunk browser limit.");
+  }
   chunkList.replaceChildren();
   if (!Array.isArray(chunks) || chunks.length === 0) {
     const item = document.createElement("li");
@@ -528,6 +589,9 @@ async function readChunks(fromPolling) {
     const path = "/v1/streams/" + encodeURIComponent(selectedStream.id) +
       "/chunks?from=" + encodeURIComponent(fromText) + "&limit=" + limit;
     const chunks = await gatewayFetch(path);
+    if (!Array.isArray(chunks) || chunks.length > limit) {
+      throw new Error("Gateway returned more chunks than the requested limit.");
+    }
     renderChunks(chunks);
     setStatus(chunkStatus, chunks.length + " chunk(s) read and checked by the Rust WASM verifier.");
   } catch (error) {
@@ -557,7 +621,9 @@ connectForm.addEventListener("submit", async (event) => {
     if (!bearerToken) throw new Error("Enter a gateway bearer token.");
     setStatus(connectionStatus, "Authenticating and loading stream list…");
     const data = await gatewayFetch("/v1/streams");
-    if (!Array.isArray(data)) throw new Error("Gateway returned an invalid stream list.");
+    if (!Array.isArray(data) || data.length > MAX_BROWSER_STREAMS) {
+      throw new Error("Gateway stream list exceeds the 128-stream browser limit.");
+    }
     streams = data;
     renderStreams();
     disconnectButton.disabled = false;
