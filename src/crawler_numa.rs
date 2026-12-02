@@ -46,30 +46,37 @@ impl CrawlerNumaAdvisor {
 
     pub fn from_topology(topology: NumaTopology, max_concurrency: usize) -> Self {
         let concurrency = max_concurrency.max(1);
-        let nodes: Vec<_> = topology
+        let mut nodes: Vec<_> = topology
             .nodes
             .iter()
             .filter(|node| !node.cpus.is_empty())
             .collect();
-        let nodes = if nodes.is_empty() {
-            vec![topology.nodes.first()].into_iter().flatten().collect()
-        } else {
-            nodes
-        };
+        if nodes.is_empty() {
+            nodes = topology.nodes.first().into_iter().collect();
+        }
+        // Never create more active lanes than the global concurrency budget.
+        // If the machine exposes more nodes than crawler slots, prefer the
+        // CPU-rich nodes; all page work is still covered by the global cap.
+        nodes.sort_by_key(|node| std::cmp::Reverse(node.cpus.len()));
+        nodes.truncate(concurrency);
         let total_cpus = nodes.iter().map(|node| node.cpus.len().max(1)).sum::<usize>();
-        let mut assigned = 0usize;
-        let mut lanes = Vec::with_capacity(nodes.len().max(1));
+        let mut capacities = vec![1usize; nodes.len()];
+        let remaining = concurrency.saturating_sub(nodes.len());
+        let mut assigned_extra = 0usize;
         for (index, node) in nodes.iter().enumerate() {
-            let remaining_nodes = nodes.len().saturating_sub(index + 1);
-            let weighted = ((concurrency.saturating_mul(node.cpus.len().max(1)))
-                / total_cpus.max(1))
-                .max(1);
-            let capacity = if remaining_nodes == 0 {
-                concurrency.saturating_sub(assigned).max(1)
-            } else {
-                weighted.min(concurrency.saturating_sub(assigned).max(1))
-            };
-            assigned = assigned.saturating_add(capacity);
+            let share = remaining.saturating_mul(node.cpus.len().max(1)) / total_cpus.max(1);
+            capacities[index] = capacities[index].saturating_add(share);
+            assigned_extra = assigned_extra.saturating_add(share);
+        }
+        let mut remainder = remaining.saturating_sub(assigned_extra);
+        let mut index = 0usize;
+        while remainder > 0 && !capacities.is_empty() {
+            capacities[index % capacities.len()] += 1;
+            index += 1;
+            remainder -= 1;
+        }
+        let mut lanes = Vec::with_capacity(nodes.len().max(1));
+        for (node, capacity) in nodes.into_iter().zip(capacities) {
             lanes.push(Arc::new(Lane {
                 node_id: node.id,
                 capacity,
