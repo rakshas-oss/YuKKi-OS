@@ -90,7 +90,7 @@ impl CrawlerNumaAdvisor {
             lanes.push(Arc::new(Lane {
                 node_id: 0,
                 capacity: concurrency,
-                active: AtomicUsize::new(0),
+                active: Arc::new(AtomicUsize::new(0)),
                 permits: Arc::new(Semaphore::new(concurrency)),
             }));
         }
@@ -141,7 +141,7 @@ impl CrawlerNumaAdvisor {
                 let permit = fallback.acquire_owned().await.expect("fresh semaphore");
                 CrawlerNumaPermit {
                     node_id: lane.node_id,
-                    active: lane.active.clone(),
+                    active: Arc::new(AtomicUsize::new(1)),
                     _permit: permit,
                 }
             }
