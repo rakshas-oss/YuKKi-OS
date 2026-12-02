@@ -1023,7 +1023,7 @@ fn persist_state(path: &PathBuf, state: &BrowserState) {
 fn main() -> Result<(), Box<dyn Error>> {
     let previous_panic_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic_info| {
-        FAILURE_HISTORY.record(failure_history::FailureKind::Panic, 0);
+        FAILURE_HISTORY.record_for_run(0, failure_history::FailureKind::Panic, 0, true);
         previous_panic_hook(panic_info);
     }));
 
