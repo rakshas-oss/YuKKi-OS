@@ -329,10 +329,10 @@ captured environments, page scripts, or arbitrary page text.
 
 The native runtime uses two fixed-capacity lock-free MPMC rings: 32 reserved
 critical slots for WASM traps and native task panics, plus 256 ordinary slots
-for lifecycle and page-failure events. Queue producers do not format strings,
-allocate records, or wait for the UI. Full queues drop the incoming record and
-increment a lane-specific counter; ordinary event floods cannot consume the
-critical lane. The utility displays the most recent 64 diagnostic rows and
+for lifecycle and page-failure events. Queue operations cap reservation retries
+at 16 attempts; producers do not format strings, allocate records, or wait for
+the UI. A full or contended queue drops the incoming record and increments a
+lane-specific counter; ordinary event floods cannot consume the critical lane. The utility displays the most recent 64 diagnostic rows and
 retains at most 200 result cards in its DOM. This history is in memory for the
 current utility session; it is not a durable audit log and is not preserved
 across browser restarts.
@@ -340,9 +340,10 @@ across browser restarts.
 Crawler guest panics trap immediately instead of spinning until the Wasmtime
 fuel budget is exhausted. The native host records caught task panics, classifies
 WASM execution/fuel failures, and uses an RAII running-state guard so a task
-panic does not leave the crawler permanently marked as busy. Every crawler
-event carries a monotonic run ID; the utility ignores late page/status messages
-from a previous run.
+panic does not leave the crawler permanently marked as busy. Page, status,
+publish and error events carry monotonic run IDs; each diagnostic record also
+identifies its run. The run-agnostic history-flush wake-up carries no page data.
+The utility ignores late page/status messages from a previous run.
 
 The message boundary is action-specific. Crawler and toolbar IPC bodies remain
 capped at 16 KiB and 4 KiB respectively, unknown JSON fields are rejected, and
