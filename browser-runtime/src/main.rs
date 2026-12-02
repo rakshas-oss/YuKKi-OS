@@ -1,8 +1,6 @@
 #[cfg(target_os = "linux")]
 use gtk::prelude::*;
 use serde::Deserialize;
-#[cfg(target_os = "linux")]
-use std::time::Duration;
 use std::{
     env,
     error::Error,
@@ -12,7 +10,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 #[cfg(target_os = "linux")]
 use tao::platform::unix::WindowExtUnix;
@@ -380,7 +378,6 @@ enum RuntimeEvent {
         duration_ms: u128,
     },
     Notice(String),
-    #[cfg(target_os = "linux")]
     Exit,
 }
 
@@ -1128,9 +1125,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .enable_all()
         .build()?;
 
-    // CI can exercise the real GTK/WebKit host under headless Wayland and
-    // XWayland without leaving a GUI process running after the smoke check.
-    #[cfg(target_os = "linux")]
+    // CI can exercise the real native WebView host on every supported desktop
+    // platform without leaving a GUI process running after the smoke check.
     if let Some(raw_delay) = env::var_os("YUKKI_BROWSER_SMOKE_EXIT_AFTER_MS") {
         let delay_ms = raw_delay
             .to_string_lossy()
@@ -1540,7 +1536,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
                 sync_chrome(&toolbar, &window, &tabs, selected_tab_id, &browser_state, "Crawler utility");
             }
-            #[cfg(target_os = "linux")]
             Event::UserEvent(RuntimeEvent::Exit) => {
                 *control_flow = ControlFlow::Exit;
             }
