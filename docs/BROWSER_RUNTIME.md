@@ -4,9 +4,33 @@
 
 The existing `browser-wasm` application is a responsive gateway workspace for authenticated YuKKi streams and local spatiotemporal tools. It is not an HTML browser engine. This document describes the separate native runtime that adds a real page-rendering surface without replacing the WASM workspace.
 
-The first implementation uses [Wry](https://docs.rs/wry/latest/wry/) as the engine adapter and [Tao](https://docs.rs/tao/latest/tao/) for the native window/event loop. Wry delegates rendering to the platform WebView:
+The implementation uses [Wry](https://docs.rs/wry/latest/wry/) as the engine adapter and [Tao](https://docs.rs/tao/latest/tao/) for the native window/event loop. Wry delegates rendering to the platform WebView:
+- Windows (MSVC): Microsoft Edge WebView2
 - macOS: WKWebView / WebKit
 - Linux: WebKitGTK
+
+This is an OS-WebView browser, not a bundled Chromium/CEF distribution. Engine version and feature support follow the installed platform runtime.
+
+## Windows MSVC backend
+
+Windows uses Tao's native window/event-loop integration and Wry's WebView2 backend; it does not require GTK, X11, or Wayland compatibility layers. The browser chrome and page surfaces remain separate WebViews, and the existing host-side navigation policy, tab limit, crawler IPC bounds, and control-plane publishing behavior are shared with the Linux/macOS runtime.
+
+Requirements:
+- Windows 10 or 11, x86_64.
+- Visual Studio 2022 Build Tools with the MSVC C++ workload and Windows SDK.
+- Rust target `x86_64-pc-windows-msvc`.
+- Microsoft Edge WebView2 Evergreen Runtime. Windows 11 and many Windows 10 installations already include it; managed or stripped-down images may require administrator deployment.
+
+Build and launch from a Visual Studio Developer PowerShell:
+
+```powershell
+rustup target add x86_64-pc-windows-msvc
+cargo test --manifest-path browser-runtime/Cargo.toml --locked
+cargo build --manifest-path browser-runtime/Cargo.toml --release --locked --bin yukki-browser
+.\\browser-runtime\\target\\release\\yukki-browser.exe https://example.com
+```
+
+The executable uses the installed WebView2 Runtime; YuKKi-OS does not bundle, download, or silently update it. If WebView2 is absent or cannot initialize, startup fails with the underlying Wry/WebView2 error rather than falling back to another engine. Enterprise deployments should manage Evergreen Runtime servicing centrally. CI compilation and unit tests do not replace an interactive Windows desktop smoke test.
 
 The actual engine and feature support therefore follow the installed OS runtime. This is not a Chromium/CEF distribution and does not promise identical engine versions across hosts.
 
@@ -37,7 +61,7 @@ cargo test --manifest-path browser-runtime/Cargo.toml
 cargo run --manifest-path browser-runtime/Cargo.toml -- https://example.com
 ```
 
-The native runtime targets macOS and Linux. Linux uses WebKitGTK hosted in GTK containers, which is the Wry-supported integration for native Wayland and X11/XWayland. Windows MSVC is not an advertised YuKKi-OS target. The existing `browser-wasm` target remains independently built and deployable as a static web application.
+The native runtime targets Windows MSVC, macOS, and Linux. Windows uses WebView2; Linux uses WebKitGTK hosted in GTK containers, which is the Wry-supported integration for native Wayland and X11/XWayland. Windows MSVC is not an advertised YuKKi-OS target. The existing `browser-wasm` target remains independently built and deployable as a static web application.
 
 ### Enable the crawler utility
 
@@ -160,7 +184,7 @@ The default private WebView mode avoids intentionally persisting website cookies
 
 | Capability | Status |
 |---|---|
-| Engine adapter and page-rendering proof of concept | Implemented in this PR |
+| Engine adapter and page-rendering proof of concept | Implemented |\n| Windows MSVC WebView2 backend | Implemented through Wry; CI build/test qualification added |
 | Separate browser chrome and site-rendering surfaces | Implemented |
 | URL scheme/credential/local-target checks | Implemented for top-level navigation only; address/IPC length bounded |
 | Optional HTTP CONNECT / SOCKS5 page proxy | Implemented through Wry; no proxy is started or enforced by default |

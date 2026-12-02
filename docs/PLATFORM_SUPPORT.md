@@ -4,9 +4,7 @@ This document defines the supported deployment boundaries for YuKKi-OS.
 
 ## Native Windows (MSVC)
 
-The native node is built for `x86_64-pc-windows-msvc` using the Microsoft
-Visual C++ toolchain. The CI release build produces
-`yukki_core_node.exe`; the Windows test job exercises the native target.
+The native node is built for `x86_64-pc-windows-msvc` using the Microsoft Visual C++ toolchain. The native browser runtime in `browser-runtime/` also targets MSVC through Tao and Wry, using Microsoft Edge WebView2 for page rendering. The CI release build produces `yukki_core_node.exe`; the Windows test job exercises the native target.
 
 Build locally from a Visual Studio Developer PowerShell with the MSVC C++
 build tools installed:
@@ -17,8 +15,17 @@ cargo build --release --locked --target x86_64-pc-windows-msvc
 cargo test --all-targets --locked
 ```
 
-The optional `native-crypto` feature requires separately installed and
-configured mbedTLS libraries and is not part of the default Windows build.
+Build and test the native browser separately:
+
+```powershell
+cargo test --manifest-path browser-runtime/Cargo.toml --locked
+cargo build --manifest-path browser-runtime/Cargo.toml --release --locked --bin yukki-browser
+.\\browser-runtime\\target\\release\\yukki-browser.exe https://example.com
+```
+
+The browser requires the Microsoft Edge WebView2 Evergreen Runtime at execution time. It is not bundled or installed automatically. The `Browser Runtime MSVC` workflow compiles and tests the browser package on a Windows runner; an interactive desktop smoke test remains required before a desktop release.
+
+The optional `native-crypto` feature requires separately installed and configured mbedTLS libraries and is not part of the default Windows build.
 
 ## WebAssembly guest deployment (WASI Preview 1)
 
@@ -81,5 +88,5 @@ decode media codecs.
 ## Qualification gates
 
 A platform is release-qualified only when its corresponding CI jobs pass:
-native Windows build and tests for MSVC; WASI guest build and guest tests;
+native Windows build and tests for MSVC; native browser-runtime tests and executable build for MSVC (plus an interactive WebView2 smoke test before desktop release); WASI guest build and guest tests;
 and browser verifier build/tests plus static-site packaging for browser WASM. A successful cross-compile alone is not runtime qualification.

@@ -17,6 +17,10 @@ YuKKi-OS brings together authenticated peer networking, workload coordination, b
 - **Application and runtime integrators** that want to send work to a compatible broker while keeping workload semantics and policy in YuKKi-OS.
 - **Spatial and data engineers** working with geospatial observations, chunked media, or bounded multivariate numeric streams.
 
+## Native browser
+
+The optional native desktop browser uses Wry/Tao with the operating-system WebView: Microsoft Edge WebView2 on Windows/MSVC, WKWebView on macOS, and WebKitGTK on Linux (native Wayland, X11, and XWayland). It includes tabs, navigation, bookmarks, and a bounded Crawler utility that opens extracted page summaries in the main browsing tab. Windows builds require the MSVC toolchain and the WebView2 Evergreen Runtime. See [Native browser runtime](docs/BROWSER_RUNTIME.md) and [platform support](docs/PLATFORM_SUPPORT.md).
+
 ## What YuKKi-OS does
 
 - **Coordinates:** authenticated peer sessions, broker discovery, workload directives, and runtime services.
@@ -360,7 +364,7 @@ CPU is the always-available correctness baseline. GPU and NPU are optional, best
 
 ## Platform deployment
 
-Mainline Windows/MSVC is unsupported. The browser application (`wasm32-unknown-unknown`) and WASI Preview 1 guest (`wasm32-wasip1`) are separate WebAssembly deployment surfaces, not native Windows builds. See [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md), [docs/BROWSER_WASM.md](docs/BROWSER_WASM.md), and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for their distinct build and deployment procedures. The browser client uses the Rust verifier to validate chunk metadata before fetch/retention operations.
+The native node and browser runtime support Windows/MSVC; the browser uses Microsoft Edge WebView2. The browser application (`wasm32-unknown-unknown`) and WASI Preview 1 guest (`wasm32-wasip1`) are separate WebAssembly deployment surfaces, not native Windows builds. See [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md), [docs/BROWSER_WASM.md](docs/BROWSER_WASM.md), and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for their distinct build and deployment procedures. The browser client uses the Rust verifier to validate chunk metadata before fetch/retention operations.
 
 ## Documentation
 
