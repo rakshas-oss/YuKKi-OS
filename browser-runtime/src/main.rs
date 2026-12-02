@@ -885,6 +885,9 @@ async fn send_crawler_update(
     let Ok(payload) = serde_json::to_string(&payload) else {
         return;
     };
+    if payload.len() > 16 * 1024 {
+        return;
+    }
     let (acknowledgement, acknowledged) = tokio::sync::oneshot::channel();
     if proxy
         .send_event(RuntimeEvent::CrawlerUpdate {
