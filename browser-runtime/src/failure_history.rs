@@ -365,9 +365,7 @@ mod tests {
         let mut sequences = HashSet::new();
         assert!(records.len() <= NORMAL_CAPACITY);
         assert!(records.iter().all(|record| {
-            record.run_id > 0
-                && record.kind == FailureKind::CallbackRejected
-                && !record.critical
+            record.run_id > 0 && record.kind == FailureKind::CallbackRejected && !record.critical
         }));
         for record in records {
             assert!(sequences.insert(record.sequence));
