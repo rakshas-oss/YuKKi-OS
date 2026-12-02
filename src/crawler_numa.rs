@@ -176,6 +176,47 @@ impl Drop for CrawlerNumaPermit {
     }
 }
 
+fn concurrency_for_memory(maximum: usize, available: u64, total: u64) -> usize {
+    if total == 0 {
+        return maximum.max(1);
+    }
+    let percent = available.saturating_mul(100) / total;
+    let fraction = if percent < 10 {
+        25
+    } else if percent < 20 {
+        50
+    } else if percent < 35 {
+        75
+    } else {
+        100
+    };
+    (maximum.max(1).saturating_mul(fraction) / 100).max(1)
+}
+
+#[cfg(target_os = "linux")]
+fn available_memory_bytes() -> Option<(u64, u64)> {
+    let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let mut total_kib = None;
+    let mut available_kib = None;
+    for line in meminfo.lines() {
+        if let Some(value) = line.strip_prefix("MemTotal:") {
+            total_kib = value.split_whitespace().next()?.parse::<u64>().ok();
+        } else if let Some(value) = line.strip_prefix("MemAvailable:") {
+            available_kib = value.split_whitespace().next()?.parse::<u64>().ok();
+        }
+    }
+    Some((
+        available_kib?.checked_mul(1024)?,
+        total_kib?.checked_mul(1024)?,
+    ))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn available_memory_bytes() -> Option<(u64, u64)> {
+    None
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,44 +288,4 @@ mod tests {
         assert_eq!(advisor.snapshot().len(), 1);
         assert_eq!(permit.node_id(), 0);
     }
-}
-
-fn concurrency_for_memory(maximum: usize, available: u64, total: u64) -> usize {
-    if total == 0 {
-        return maximum.max(1);
-    }
-    let percent = available.saturating_mul(100) / total;
-    let fraction = if percent < 10 {
-        25
-    } else if percent < 20 {
-        50
-    } else if percent < 35 {
-        75
-    } else {
-        100
-    };
-    (maximum.max(1).saturating_mul(fraction) / 100).max(1)
-}
-
-#[cfg(target_os = "linux")]
-fn available_memory_bytes() -> Option<(u64, u64)> {
-    let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let mut total_kib = None;
-    let mut available_kib = None;
-    for line in meminfo.lines() {
-        if let Some(value) = line.strip_prefix("MemTotal:") {
-            total_kib = value.split_whitespace().next()?.parse::<u64>().ok();
-        } else if let Some(value) = line.strip_prefix("MemAvailable:") {
-            available_kib = value.split_whitespace().next()?.parse::<u64>().ok();
-        }
-    }
-    Some((
-        available_kib?.checked_mul(1024)?,
-        total_kib?.checked_mul(1024)?,
-    ))
-}
-
-#[cfg(not(target_os = "linux"))]
-fn available_memory_bytes() -> Option<(u64, u64)> {
-    None
 }
