@@ -100,6 +100,8 @@ impl SharedRing {
 
 fn run_sharded(workers: usize) -> Duration {
     let history = Arc::new(FailureHistory::new());
+    // Exercise the public single-event API outside the timed producer region.
+    history.record(FailureKind::MessageRejected, u16::MAX);
     let start = Instant::now();
     thread::scope(|scope| {
         for worker in 0..workers {
@@ -123,7 +125,10 @@ fn run_sharded(workers: usize) -> Duration {
     });
     let elapsed = start.elapsed();
     // Consumer-side aggregation is intentionally outside producer timing.
-    black_box(history.snapshot_latest(64));
+    black_box(history.snapshot_latest(failure_history::MAX_HISTORY_BATCH));
+    black_box(history.snapshot());
+    black_box(history.dropped_counts());
+    black_box(history.capacity());
     elapsed
 }
 
@@ -138,7 +143,11 @@ fn run_shared(workers: usize) -> Duration {
                     let critical = index % 16 == 0;
                     history.record(
                         worker as u64 + 1,
-                        if critical { FailureKind::WasmTrap } else { FailureKind::MessageRejected },
+                        if critical {
+                            FailureKind::WasmTrap
+                        } else {
+                            FailureKind::MessageRejected
+                        },
                         index as u16,
                         critical,
                     );
