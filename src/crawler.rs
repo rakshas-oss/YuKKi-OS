@@ -177,6 +177,7 @@ struct CrawlerInner {
     domain_gates: Mutex<HashMap<String, Arc<Mutex<Instant>>>>,
     robots: Mutex<HashMap<String, RobotsPolicy>>,
     page_slots: Arc<Semaphore>,
+    numa_advisor: Arc<crate::crawler_numa::CrawlerNumaAdvisor>,
 }
 
 struct CachedClient {
@@ -237,6 +238,9 @@ impl Crawler {
         Ok(Self {
             inner: Arc::new(CrawlerInner {
                 page_slots: Arc::new(Semaphore::new(config.max_concurrency)),
+                numa_advisor: Arc::new(crate::crawler_numa::CrawlerNumaAdvisor::discover(
+                    config.max_concurrency,
+                )),
                 config,
                 allowed_domains,
                 extractor: Arc::new(extractor),
@@ -410,6 +414,9 @@ impl Crawler {
         crawl_byte_budget: Arc<AtomicUsize>,
         execution: Option<Arc<CrawlerExecution>>,
     ) -> CrawledPage {
+        // Reserve a topology-weighted NUMA lane before page work. The global
+        // page semaphore remains the hard concurrency ceiling.
+        let _numa_lane = self.inner.numa_advisor.acquire().await;
         let started = Instant::now();
         let url_text = url.as_str().to_string();
         let fetched_at_unix_ms = now_unix_ms();
