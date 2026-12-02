@@ -1759,15 +1759,15 @@ mod security_boundary_tests {
     #[test]
     fn event_text_limits_are_utf8_byte_safe() {
         let original = "🦀".repeat(400);
-        let truncated = truncate_utf8(&original, 1024);
-        assert_eq!(truncated.len(), 1024);
+        let truncated = truncate_utf8(&original, 1023);
+        assert_eq!(truncated.len(), 1020);
         assert!(truncated.is_char_boundary(truncated.len()));
 
         let mut payload = serde_json::json!({"summary": original});
-        truncate_json_string(&mut payload, "summary", 480);
+        truncate_json_string(&mut payload, "summary", 479);
         assert_eq!(
             payload["summary"].as_str().expect("summary remains a string").len(),
-            480
+            476
         );
     }
 
