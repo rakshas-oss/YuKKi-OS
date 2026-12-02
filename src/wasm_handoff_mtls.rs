@@ -333,7 +333,7 @@ fn validate_sender_identity(identity: &HandoffIdentity) -> Result<(), HandoffErr
     let valid = |value: &str, maximum: usize| {
         !value.is_empty()
             && value.len() <= maximum
-            && !value.contains(['\\r', '\\n', '|'])
+            && !value.contains(['\r', '\n', '|'])
     };
     if !valid(&identity.issuer, 256)
         || !valid(&identity.subject, 256)
