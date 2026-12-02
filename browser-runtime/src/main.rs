@@ -287,6 +287,14 @@ fn truncate_json_string(value: &mut serde_json::Value, key: &str, max_bytes: usi
 static NEXT_CRAWL_RUN_ID: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(1);
 
+fn is_wasm_failure(message: &str) -> bool {
+    let normalized = message.to_ascii_lowercase();
+    normalized.contains("wasm")
+        || normalized.contains("webassembly")
+        || normalized.contains("fuel")
+        || normalized.contains("trap")
+}
+
 fn valid_crawler_ui_message(message: &CrawlerUiMessage) -> bool {
     let no_start_fields = message.seeds.is_none()
         && message.allowed_domains.is_none()
@@ -1181,8 +1189,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                                         while let Some(event) = event_receiver.recv().await {
                                             let payload = match event {
                                                 CrawlEvent::PageCompleted(page) => {
-                                                    if page.error.is_some() {
-                                                        task_history.record(run_id, DiagnosticKind::PageFailed, 0, false);
+                                                    if let Some(error) = page.error.as_deref() {
+                                                        let wasm_fault = is_wasm_failure(error);
+                                                        task_history.record(
+                                                            run_id,
+                                                            if wasm_fault { DiagnosticKind::WasmTrap } else { DiagnosticKind::PageFailed },
+                                                            0,
+                                                            wasm_fault,
+                                                        );
                                                     }
                                                     if let Some((_, _, source_id)) = publisher.as_ref() {
                                                         if publish_error.is_none() {
@@ -1284,8 +1298,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                                             }
                                             Ok(Err(error)) => {
                                                 let message = error.to_string();
-                                                let wasm_fault = message.to_ascii_lowercase().contains("wasm")
-                                                    || message.to_ascii_lowercase().contains("fuel");
+                                                let wasm_fault = is_wasm_failure(&message);
                                                 task_history.record(
                                                     run_id,
                                                     if wasm_fault { DiagnosticKind::WasmTrap } else { DiagnosticKind::RunFailed },
