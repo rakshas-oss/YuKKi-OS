@@ -56,6 +56,42 @@ function recordFailure(kind, code = 0) {
   if (failureHistory.length > MAX_FAILURE_HISTORY) failureHistory.shift();
 }
 
+async function readBoundedBytes(response, maxBytes) {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error("Binary response exceeds the configured byte ceiling.");
+  }
+  if (!response.body || typeof response.body.getReader !== "function") {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) throw new Error("Binary response exceeds the configured byte ceiling.");
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error("Binary response exceeds the configured byte ceiling.");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
 async function readBoundedText(response, maxBytes) {
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > maxBytes) {
@@ -130,8 +166,7 @@ async function loadWasm() {
     redirect: "error"
   });
   if (!response.ok) throw new Error("Unable to load the browser verifier (HTTP " + response.status + ").");
-  const bytes = await response.arrayBuffer();
-  if (bytes.byteLength > MAX_WASM_MODULE_BYTES) throw new Error("Browser WASM module exceeds the 4 MiB ceiling.");
+  const bytes = await readBoundedBytes(response, MAX_WASM_MODULE_BYTES);
   const result = await WebAssembly.instantiate(bytes, {});
   wasm = result.instance.exports;
   for (const name of ["memory", "yukki_input_ptr", "yukki_input_capacity", "yukki_validate_ykmc", "yukki_observation_input_ptr", "yukki_observation_input_capacity", "yukki_validate_observation", "adi_mmo_reset", "adi_mmo_entity_count", "adi_mmo_upsert_entity", "adi_mmo_entity_id", "adi_mmo_entity_lat", "adi_mmo_entity_lon", "adi_mmo_entity_alt", "adi_mmo_entity_timestamp_ns", "adi_mmo_resolve_nearest", "adi_mmo_wgs84_to_ecef", "adi_mmo_simplify_reset", "adi_mmo_simplify_push_wgs84", "adi_mmo_simplify_run", "adi_mmo_simplify_output_count", "adi_mmo_simplify_output_index", "adi_mmo_simplify_output_lat", "adi_mmo_simplify_output_lon", "adi_mmo_simplify_output_alt"]) {
@@ -377,6 +412,9 @@ async function refreshDataStreams() {
   try {
     const data = await gatewayFetch("/v1/data-streams");
     dataStreams = boundedList(data, MAX_DATA_STREAM_DESCRIPTORS, "data stream list");
+    if (dataStreams.some(item => !item || typeof item.source_id !== "string" || item.source_id.length < 1 || item.source_id.length > 128)) {
+      throw new Error("Gateway returned an invalid data-stream descriptor.");
+    }
     renderDataStreams();
     setStatus(dataStreamStatus, dataStreams.length + " data stream(s) available for WASM adoption.");
   } catch (error) {
@@ -626,6 +664,9 @@ connectForm.addEventListener("submit", async (event) => {
     setStatus(connectionStatus, "Authenticating and loading stream list…");
     const data = await gatewayFetch("/v1/streams");
     streams = boundedList(data, MAX_STREAM_DESCRIPTORS, "stream list");
+    if (streams.some(item => !item || typeof item.id !== "string" || item.id.length < 1 || item.id.length > 128)) {
+      throw new Error("Gateway returned an invalid stream descriptor.");
+    }
     renderStreams();
     disconnectButton.disabled = false;
     dataStreamRefresh.disabled = false;
