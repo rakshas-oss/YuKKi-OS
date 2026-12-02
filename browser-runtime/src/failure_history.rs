@@ -282,7 +282,14 @@ impl FailureHistory {
 #[allow(unused_imports)]
 mod tests {
     use super::*;
-    use std::{collections::HashSet, sync::Arc, thread};
+    use std::{
+        collections::HashSet,
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        },
+        thread,
+    };
 
     #[test]
     fn ordinary_history_cannot_consume_reserved_critical_slots() {
@@ -362,6 +369,79 @@ mod tests {
         }));
         for record in records {
             assert!(sequences.insert(record.sequence));
+        }
+    }
+
+    #[test]
+    fn high_contention_producers_and_snapshots_remain_bounded_and_consistent() {
+        const PRODUCERS: usize = 64;
+        const EVENTS_PER_PRODUCER: usize = 20_000;
+
+        let history = Arc::new(FailureHistory::new());
+        let finished = Arc::new(AtomicBool::new(false));
+
+        let reader_history = Arc::clone(&history);
+        let reader_finished = Arc::clone(&finished);
+        let reader = thread::spawn(move || {
+            while !reader_finished.load(Ordering::Acquire) {
+                let records = reader_history.snapshot_latest(MAX_HISTORY_BATCH);
+                assert!(records.len() <= MAX_HISTORY_BATCH);
+
+                let mut sequences = HashSet::new();
+                for record in records {
+                    assert!(sequences.insert(record.sequence));
+                    assert!((1..=PRODUCERS as u64).contains(&record.run_id));
+                    assert_eq!(record.code, (record.run_id - 1) as u16);
+
+                    let expected_kind = if record.run_id % 2 == 0 {
+                        FailureKind::CallbackRejected
+                    } else {
+                        FailureKind::MessageRejected
+                    };
+                    assert_eq!(record.kind, expected_kind);
+                }
+                thread::yield_now();
+            }
+        });
+
+        let producers: Vec<_> = (0..PRODUCERS)
+            .map(|worker| {
+                let history = Arc::clone(&history);
+                thread::spawn(move || {
+                    let run_id = worker as u64 + 1;
+                    let kind = if run_id % 2 == 0 {
+                        FailureKind::CallbackRejected
+                    } else {
+                        FailureKind::MessageRejected
+                    };
+                    let critical = worker % 8 == 0;
+                    for _ in 0..EVENTS_PER_PRODUCER {
+                        history.record_for_run(run_id, kind, worker as u16, critical);
+                    }
+                })
+            })
+            .collect();
+
+        for producer in producers {
+            producer.join().unwrap();
+        }
+        finished.store(true, Ordering::Release);
+        reader.join().unwrap();
+
+        let records = history.snapshot();
+        assert!(!records.is_empty());
+        assert!(records.len() <= history.capacity());
+        for record in records {
+            assert!((1..=PRODUCERS as u64).contains(&record.run_id));
+            assert_eq!(record.code, (record.run_id - 1) as u16);
+            assert_eq!(
+                record.kind,
+                if record.run_id % 2 == 0 {
+                    FailureKind::CallbackRejected
+                } else {
+                    FailureKind::MessageRejected
+                }
+            );
         }
     }
 
