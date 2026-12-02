@@ -198,19 +198,21 @@ struct UiMessage {
 
 fn valid_crawler_ui_message(message: &CrawlerUiMessage) -> bool {
     match message.action.as_str() {
-        "ready" => message.seeds.is_none()
-            && message.allowed_domains.is_none()
-            && message.max_pages.is_none()
-            && message.publish_to_control_plane.is_none()
-            && message.url.is_none()
-            && message.title.is_none()
-            && message.summary.is_none()
-            && message.fetched_at_unix_ms.is_none()
-            && message.status_code.is_none()
-            && message.document_bytes.is_none()
-            && message.depth.is_none()
-            && message.sha256.is_none()
-            && message.links.is_none(),
+        "ready" => {
+            message.seeds.is_none()
+                && message.allowed_domains.is_none()
+                && message.max_pages.is_none()
+                && message.publish_to_control_plane.is_none()
+                && message.url.is_none()
+                && message.title.is_none()
+                && message.summary.is_none()
+                && message.fetched_at_unix_ms.is_none()
+                && message.status_code.is_none()
+                && message.document_bytes.is_none()
+                && message.depth.is_none()
+                && message.sha256.is_none()
+                && message.links.is_none()
+        },
         "start_crawl" => {
             let seeds_ok = message.seeds.as_ref().is_some_and(|items| {
                 !items.is_empty() && items.len() <= 16

@@ -57,8 +57,7 @@ impl FailureHistory {
         let packed = ((sequence + 1) << (KIND_BITS + CODE_BITS))
             | ((kind as u64) << CODE_BITS)
             | (u64::from(code) & VALUE_MASK);
-        self.slots[sequence as usize % HISTORY_CAPACITY]
-            .store(packed, Ordering::Release);
+        self.slots[sequence as usize % HISTORY_CAPACITY].store(packed, Ordering::Release);
         sequence
     }
 
@@ -69,8 +68,7 @@ impl FailureHistory {
         let start = end.saturating_sub(HISTORY_CAPACITY as u64);
         let mut records = Vec::with_capacity((end - start) as usize);
         for sequence in start..end {
-            let packed = self.slots[sequence as usize % HISTORY_CAPACITY]
-                .load(Ordering::Acquire);
+            let packed = self.slots[sequence as usize % HISTORY_CAPACITY].load(Ordering::Acquire);
             if packed >> (KIND_BITS + CODE_BITS) != sequence + 1 {
                 continue;
             }
