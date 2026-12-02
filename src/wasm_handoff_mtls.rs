@@ -97,7 +97,9 @@ impl MtlsHandoffTransport {
     pub fn new(config: MtlsHandoffConfig) -> Result<Self, HandoffError> {
         validate_domain_id(&config.user_domain)?;
         if config.receiver_audience.is_empty() || config.receiver_audience.len() > 256 {
-            return Err(HandoffError::InvalidInput("receiver_audience must be 1..=256 bytes".into()));
+            return Err(HandoffError::InvalidInput(
+                "receiver_audience must be 1..=256 bytes".into(),
+            ));
         }
         validate_sender_identity(&config.sender_identity)?;
         if config.timeout.is_zero() || config.timeout > Duration::from_secs(3600) {
@@ -171,7 +173,10 @@ impl MtlsHandoffTransport {
             ));
         }
         let timeout = context.remaining().map_err(|error| error.to_string())?;
-        let url = self.endpoint.join(path).map_err(|error| error.to_string())?;
+        let url = self
+            .endpoint
+            .join(path)
+            .map_err(|error| error.to_string())?;
         let response = self
             .client
             .post(url)
@@ -199,11 +204,17 @@ impl MtlsHandoffTransport {
         if value.get("audience").and_then(Value::as_str) != Some(self.receiver_audience.as_str()) {
             return Err("signed handoff audience does not match this receiver".into());
         }
-        let signature = value.get("signature").and_then(Value::as_object)
+        let signature = value
+            .get("signature")
+            .and_then(Value::as_object)
             .ok_or_else(|| "signed handoff signature is missing".to_string())?;
         if signature.get("alg").and_then(Value::as_str) != Some("Ed25519")
-            || signature.get("key_id").and_then(Value::as_str) != Some(self.sender_identity.key_id.as_str())
-            || signature.get("value").and_then(Value::as_str).is_none_or(str::is_empty)
+            || signature.get("key_id").and_then(Value::as_str)
+                != Some(self.sender_identity.key_id.as_str())
+            || signature
+                .get("value")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
         {
             return Err("signed handoff signature metadata is invalid".into());
         }
@@ -252,14 +263,11 @@ impl MtlsHandoffTransport {
         context: &HandoffCallContext,
     ) -> Result<(), String> {
         self.validate_sender(signed_chunk)?;
-        let (status, _) = self.post(
-            CHUNK_PATH,
-            signed_chunk,
-            MAX_CHUNK_FRAME_BYTES,
-            context,
-        )?;
+        let (status, _) = self.post(CHUNK_PATH, signed_chunk, MAX_CHUNK_FRAME_BYTES, context)?;
         if !status.is_success() {
-            return Err(format!("receiver rejected artifact chunk with HTTP {status}"));
+            return Err(format!(
+                "receiver rejected artifact chunk with HTTP {status}"
+            ));
         }
         context.check().map_err(|error| error.to_string())
     }
@@ -352,9 +360,7 @@ fn read_bounded_response(
 
 fn validate_sender_identity(identity: &HandoffIdentity) -> Result<(), HandoffError> {
     let valid = |value: &str, maximum: usize| {
-        !value.is_empty()
-            && value.len() <= maximum
-            && !value.contains(['\r', '\n', '|'])
+        !value.is_empty() && value.len() <= maximum && !value.contains(['\r', '\n', '|'])
     };
     if !valid(&identity.issuer, 256)
         || !valid(&identity.subject, 256)
@@ -414,7 +420,9 @@ mod tests {
         assert!(transport.validate_sender(valid).is_ok());
         let other_tenant = br#"{"contract":"wasm-handoff/1","audience":"overhauled","sender":{"issuer":"tenant-b-issuer","subject":"node-17","key_id":"tenant-b-deploy-key"},"signature":{"alg":"Ed25519","key_id":"tenant-b-deploy-key","value":"signature"}}"#;
         assert!(transport.validate_sender(other_tenant).is_err());
-        assert!(transport.validate_sender(br#"{"contract":"wasm-handoff/2"}"#).is_err());
+        assert!(transport
+            .validate_sender(br#"{"contract":"wasm-handoff/2"}"#)
+            .is_err());
         let wrong_audience = br#"{"contract":"wasm-handoff/1","audience":"another-service","sender":{"issuer":"tenant-a-issuer","subject":"node-17","key_id":"tenant-a-deploy-key"},"signature":{"alg":"Ed25519","key_id":"tenant-a-deploy-key","value":"signature"}}"#;
         assert!(transport.validate_sender(wrong_audience).is_err());
     }
@@ -434,13 +442,18 @@ mod tests {
             sender_identity: identity,
             timeout: Duration::from_secs(10),
         };
-        let context = HandoffCallContext::new(Duration::from_secs(1), Default::default()).unwrap();
-        assert!(transport.post(PREPARE_PATH, b"", MAX_PREPARE_FRAME_BYTES, &context).is_err());
-        assert!(transport.post(
-            PREPARE_PATH,
-            &vec![b'x'; MAX_PREPARE_FRAME_BYTES + 1],
-            MAX_PREPARE_FRAME_BYTES,
-            &context
-        ).is_err());
+        let context =
+            HandoffCallContext::new(Duration::from_secs(1), Default::default()).unwrap();
+        assert!(transport
+            .post(PREPARE_PATH, b"", MAX_PREPARE_FRAME_BYTES, &context)
+            .is_err());
+        assert!(transport
+            .post(
+                PREPARE_PATH,
+                &vec![b'x'; MAX_PREPARE_FRAME_BYTES + 1],
+                MAX_PREPARE_FRAME_BYTES,
+                &context
+            )
+            .is_err());
     }
 }
