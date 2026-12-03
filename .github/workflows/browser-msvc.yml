@@ -124,14 +124,20 @@ jobs:
             throw "Cannot smoke-test missing browser executable: $binary"
           }
 
+          $stdout = Join-Path $env:RUNNER_TEMP "yukki-browser-smoke.stdout.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "yukki-browser-smoke.stderr.log"
+          Remove-Item $stdout,$stderr -Force -ErrorAction SilentlyContinue
           $env:YUKKI_BROWSER_SMOKE_EXIT_AFTER_MS = "1500"
-          $process = Start-Process -FilePath $binary -ArgumentList "https://example.com" -PassThru
+          $process = Start-Process -FilePath $binary -ArgumentList "https://example.com" -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
           try {
             if (-not $process.WaitForExit(30000)) {
               throw "WebView2 browser did not complete its startup smoke test within 30 seconds."
             }
+            $process.Refresh()
+            if (Test-Path $stdout) { Write-Host "Browser stdout:"; Get-Content $stdout }
+            if (Test-Path $stderr) { Write-Host "Browser stderr:"; Get-Content $stderr }
             if ($process.ExitCode -ne 0) {
-              throw "WebView2 browser smoke test exited with code $($process.ExitCode)."
+              throw "WebView2 browser smoke test exited with code $($process.ExitCode); see captured browser diagnostics above."
             }
           }
           finally {
