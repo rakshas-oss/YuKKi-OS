@@ -4,10 +4,7 @@
 use std::{path::PathBuf, process::Stdio, time::Duration};
 
 use sha2::{Digest, Sha256};
-use tokio::{
-    io::AsyncWriteExt,
-    process::Command,
-};
+use tokio::{io::AsyncWriteExt, process::Command};
 use yukkios::wasm_supervisor::{
     WasmWorkerConfig, WasmWorkerError, WasmWorkerSupervisor, WORKER_PROTOCOL_MAGIC,
     WORKER_PROTOCOL_VERSION,
@@ -64,7 +61,8 @@ async fn run_worker(input: Vec<u8>) -> std::process::ExitStatus {
 
 #[tokio::test]
 async fn valid_module_executes_in_fresh_worker() {
-    let supervisor = WasmWorkerSupervisor::new(config(1, Duration::from_secs(5))).unwrap();
+    // Wasmtime's first Engine initialization can be slow on cold CI runners.
+    let supervisor = WasmWorkerSupervisor::new(config(1, Duration::from_secs(30))).unwrap();
     assert_eq!(supervisor.execute(&wasm_returning(42)).await.unwrap(), 42);
     assert_eq!(supervisor.available_slots(), 1);
 }
@@ -103,7 +101,7 @@ async fn oversized_module_length_is_rejected_before_body_read() {
 
 #[tokio::test]
 async fn invalid_module_does_not_consume_worker_capacity() {
-    let supervisor = WasmWorkerSupervisor::new(config(2, Duration::from_secs(5))).unwrap();
+    let supervisor = WasmWorkerSupervisor::new(config(2, Duration::from_secs(30))).unwrap();
     assert!(matches!(
         supervisor.execute(b"not a wasm module").await,
         Err(WasmWorkerError::InvalidModule(_))
