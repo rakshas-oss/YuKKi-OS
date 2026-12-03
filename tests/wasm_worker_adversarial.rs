@@ -100,6 +100,36 @@ async fn oversized_module_length_is_rejected_before_body_read() {
 }
 
 #[tokio::test]
+async fn trapped_worker_releases_capacity_and_next_request_succeeds() {
+    let supervisor = WasmWorkerSupervisor::new(config(1, Duration::from_secs(30))).unwrap();
+    let trapped = wat::parse_str(
+        "(module (func (export \"main\") (result i32) unreachable))",
+    )
+    .expect("valid trapping test module");
+
+    assert!(supervisor.execute(&trapped).await.is_err());
+    assert_eq!(supervisor.available_slots(), 1);
+    assert_eq!(supervisor.execute(&wasm_returning(99)).await.unwrap(), 99);
+    assert_eq!(supervisor.available_slots(), 1);
+}
+
+#[tokio::test]
+async fn fuel_exhaustion_fails_inside_worker_without_poisoning_supervisor() {
+    let mut limited = config(1, Duration::from_secs(30));
+    limited.max_fuel = 1;
+    let supervisor = WasmWorkerSupervisor::new(limited).unwrap();
+    let compute = wat::parse_str(
+        "(module (func (export \"main\") (result i32) (loop $forever br $forever) i32.const 0))",
+    )
+    .expect("valid fuel-exhaustion test module");
+
+    assert!(supervisor.execute(&compute).await.is_err());
+    assert_eq!(supervisor.available_slots(), 1);
+    assert_eq!(supervisor.execute(&wasm_returning(11)).await.unwrap(), 11);
+    assert_eq!(supervisor.available_slots(), 1);
+}
+
+#[tokio::test]
 async fn invalid_module_does_not_consume_worker_capacity() {
     let supervisor = WasmWorkerSupervisor::new(config(2, Duration::from_secs(30))).unwrap();
     assert!(matches!(
