@@ -42,6 +42,8 @@ pub mod stream_relay;
 pub mod wasm_composition;
 pub mod wasm_handoff;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod wasm_supervisor;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod wasm_handoff_mtls;
 pub mod wasm_ingest;
 #[rustfmt::skip]
