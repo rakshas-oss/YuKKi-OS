@@ -26,7 +26,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let fuel = u64::from_be_bytes(header[8..16].try_into()?);
     let module_len = u32::from_be_bytes(header[16..20].try_into()?) as usize;
-    if fuel == 0 || module_len < 8 || module_len > MAX_MODULE_BYTES {
+    if fuel == 0 || !(8..=MAX_MODULE_BYTES).contains(&module_len) {
         return Err("worker resource limits are invalid".into());
     }
 
@@ -43,7 +43,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let sandbox = RustasmSandbox::with_max_fuel(fuel)
         .map_err(|error| format!("sandbox initialization failed: {error}"))?;
-    let result = sandbox.execute(&wasm)
+    let result = sandbox
+        .execute(&wasm)
         .map_err(|error| format!("WASM execution failed: {error}"))?;
     wasm.fill(0);
 
