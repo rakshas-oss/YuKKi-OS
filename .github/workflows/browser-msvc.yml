@@ -35,8 +35,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The hosted image has Visual Studio installed, but cl.exe is not on
-      # PATH until the developer environment is initialized.
       - name: Initialize Visual Studio x64 build environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -63,13 +61,25 @@ jobs:
           if ($null -eq $compiler) {
             throw "MSVC C++ build tools (cl.exe) are unavailable after Visual Studio environment initialization."
           }
-          Write-Host "Using MSVC compiler: $($compiler.Source)"
-          cl.exe /Bv
-
           if (-not $env:VCToolsInstallDir) {
             throw "VCToolsInstallDir is not set; the MSVC developer environment was not initialized."
           }
+          Write-Host "Using MSVC compiler: $($compiler.Source)"
           Write-Host "VCToolsInstallDir=$env:VCToolsInstallDir"
+
+          # /Bv alone returns D8003 because it has no source file. Compile a
+          # strict probe instead, so this preflight tests a real compiler/linker
+          # input and fails on warnings or errors rather than a banner exit code.
+          $probeSource = Join-Path $env:RUNNER_TEMP "msvc-toolchain-probe.c"
+          $probeObject = Join-Path $env:RUNNER_TEMP "msvc-toolchain-probe.obj"
+          Set-Content -Path $probeSource -Value "int yukki_msvc_probe(void) { return 0; }" -Encoding ascii
+          & $compiler.Source /nologo /W4 /WX /c $probeSource "/Fo$probeObject"
+          if ($LASTEXITCODE -ne 0) {
+            throw "MSVC failed to compile the strict toolchain probe (exit $LASTEXITCODE)."
+          }
+          if (-not (Test-Path $probeObject -PathType Leaf) -or (Get-Item $probeObject).Length -le 0) {
+            throw "MSVC reported success but did not produce a non-empty probe object."
+          }
 
       - name: Test native browser runtime
         run: cargo test --manifest-path browser-runtime/Cargo.toml --locked
