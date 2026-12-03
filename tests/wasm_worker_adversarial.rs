@@ -113,9 +113,9 @@ async fn trapped_worker_releases_capacity_and_next_request_succeeds() {
 
 #[tokio::test]
 async fn fuel_exhaustion_fails_inside_worker_without_poisoning_supervisor() {
-    let mut limited = config(1, Duration::from_secs(30));
-    limited.max_fuel = 1;
-    let supervisor = WasmWorkerSupervisor::new(limited).unwrap();
+    // Keep the budget high enough for the follow-up module while the loop
+    // consumes the full allowance and proves that fuel exhaustion is bounded.
+    let supervisor = WasmWorkerSupervisor::new(config(1, Duration::from_secs(30))).unwrap();
     let compute = wat::parse_str(
         "(module (func (export \"main\") (result i32) (loop $forever br $forever) i32.const 0))",
     )
