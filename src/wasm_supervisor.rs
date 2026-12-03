@@ -91,8 +91,8 @@ impl WasmWorkerSupervisor {
 
     pub async fn execute(&self, wasm: &[u8]) -> Result<i32, WasmWorkerError> {
         if wasm.len() < 8 || wasm.len() > self.config.max_module_bytes
-            || wasm.get(..4) != Some(b"\\0asm")
-            || wasm.get(4..8) != Some(&[1, 0, 0, 0])
+            || wasm.get(..4) != Some(b"\0asm")
+            || wasm.get(4..8) != Some(&[1, 0, 0, 0][..])
         {
             return Err(WasmWorkerError::InvalidModule(
                 "expected a bounded WebAssembly core module".into(),
