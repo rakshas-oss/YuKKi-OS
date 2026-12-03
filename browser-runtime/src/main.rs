@@ -676,11 +676,15 @@ fn build_crawler_utility(
         .with_download_started_handler(|_url, _path| false);
     #[cfg(target_os = "linux")]
     let view = builder.build_gtk(page_host).map_err(|error| {
-        std::io::Error::other(format!("WebView crawler utility initialization failed: {error}"))
+        std::io::Error::other(format!(
+            "WebView crawler utility initialization failed: {error}"
+        ))
     })?;
     #[cfg(not(target_os = "linux"))]
     let view = builder.build_as_child(_window).map_err(|error| {
-        std::io::Error::other(format!("WebView crawler utility initialization failed: {error}"))
+        std::io::Error::other(format!(
+            "WebView crawler utility initialization failed: {error}"
+        ))
     })?;
     Ok(WryEngineAdapter { view })
 }
