@@ -102,10 +102,8 @@ async fn oversized_module_length_is_rejected_before_body_read() {
 #[tokio::test]
 async fn trapped_worker_releases_capacity_and_next_request_succeeds() {
     let supervisor = WasmWorkerSupervisor::new(config(1, Duration::from_secs(30))).unwrap();
-    let trapped = wat::parse_str(
-        "(module (func (export \"main\") (result i32) unreachable))",
-    )
-    .expect("valid trapping test module");
+    let trapped = wat::parse_str("(module (func (export \"main\") (result i32) unreachable))")
+        .expect("valid trapping test module");
 
     assert!(supervisor.execute(&trapped).await.is_err());
     assert_eq!(supervisor.available_slots(), 1);
