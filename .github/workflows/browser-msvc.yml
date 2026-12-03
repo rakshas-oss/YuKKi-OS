@@ -40,6 +40,35 @@ jobs:
         with:
           arch: x64
 
+      - name: Install and verify Microsoft Edge WebView2 Evergreen Runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = Join-Path $env:RUNNER_TEMP "MicrosoftEdgeWebView2Setup.exe"
+          $runtimeRoot = Join-Path ${env:ProgramFiles(x86)} "Microsoft\\EdgeWebView\\Application"
+
+          # The browser's native WebView2 COM activation requires the Evergreen
+          # runtime, not just the WebView2 SDK/loader linked by Wry. Install it
+          # explicitly so a runner-image change cannot silently remove it.
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124701" -OutFile $installer
+          if (-not (Test-Path $installer -PathType Leaf) -or (Get-Item $installer).Length -le 0) {
+            throw "Microsoft WebView2 Evergreen bootstrapper download is missing or empty."
+          }
+
+          $install = Start-Process -FilePath $installer -ArgumentList @("/silent", "/install") -Wait -PassThru
+          if ($install.ExitCode -notin @(0, 3010)) {
+            throw "Microsoft WebView2 Evergreen Runtime installation failed with exit code $($install.ExitCode)."
+          }
+
+          $runtime = Get-ChildItem -Path $runtimeRoot -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path (Join-Path $_.FullName "msedgewebview2.exe") } |
+            Sort-Object Name -Descending |
+            Select-Object -First 1
+          if ($null -eq $runtime) {
+            throw "WebView2 installer completed but no Evergreen runtime executable was registered under $runtimeRoot."
+          }
+          Write-Host "Verified WebView2 runtime: $(Join-Path $runtime.FullName 'msedgewebview2.exe')"
+
       - name: Install pinned Rust toolchain
         shell: pwsh
         run: |
