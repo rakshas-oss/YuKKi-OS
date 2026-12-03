@@ -109,3 +109,38 @@ Ed25519 trust, publisher provenance, replay, chunk integrity, bounded staging,
 signed decisions/receipts, rate limiting and failed-activation rollback.
 The production TLS transport adapter, durable replay service, capability-offer
 endpoint and actual broker listener integration remain separate work.
+
+
+## Supervised worker execution (YuKKi-OS)
+
+The native-only `wasm_supervisor::WasmWorkerSupervisor` provides a separate
+process boundary for each authenticated artifact execution. It starts a fresh
+`yukki_wasm_worker` process per invocation, admits at most the configured
+1..=64 concurrent workers, rejects modules above the configured 64 MiB
+ceiling, and applies one monotonic wall-clock deadline. The child is configured
+with `kill_on_drop`; a timed-out supervisor future terminates the child rather
+than leaving an untracked execution running.
+
+The parent sends a fixed YKSW v1 frame over stdin containing the fuel budget,
+exact module length and SHA-256 digest. The worker verifies the complete frame
+and digest before passing the module to `RustasmSandbox`, which enforces
+Wasmtime fuel, a 512 KiB stack ceiling and a 16 MiB linear-memory ceiling.
+The worker returns exactly one fixed-width result; malformed/trailing output
+or a non-zero child exit is rejected. Worker slots are independent of crawler,
+broker and NUMA queue workers.
+
+Build the executable with `cargo build --release --bin yukki_wasm_worker`.
+Configure the supervisor with the absolute path to that executable. This
+component is an execution containment layer, not by itself a complete OS
+sandbox: before running hostile multi-tenant artifacts, launch the worker under
+a dedicated unprivileged UID, deny network access, provide a minimal read-only
+filesystem, and enforce memory/CPU/PID limits with the host's cgroup v2,
+systemd sandbox, container policy or Windows Job Object. Until that deployment
+policy is installed and verified, treat the worker as defense-in-depth and
+keep production activation disabled for untrusted artifacts.
+
+Tests cover invalid configuration, pre-spawn module rejection and the fixed
+wire-frame layout. The process worker must additionally be exercised in CI
+with a valid module, digest tampering, oversized/trailing input, worker crash,
+slot saturation and deadline termination before this path is considered
+production-qualified.

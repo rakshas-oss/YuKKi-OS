@@ -44,6 +44,8 @@ pub mod wasm_handoff;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod wasm_handoff_mtls;
 pub mod wasm_ingest;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod wasm_supervisor;
 #[rustfmt::skip]
 pub mod wasm_sandbox;
 
