@@ -28,6 +28,8 @@ use wry::{
     NewWindowResponse, PageLoadEvent, PermissionResponse, ProxyConfig, ProxyEndpoint, Rect,
     WebView, WebViewBuilder,
 };
+#[cfg(target_os = "windows")]
+use wry::{WebViewBuilderExtWindows, WebViewExtWindows};
 
 mod failure_history;
 
@@ -524,6 +526,7 @@ fn configured_proxy() -> Result<Option<ProxyConfig>, String> {
 
 fn build_page(
     _window: &Window,
+    #[cfg(target_os = "windows")] toolbar: &WebView,
     #[cfg(target_os = "linux")] page_host: &gtk::Fixed,
     proxy: &EventLoopProxy<RuntimeEvent>,
     tab_id: u64,
@@ -624,19 +627,30 @@ fn build_page(
                 });
             }
         });
+    #[cfg(target_os = "windows")]
+    {
+        // Reuse the toolbar's environment: WebView2 requires sibling controllers
+        // to share one environment when they share the same runtime profile.
+        builder = builder.with_environment(toolbar.environment());
+    }
     if let Some(proxy) = proxy_config {
         builder = builder.with_proxy_config(proxy);
     }
     #[cfg(target_os = "linux")]
-    let view = builder.build_gtk(page_host)?;
+    let view = builder.build_gtk(page_host).map_err(|error| {
+        std::io::Error::other(format!("WebView page initialization failed: {error}"))
+    })?;
     #[cfg(not(target_os = "linux"))]
-    let view = builder.build_as_child(_window)?;
+    let view = builder.build_as_child(_window).map_err(|error| {
+        std::io::Error::other(format!("WebView page initialization failed: {error}"))
+    })?;
 
     Ok(WryEngineAdapter { view })
 }
 
 fn build_crawler_utility(
     _window: &Window,
+    #[cfg(target_os = "windows")] toolbar: &WebView,
     #[cfg(target_os = "linux")] page_host: &gtk::Fixed,
     proxy: &EventLoopProxy<RuntimeEvent>,
     tab_id: u64,
@@ -670,10 +684,20 @@ fn build_crawler_utility(
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_permission_handler(|_kind| PermissionResponse::Default)
         .with_download_started_handler(|_url, _path| false);
+    #[cfg(target_os = "windows")]
+    let builder = builder.with_environment(toolbar.environment());
     #[cfg(target_os = "linux")]
-    let view = builder.build_gtk(page_host)?;
+    let view = builder.build_gtk(page_host).map_err(|error| {
+        std::io::Error::other(format!(
+            "WebView crawler utility initialization failed: {error}"
+        ))
+    })?;
     #[cfg(not(target_os = "linux"))]
-    let view = builder.build_as_child(_window)?;
+    let view = builder.build_as_child(_window).map_err(|error| {
+        std::io::Error::other(format!(
+            "WebView crawler utility initialization failed: {error}"
+        ))
+    })?;
     Ok(WryEngineAdapter { view })
 }
 
@@ -685,9 +709,14 @@ fn build_toolbar(
     scale_factor: f64,
 ) -> Result<WebView, Box<dyn Error>> {
     let ipc_proxy = proxy.clone();
-    let builder = WebViewBuilder::new()
+    let proxy_config = configured_proxy().map_err(std::io::Error::other)?;
+    let mut builder = WebViewBuilder::new()
         .with_html(include_str!("../assets/shell.html"))
         .with_bounds(toolbar_rect(size, scale_factor))
+        // Keep the toolbar, page, and crawler WebViews on the same WebView2
+        // controller mode. Mixing private and non-private controllers while
+        // sharing the runtime profile can fail with ERROR_INVALID_STATE.
+        .with_incognito(true)
         .with_ipc_handler(move |request| {
             // The toolbar is local, but still treat its IPC as untrusted input:
             // cap the body before JSON parsing and constrain the command schema.
@@ -719,10 +748,17 @@ fn build_toolbar(
                 FAILURE_HISTORY.record(failure_history::FailureKind::MessageRejected, 4);
             }
         });
+    if let Some(proxy) = proxy_config {
+        builder = builder.with_proxy_config(proxy);
+    }
     #[cfg(target_os = "linux")]
-    let toolbar = builder.build_gtk(toolbar_host)?;
+    let toolbar = builder.build_gtk(toolbar_host).map_err(|error| {
+        std::io::Error::other(format!("WebView toolbar initialization failed: {error}"))
+    })?;
     #[cfg(not(target_os = "linux"))]
-    let toolbar = builder.build_as_child(window)?;
+    let toolbar = builder.build_as_child(window).map_err(|error| {
+        std::io::Error::other(format!("WebView toolbar initialization failed: {error}"))
+    })?;
     Ok(toolbar)
 }
 
@@ -795,6 +831,7 @@ fn set_active_tab(tabs: &mut [Tab], selected_tab_id: u64) {
 
 fn add_tab(
     window: &Window,
+    #[cfg(target_os = "windows")] toolbar: &WebView,
     #[cfg(target_os = "linux")] page_host: &gtk::Fixed,
     proxy: &EventLoopProxy<RuntimeEvent>,
     tabs: &mut Vec<Tab>,
@@ -815,7 +852,10 @@ fn add_tab(
     #[cfg(target_os = "linux")]
     let engine = build_page(window, page_host, proxy, id, url.as_str(), bounds, true)
         .map_err(|error| error.to_string())?;
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    let engine = build_page(window, toolbar, proxy, id, url.as_str(), bounds, true)
+        .map_err(|error| error.to_string())?;
+    #[cfg(all(not(target_os = "linux"), not(target_os = "windows")))]
     let engine = build_page(window, proxy, id, url.as_str(), bounds, true)
         .map_err(|error| error.to_string())?;
 
@@ -836,6 +876,7 @@ fn add_tab(
 
 fn add_crawler_tab(
     window: &Window,
+    #[cfg(target_os = "windows")] toolbar: &WebView,
     #[cfg(target_os = "linux")] page_host: &gtk::Fixed,
     proxy: &EventLoopProxy<RuntimeEvent>,
     tabs: &mut Vec<Tab>,
@@ -859,7 +900,10 @@ fn add_crawler_tab(
     #[cfg(target_os = "linux")]
     let engine = build_crawler_utility(window, page_host, proxy, id, bounds, true)
         .map_err(|error| error.to_string())?;
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    let engine = build_crawler_utility(window, toolbar, proxy, id, bounds, true)
+        .map_err(|error| error.to_string())?;
+    #[cfg(all(not(target_os = "linux"), not(target_os = "windows")))]
     let engine = build_crawler_utility(window, proxy, id, bounds, true)
         .map_err(|error| error.to_string())?;
 
@@ -1095,6 +1139,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(not(target_os = "linux"))]
     let initial_tab_result = add_tab(
         &window,
+        #[cfg(target_os = "windows")]
+        &toolbar,
         &proxy,
         &mut tabs,
         &mut next_tab_id,
@@ -1580,7 +1626,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                         );
                         #[cfg(not(target_os = "linux"))]
                         let result = add_crawler_tab(
-                            &window, &proxy, &mut tabs, &mut next_tab_id,
+                            &window,
+                            #[cfg(target_os = "windows")]
+                            &toolbar,
+                            &proxy, &mut tabs, &mut next_tab_id,
                             &mut selected_tab_id, window.inner_size(),
                         );
                         status = result.map(|_| "Crawler utility opened".to_owned()).unwrap_or_else(|error| error);
@@ -1601,6 +1650,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                         #[cfg(not(target_os = "linux"))]
                         let result = add_tab(
                             &window,
+                            #[cfg(target_os = "windows")]
+                            &toolbar,
                             &proxy,
                             &mut tabs,
                             &mut next_tab_id,

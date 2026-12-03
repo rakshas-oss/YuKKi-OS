@@ -40,6 +40,48 @@ jobs:
         with:
           arch: x64
 
+      - name: Install and verify x64 Microsoft Edge WebView2 Evergreen Runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = Join-Path $env:RUNNER_TEMP "MicrosoftEdgeWebView2Setup-x64.exe"
+
+          # This job builds an x86_64 process. Use Microsoft's x64 standalone
+          # Evergreen installer rather than the architecture-ambiguous
+          # bootstrapper; an x86 runtime can exist on an x64 host without being
+          # loadable by this process.
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $installer
+          if (-not (Test-Path $installer -PathType Leaf) -or (Get-Item $installer).Length -le 0) {
+            throw "Microsoft x64 WebView2 Evergreen installer download is missing or empty."
+          }
+
+          $install = Start-Process -FilePath $installer -ArgumentList @("/silent", "/install") -Wait -PassThru
+          if ($install.ExitCode -notin @(0, 3010)) {
+            throw "Microsoft x64 WebView2 Evergreen Runtime installation failed with exit code $($install.ExitCode)."
+          }
+
+          $runtimeRoots = @(
+            (Join-Path $env:ProgramFiles "Microsoft\\EdgeWebView\\Application"),
+            (Join-Path ${env:ProgramFiles(x86)} "Microsoft\\EdgeWebView\\Application")
+          ) | Select-Object -Unique
+          $runtime = Get-ChildItem -Path $runtimeRoots -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path (Join-Path $_.FullName "msedgewebview2.exe") } |
+            Sort-Object Name -Descending |
+            ForEach-Object {
+              $exe = Join-Path $_.FullName "msedgewebview2.exe"
+              $bytes = [System.IO.File]::ReadAllBytes($exe)
+              $peOffset = [BitConverter]::ToInt32($bytes, 0x3c)
+              $machine = [BitConverter]::ToUInt16($bytes, $peOffset + 4)
+              if ($machine -eq 0x8664) {
+                [PSCustomObject]@{ Directory = $_; Executable = $exe; Version = $_.Name }
+              }
+            } | Select-Object -First 1
+          if ($null -eq $runtime) {
+            throw "The x64 WebView2 Evergreen Runtime was not found after installing the x64 package. An x86 runtime is not sufficient for yukki-browser.exe."
+          }
+          Write-Host "Verified x64 WebView2 runtime: $($runtime.Executable)"
+          Write-Host "WebView2 runtime version: $($runtime.Version)"
+
       - name: Install pinned Rust toolchain
         shell: pwsh
         run: |
