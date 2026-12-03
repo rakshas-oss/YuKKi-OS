@@ -128,12 +128,14 @@ async fn run_worker(config: WasmWorkerConfig, wasm: Vec<u8>) -> Result<i32, Wasm
         .spawn()
         .map_err(|error| WasmWorkerError::Process(format!("spawn failed: {error}")))?;
 
-    let mut stdin = child.stdin.take().ok_or_else(|| {
-        WasmWorkerError::Process("worker stdin was not piped".into())
-    })?;
-    let mut stdout = child.stdout.take().ok_or_else(|| {
-        WasmWorkerError::Process("worker stdout was not piped".into())
-    })?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| WasmWorkerError::Process("worker stdin was not piped".into()))?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| WasmWorkerError::Process("worker stdout was not piped".into()))?;
 
     let digest = Sha256::digest(&wasm);
     let mut header = [0u8; FRAME_HEADER_BYTES];
@@ -143,24 +145,37 @@ async fn run_worker(config: WasmWorkerConfig, wasm: Vec<u8>) -> Result<i32, Wasm
     header[16..20].copy_from_slice(&(wasm.len() as u32).to_be_bytes());
     header[20..52].copy_from_slice(&digest);
 
-    stdin.write_all(&header).await
+    stdin
+        .write_all(&header)
+        .await
         .map_err(|error| WasmWorkerError::Process(format!("write header failed: {error}")))?;
-    stdin.write_all(&wasm).await
+    stdin
+        .write_all(&wasm)
+        .await
         .map_err(|error| WasmWorkerError::Process(format!("write module failed: {error}")))?;
-    stdin.shutdown().await
+    stdin
+        .shutdown()
+        .await
         .map_err(|error| WasmWorkerError::Process(format!("close worker input failed: {error}")))?;
 
     let mut response = [0u8; 4];
-    stdout.read_exact(&mut response).await
+    stdout
+        .read_exact(&mut response)
+        .await
         .map_err(|error| WasmWorkerError::Process(format!("worker response failed: {error}")))?;
     let mut trailing = [0u8; 1];
-    if stdout.read(&mut trailing).await
-        .map_err(|error| WasmWorkerError::Process(format!("worker output check failed: {error}")))? != 0
+    if stdout
+        .read(&mut trailing)
+        .await
+        .map_err(|error| WasmWorkerError::Process(format!("worker output check failed: {error}")))?
+        != 0
     {
         return Err(WasmWorkerError::InvalidResponse);
     }
 
-    let status = child.wait().await
+    let status = child
+        .wait()
+        .await
         .map_err(|error| WasmWorkerError::Process(format!("worker wait failed: {error}")))?;
     if !status.success() {
         return Err(WasmWorkerError::Process(format!(
