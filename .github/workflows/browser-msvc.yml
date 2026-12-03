@@ -35,20 +35,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The hosted image has Visual Studio installed, but cl.exe is not on
+      # PATH until the developer environment is initialized.
+      - name: Initialize Visual Studio x64 build environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Install pinned Rust toolchain
-        run: rustup show
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.98.1-x86_64-pc-windows-msvc --profile minimal
+          rustup show
 
       - name: Verify MSVC toolchain
         shell: pwsh
         run: |
-          rustc -vV
+          $ErrorActionPreference = "Stop"
+          $rustInfo = rustc -vV
+          $rustInfo
           cargo -V
-          if ((rustc -vV | Select-String "host: x86_64-pc-windows-msvc") -eq $null) {
+          if (($rustInfo | Select-String "host: x86_64-pc-windows-msvc") -eq $null) {
             throw "The runner is not using the x86_64-pc-windows-msvc Rust host."
           }
-          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
-            throw "MSVC C++ build tools (cl.exe) are unavailable."
+
+          $compiler = Get-Command cl.exe -ErrorAction SilentlyContinue
+          if ($null -eq $compiler) {
+            throw "MSVC C++ build tools (cl.exe) are unavailable after Visual Studio environment initialization."
           }
+          Write-Host "Using MSVC compiler: $($compiler.Source)"
+          cl.exe /Bv
+
+          if (-not $env:VCToolsInstallDir) {
+            throw "VCToolsInstallDir is not set; the MSVC developer environment was not initialized."
+          }
+          Write-Host "VCToolsInstallDir=$env:VCToolsInstallDir"
 
       - name: Test native browser runtime
         run: cargo test --manifest-path browser-runtime/Cargo.toml --locked
@@ -59,21 +80,38 @@ jobs:
       - name: Verify browser executable
         shell: pwsh
         run: |
-          $binary = "browser-runtime/target/release/yukki-browser.exe"
-          if (-not (Test-Path $binary)) {
+          $ErrorActionPreference = "Stop"
+          $binary = Join-Path $env:GITHUB_WORKSPACE "browser-runtime/target/release/yukki-browser.exe"
+          if (-not (Test-Path $binary -PathType Leaf)) {
             throw "Expected browser executable was not produced: $binary"
           }
-          Get-Item $binary | Format-List FullName,Length
+          $item = Get-Item $binary
+          if ($item.Length -le 0) {
+            throw "Browser executable is empty: $binary"
+          }
+          $item | Format-List FullName,Length
 
       - name: Smoke-test WebView2 startup and clean shutdown
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
+          $binary = Join-Path $env:GITHUB_WORKSPACE "browser-runtime/target/release/yukki-browser.exe"
+          if (-not (Test-Path $binary -PathType Leaf)) {
+            throw "Cannot smoke-test missing browser executable: $binary"
+          }
+
           $env:YUKKI_BROWSER_SMOKE_EXIT_AFTER_MS = "1500"
           $process = Start-Process -FilePath $binary -ArgumentList "https://example.com" -PassThru
-          if (-not $process.WaitForExit(30000)) {
-            Stop-Process -Id $process.Id -Force
-            throw "WebView2 browser did not complete its startup smoke test within 30 seconds."
+          try {
+            if (-not $process.WaitForExit(30000)) {
+              throw "WebView2 browser did not complete its startup smoke test within 30 seconds."
+            }
+            if ($process.ExitCode -ne 0) {
+              throw "WebView2 browser smoke test exited with code $($process.ExitCode)."
+            }
           }
-          if ($process.ExitCode -ne 0) {
-            throw "WebView2 browser smoke test exited with code $($process.ExitCode)."
+          finally {
+            if (-not $process.HasExited) {
+              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            }
           }
