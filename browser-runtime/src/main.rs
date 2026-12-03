@@ -700,6 +700,10 @@ fn build_toolbar(
     let builder = WebViewBuilder::new()
         .with_html(include_str!("../assets/shell.html"))
         .with_bounds(toolbar_rect(size, scale_factor))
+        // Keep the toolbar, page, and crawler WebViews on the same WebView2
+        // controller mode. Mixing private and non-private controllers while
+        // sharing the runtime profile can fail with ERROR_INVALID_STATE.
+        .with_incognito(true)
         .with_ipc_handler(move |request| {
             // The toolbar is local, but still treat its IPC as untrusted input:
             // cap the body before JSON parsing and constrain the command schema.
