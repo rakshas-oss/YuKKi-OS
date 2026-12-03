@@ -628,11 +628,13 @@ fn build_page(
         builder = builder.with_proxy_config(proxy);
     }
     #[cfg(target_os = "linux")]
-    let view = builder.build_gtk(page_host)
-        .map_err(|error| std::io::Error::other(format!("WebView page initialization failed: {error}")))?;
+    let view = builder.build_gtk(page_host).map_err(|error| {
+        std::io::Error::other(format!("WebView page initialization failed: {error}"))
+    })?;
     #[cfg(not(target_os = "linux"))]
-    let view = builder.build_as_child(_window)
-        .map_err(|error| std::io::Error::other(format!("WebView page initialization failed: {error}")))?;
+    let view = builder.build_as_child(_window).map_err(|error| {
+        std::io::Error::other(format!("WebView page initialization failed: {error}"))
+    })?;
 
     Ok(WryEngineAdapter { view })
 }
@@ -673,11 +675,13 @@ fn build_crawler_utility(
         .with_permission_handler(|_kind| PermissionResponse::Default)
         .with_download_started_handler(|_url, _path| false);
     #[cfg(target_os = "linux")]
-    let view = builder.build_gtk(page_host)
-        .map_err(|error| std::io::Error::other(format!("WebView crawler utility initialization failed: {error}")))?;
+    let view = builder.build_gtk(page_host).map_err(|error| {
+        std::io::Error::other(format!("WebView crawler utility initialization failed: {error}"))
+    })?;
     #[cfg(not(target_os = "linux"))]
-    let view = builder.build_as_child(_window)
-        .map_err(|error| std::io::Error::other(format!("WebView crawler utility initialization failed: {error}")))?;
+    let view = builder.build_as_child(_window).map_err(|error| {
+        std::io::Error::other(format!("WebView crawler utility initialization failed: {error}"))
+    })?;
     Ok(WryEngineAdapter { view })
 }
 
@@ -724,11 +728,13 @@ fn build_toolbar(
             }
         });
     #[cfg(target_os = "linux")]
-    let toolbar = builder.build_gtk(toolbar_host)
-        .map_err(|error| std::io::Error::other(format!("WebView toolbar initialization failed: {error}")))?;
+    let toolbar = builder.build_gtk(toolbar_host).map_err(|error| {
+        std::io::Error::other(format!("WebView toolbar initialization failed: {error}"))
+    })?;
     #[cfg(not(target_os = "linux"))]
-    let toolbar = builder.build_as_child(window)
-        .map_err(|error| std::io::Error::other(format!("WebView toolbar initialization failed: {error}")))?;
+    let toolbar = builder.build_as_child(window).map_err(|error| {
+        std::io::Error::other(format!("WebView toolbar initialization failed: {error}"))
+    })?;
     Ok(toolbar)
 }
 
