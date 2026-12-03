@@ -709,7 +709,8 @@ fn build_toolbar(
     scale_factor: f64,
 ) -> Result<WebView, Box<dyn Error>> {
     let ipc_proxy = proxy.clone();
-    let builder = WebViewBuilder::new()
+    let proxy_config = configured_proxy().map_err(std::io::Error::other)?;
+    let mut builder = WebViewBuilder::new()
         .with_html(include_str!("../assets/shell.html"))
         .with_bounds(toolbar_rect(size, scale_factor))
         // Keep the toolbar, page, and crawler WebViews on the same WebView2
@@ -747,6 +748,9 @@ fn build_toolbar(
                 FAILURE_HISTORY.record(failure_history::FailureKind::MessageRejected, 4);
             }
         });
+    if let Some(proxy) = proxy_config {
+        builder = builder.with_proxy_config(proxy);
+    }
     #[cfg(target_os = "linux")]
     let toolbar = builder.build_gtk(toolbar_host).map_err(|error| {
         std::io::Error::other(format!("WebView toolbar initialization failed: {error}"))
