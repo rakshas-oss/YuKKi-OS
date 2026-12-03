@@ -35,20 +35,65 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Initialize Visual Studio x64 build environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Install pinned Rust toolchain
-        run: rustup show
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.98.1-x86_64-pc-windows-msvc --profile minimal
+          rustup show
 
       - name: Verify MSVC toolchain
         shell: pwsh
         run: |
-          rustc -vV
+          $ErrorActionPreference = "Stop"
+          $rustInfo = rustc -vV
+          $rustInfo
           cargo -V
-          if ((rustc -vV | Select-String "host: x86_64-pc-windows-msvc") -eq $null) {
+          if (($rustInfo | Select-String "host: x86_64-pc-windows-msvc") -eq $null) {
             throw "The runner is not using the x86_64-pc-windows-msvc Rust host."
           }
-          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
-            throw "MSVC C++ build tools (cl.exe) are unavailable."
+
+          $compiler = Get-Command cl.exe -ErrorAction SilentlyContinue
+          if ($null -eq $compiler) {
+            throw "MSVC C++ build tools (cl.exe) are unavailable after Visual Studio environment initialization."
           }
+          if (-not $env:VCToolsInstallDir) {
+            throw "VCToolsInstallDir is not set; the MSVC developer environment was not initialized."
+          }
+          Write-Host "Using MSVC compiler: $($compiler.Source)"
+          Write-Host "VCToolsInstallDir=$env:VCToolsInstallDir"
+
+          # /Bv alone returns D8003 because it has no source file. Compile a
+          # strict probe instead, so this preflight tests a real compiler/linker
+          # input and fails on warnings or errors rather than a banner exit code.
+          $probeSource = Join-Path $env:RUNNER_TEMP "msvc-toolchain-probe.c"
+          $probeObject = Join-Path $env:RUNNER_TEMP "msvc-toolchain-probe.obj"
+          Set-Content -Path $probeSource -Value "int yukki_msvc_probe(void) { return 0; }" -Encoding ascii
+          & $compiler.Source /nologo /W4 /WX /c $probeSource "/Fo$probeObject"
+          if ($LASTEXITCODE -ne 0) {
+            throw "MSVC failed to compile the strict toolchain probe (exit $LASTEXITCODE)."
+          }
+          if (-not (Test-Path $probeObject -PathType Leaf) -or (Get-Item $probeObject).Length -le 0) {
+            throw "MSVC reported success but did not produce a non-empty probe object."
+          }
+
+      - name: Resolve browser runtime dependency lock
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo generate-lockfile --manifest-path browser-runtime/Cargo.toml
+          if ($LASTEXITCODE -ne 0) {
+            throw "Cargo could not resolve the browser runtime dependency graph."
+          }
+          $lock = Join-Path $env:GITHUB_WORKSPACE "browser-runtime/Cargo.lock"
+          if (-not (Test-Path $lock -PathType Leaf) -or (Get-Item $lock).Length -le 0) {
+            throw "Cargo did not produce a browser runtime lockfile."
+          }
+          Get-FileHash -Algorithm SHA256 $lock
 
       - name: Test native browser runtime
         run: cargo test --manifest-path browser-runtime/Cargo.toml --locked
@@ -59,21 +104,44 @@ jobs:
       - name: Verify browser executable
         shell: pwsh
         run: |
-          $binary = "browser-runtime/target/release/yukki-browser.exe"
-          if (-not (Test-Path $binary)) {
+          $ErrorActionPreference = "Stop"
+          $binary = Join-Path $env:GITHUB_WORKSPACE "browser-runtime/target/release/yukki-browser.exe"
+          if (-not (Test-Path $binary -PathType Leaf)) {
             throw "Expected browser executable was not produced: $binary"
           }
-          Get-Item $binary | Format-List FullName,Length
+          $item = Get-Item $binary
+          if ($item.Length -le 0) {
+            throw "Browser executable is empty: $binary"
+          }
+          $item | Format-List FullName,Length
 
       - name: Smoke-test WebView2 startup and clean shutdown
         shell: pwsh
         run: |
-          $env:YUKKI_BROWSER_SMOKE_EXIT_AFTER_MS = "1500"
-          $process = Start-Process -FilePath $binary -ArgumentList "https://example.com" -PassThru
-          if (-not $process.WaitForExit(30000)) {
-            Stop-Process -Id $process.Id -Force
-            throw "WebView2 browser did not complete its startup smoke test within 30 seconds."
+          $ErrorActionPreference = "Stop"
+          $binary = Join-Path $env:GITHUB_WORKSPACE "browser-runtime/target/release/yukki-browser.exe"
+          if (-not (Test-Path $binary -PathType Leaf)) {
+            throw "Cannot smoke-test missing browser executable: $binary"
           }
-          if ($process.ExitCode -ne 0) {
-            throw "WebView2 browser smoke test exited with code $($process.ExitCode)."
+
+          $stdout = Join-Path $env:RUNNER_TEMP "yukki-browser-smoke.stdout.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "yukki-browser-smoke.stderr.log"
+          Remove-Item $stdout,$stderr -Force -ErrorAction SilentlyContinue
+          $env:YUKKI_BROWSER_SMOKE_EXIT_AFTER_MS = "1500"
+          $process = Start-Process -FilePath $binary -ArgumentList "https://example.com" -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            if (-not $process.WaitForExit(30000)) {
+              throw "WebView2 browser did not complete its startup smoke test within 30 seconds."
+            }
+            $process.Refresh()
+            if (Test-Path $stdout) { Write-Host "Browser stdout:"; Get-Content $stdout }
+            if (Test-Path $stderr) { Write-Host "Browser stderr:"; Get-Content $stderr }
+            if ($process.ExitCode -ne 0) {
+              throw "WebView2 browser smoke test exited with code $($process.ExitCode); see captured browser diagnostics above."
+            }
+          }
+          finally {
+            if (-not $process.HasExited) {
+              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            }
           }
