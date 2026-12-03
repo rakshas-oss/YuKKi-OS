@@ -81,6 +81,20 @@ jobs:
             throw "MSVC reported success but did not produce a non-empty probe object."
           }
 
+      - name: Resolve browser runtime dependency lock
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo generate-lockfile --manifest-path browser-runtime/Cargo.toml
+          if ($LASTEXITCODE -ne 0) {
+            throw "Cargo could not resolve the browser runtime dependency graph."
+          }
+          $lock = Join-Path $env:GITHUB_WORKSPACE "browser-runtime/Cargo.lock"
+          if (-not (Test-Path $lock -PathType Leaf) -or (Get-Item $lock).Length -le 0) {
+            throw "Cargo did not produce a browser runtime lockfile."
+          }
+          Get-FileHash -Algorithm SHA256 $lock
+
       - name: Test native browser runtime
         run: cargo test --manifest-path browser-runtime/Cargo.toml --locked
 
