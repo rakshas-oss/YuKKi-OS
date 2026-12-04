@@ -17,7 +17,11 @@ pub enum PageMemoryEvidence {
     /// The OS confirmed that every touched page was resident at verification time.
     ResidentSnapshot { pages: usize, page_size: usize },
     /// Windows confirmed that every touched page belonged to the requested NUMA node.
-    NodeVerified { node_id: u32, pages: usize, page_size: usize },
+    NodeVerified {
+        node_id: u32,
+        pages: usize,
+        page_size: usize,
+    },
     /// The platform could not establish a complete residency/placement snapshot.
     Unverified,
 }
@@ -42,7 +46,9 @@ struct Mapping {
 impl Drop for Mapping {
     fn drop(&mut self) {
         // SAFETY: this is the base pointer returned by VirtualAlloc.
-        unsafe { let _ = windows::virtual_free(self.pointer.as_ptr()); }
+        unsafe {
+            let _ = windows::virtual_free(self.pointer.as_ptr());
+        }
     }
 }
 
@@ -50,7 +56,9 @@ impl Drop for Mapping {
 impl Drop for Mapping {
     fn drop(&mut self) {
         // SAFETY: this pointer and length are the region returned by mmap.
-        unsafe { let _ = libc::munmap(self.pointer.as_ptr().cast(), self.allocation_len); }
+        unsafe {
+            let _ = libc::munmap(self.pointer.as_ptr().cast(), self.allocation_len);
+        }
     }
 }
 
@@ -87,9 +95,15 @@ impl PageBuffer {
         Ok(buffer)
     }
 
-    pub fn len(&self) -> usize { self.len }
-    pub fn is_empty(&self) -> bool { self.len == 0 }
-    pub fn capacity(&self) -> usize { self.capacity }
+    pub fn len(&self) -> usize {
+        self.len
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
 
     pub fn as_slice(&self) -> &[u8] {
         match &self.storage {
@@ -109,7 +123,9 @@ impl PageBuffer {
 
     /// Append a network chunk without exceeding the configured byte ceiling.
     pub fn append(&mut self, bytes: &[u8]) -> Result<(), PageBufferError> {
-        let next_len = self.len.checked_add(bytes.len())
+        let next_len = self
+            .len
+            .checked_add(bytes.len())
             .filter(|next| *next <= self.capacity)
             .ok_or(PageBufferError::CapacityExceeded)?;
         if matches!(&self.storage, Storage::Vec(_)) && next_len >= PAGE_ARENA_PROMOTION_THRESHOLD {
@@ -117,18 +133,32 @@ impl PageBuffer {
         }
         match &mut self.storage {
             Storage::Vec(buffer) => {
-                buffer.try_reserve(bytes.len()).map_err(|_| PageBufferError::AllocationFailed)?;
+                buffer
+                    .try_reserve(bytes.len())
+                    .map_err(|_| PageBufferError::AllocationFailed)?;
                 buffer.extend_from_slice(bytes);
             }
             #[cfg(target_os = "windows")]
             Storage::Windows(mapping) => {
                 // SAFETY: next_len is bounded by the mapping and the regions do not overlap.
-                unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), mapping.pointer.as_ptr().add(self.len), bytes.len()); }
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        bytes.as_ptr(),
+                        mapping.pointer.as_ptr().add(self.len),
+                        bytes.len(),
+                    );
+                }
             }
             #[cfg(target_os = "macos")]
             Storage::MacOs(mapping) => {
                 // SAFETY: next_len is bounded by the mapping and the regions do not overlap.
-                unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), mapping.pointer.as_ptr().add(self.len), bytes.len()); }
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        bytes.as_ptr(),
+                        mapping.pointer.as_ptr().add(self.len),
+                        bytes.len(),
+                    );
+                }
             }
         }
         self.len = next_len;
@@ -145,23 +175,37 @@ impl PageBuffer {
             Storage::Vec(_) => self.evidence = PageMemoryEvidence::PortableBuffer,
             #[cfg(target_os = "windows")]
             Storage::Windows(mapping) => {
-                self.evidence = windows::verify(mapping.pointer.as_ptr(), self.len, mapping.page_size, self.preferred_node);
+                self.evidence = windows::verify(
+                    mapping.pointer.as_ptr(),
+                    self.len,
+                    mapping.page_size,
+                    self.preferred_node,
+                );
             }
             #[cfg(target_os = "macos")]
             Storage::MacOs(mapping) => {
-                self.evidence = macos::verify(mapping.pointer.as_ptr(), self.len, mapping.page_size);
+                self.evidence =
+                    macos::verify(mapping.pointer.as_ptr(), self.len, mapping.page_size);
             }
         }
     }
 
-    pub fn evidence(&self) -> PageMemoryEvidence { self.evidence }
+    pub fn evidence(&self) -> PageMemoryEvidence {
+        self.evidence
+    }
 
     fn promote(&mut self) {
         #[cfg(target_os = "windows")]
         if let Some(mapping) = windows::allocate(self.capacity, self.preferred_node) {
             if let Storage::Vec(bytes) = &self.storage {
                 // SAFETY: mapping is capacity-sized and the vector contains len initialized bytes.
-                unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), mapping.pointer.as_ptr(), self.len); }
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        bytes.as_ptr(),
+                        mapping.pointer.as_ptr(),
+                        self.len,
+                    );
+                }
             }
             self.storage = Storage::Windows(mapping);
             self.evidence = PageMemoryEvidence::Unverified;
@@ -170,7 +214,13 @@ impl PageBuffer {
         if let Some(mapping) = macos::allocate(self.capacity) {
             if let Storage::Vec(bytes) = &self.storage {
                 // SAFETY: mapping is capacity-sized and the vector contains len initialized bytes.
-                unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), mapping.pointer.as_ptr(), self.len); }
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        bytes.as_ptr(),
+                        mapping.pointer.as_ptr(),
+                        self.len,
+                    );
+                }
             }
             self.storage = Storage::MacOs(mapping);
             self.evidence = PageMemoryEvidence::Unverified;
@@ -180,7 +230,9 @@ impl PageBuffer {
 
 impl Deref for PageBuffer {
     type Target = [u8];
-    fn deref(&self) -> &Self::Target { self.as_slice() }
+    fn deref(&self) -> &Self::Target {
+        self.as_slice()
+    }
 }
 
 impl From<Vec<u8>> for PageBuffer {
@@ -188,7 +240,10 @@ impl From<Vec<u8>> for PageBuffer {
         let len = bytes.len();
         let capacity = bytes.capacity().max(len);
         Self {
-            storage: Storage::Vec(bytes), len, capacity, preferred_node: None,
+            storage: Storage::Vec(bytes),
+            len,
+            capacity,
+            preferred_node: None,
             evidence: PageMemoryEvidence::PortableBuffer,
         }
     }
@@ -198,7 +253,11 @@ impl From<Vec<u8>> for PageBuffer {
 unsafe impl Send for PageBuffer {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PageBufferError { InvalidCapacity, CapacityExceeded, AllocationFailed }
+pub enum PageBufferError {
+    InvalidCapacity,
+    CapacityExceeded,
+    AllocationFailed,
+}
 
 impl std::fmt::Display for PageBufferError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -247,8 +306,20 @@ mod windows {
     unsafe extern "system" {
         fn GetSystemInfo(info: *mut SystemInfo);
         fn GetCurrentProcess() -> *mut c_void;
-        fn VirtualAlloc(address: *mut c_void, size: usize, allocation_type: u32, protect: u32) -> *mut c_void;
-        fn VirtualAllocExNuma(process: *mut c_void, address: *mut c_void, size: usize, allocation_type: u32, protect: u32, preferred_node: u32) -> *mut c_void;
+        fn VirtualAlloc(
+            address: *mut c_void,
+            size: usize,
+            allocation_type: u32,
+            protect: u32,
+        ) -> *mut c_void;
+        fn VirtualAllocExNuma(
+            process: *mut c_void,
+            address: *mut c_void,
+            size: usize,
+            allocation_type: u32,
+            protect: u32,
+            preferred_node: u32,
+        ) -> *mut c_void;
         fn VirtualFree(address: *mut c_void, size: usize, free_type: u32) -> i32;
     }
 
@@ -275,39 +346,79 @@ mod windows {
         let mut pointer = std::ptr::null_mut();
         if let Some(node) = preferred_node.filter(|node| *node <= 63) {
             // SAFETY: the request is bounded and the returned region is privately owned.
-            pointer = unsafe { VirtualAllocExNuma(process, std::ptr::null_mut(), allocation_len, flags, PAGE_READWRITE, node) };
+            pointer = unsafe {
+                VirtualAllocExNuma(
+                    process,
+                    std::ptr::null_mut(),
+                    allocation_len,
+                    flags,
+                    PAGE_READWRITE,
+                    node,
+                )
+            };
         }
         if pointer.is_null() {
             // Fall back to ordinary virtual memory; verification still checks actual pages.
             // SAFETY: the request is bounded and the returned region is privately owned.
-            pointer = unsafe { VirtualAlloc(std::ptr::null_mut(), allocation_len, flags, PAGE_READWRITE) };
+            pointer = unsafe {
+                VirtualAlloc(std::ptr::null_mut(), allocation_len, flags, PAGE_READWRITE)
+            };
         }
         let pointer = std::ptr::NonNull::new(pointer.cast::<u8>())?;
-        Some(Mapping { pointer, allocation_len, page_size })
+        Some(Mapping {
+            pointer,
+            allocation_len,
+            page_size,
+        })
     }
 
-    pub(super) fn verify(pointer: *mut u8, len: usize, page_size: usize, preferred_node: Option<u32>) -> PageMemoryEvidence {
+    pub(super) fn verify(
+        pointer: *mut u8,
+        len: usize,
+        page_size: usize,
+        preferred_node: Option<u32>,
+    ) -> PageMemoryEvidence {
         let pages = len.div_ceil(page_size);
-        if pages == 0 { return PageMemoryEvidence::Unverified; }
+        if pages == 0 {
+            return PageMemoryEvidence::Unverified;
+        }
         let mut information = Vec::with_capacity(pages);
         for page in 0..pages {
             // SAFETY: page address lies within the mapping that backs [pointer, pointer + len).
             let address = unsafe { pointer.add(page * page_size) };
-            information.push(WorkingSetExInformation { virtual_address: address.cast(), virtual_attributes: 0 });
+            information.push(WorkingSetExInformation {
+                virtual_address: address.cast(),
+                virtual_attributes: 0,
+            });
         }
-        let byte_count = match u32::try_from(information.len().saturating_mul(std::mem::size_of::<WorkingSetExInformation>())) {
+        let byte_count = match u32::try_from(
+            information
+                .len()
+                .saturating_mul(std::mem::size_of::<WorkingSetExInformation>()),
+        ) {
             Ok(size) => size,
             Err(_) => return PageMemoryEvidence::Unverified,
         };
         // SAFETY: information is a writable array of the documented PSAPI structure.
-        let queried = unsafe { QueryWorkingSetEx(GetCurrentProcess(), information.as_mut_ptr().cast(), byte_count) };
-        if queried == 0 { return PageMemoryEvidence::Unverified; }
+        let queried = unsafe {
+            QueryWorkingSetEx(
+                GetCurrentProcess(),
+                information.as_mut_ptr().cast(),
+                byte_count,
+            )
+        };
+        if queried == 0 {
+            return PageMemoryEvidence::Unverified;
+        }
 
-        let observed_nodes = information.iter().map(|entry| {
-            let flags = entry.virtual_attributes;
-            // PSAPI_WORKING_SET_EX_BLOCK.Valid is bit 0; Node is bits 16..21.
-            (flags & 1 != 0).then_some(((flags >> 16) & 0x3f) as u32)
-        }).collect::<Vec<_>>();
+        let observed_nodes = information
+            .iter()
+            .map(|entry| {
+                let flags = entry.virtual_attributes;
+                // PSAPI_WORKING_SET_EX_BLOCK.Valid is bit 0; Node is bits 16..21.
+                (flags & 1 != 0).then_some(((flags >> 16) & 0x3f) as u32)
+            })
+            .collect::<Vec<_>>();
         classify_windows_pages(preferred_node, &observed_nodes, page_size)
     }
 
@@ -317,7 +428,9 @@ mod windows {
     }
 
     fn round_up(value: usize, alignment: usize) -> Option<usize> {
-        value.checked_add(alignment - 1).map(|aligned| aligned / alignment * alignment)
+        value
+            .checked_add(alignment - 1)
+            .map(|aligned| aligned / alignment * alignment)
     }
 }
 
@@ -332,23 +445,38 @@ mod macos {
         // SAFETY: anonymous private mapping; ownership transfers to Mapping.
         let address = unsafe {
             libc::mmap(
-                std::ptr::null_mut(), allocation_len,
+                std::ptr::null_mut(),
+                allocation_len,
                 libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANON, -1, 0,
+                libc::MAP_PRIVATE | libc::MAP_ANON,
+                -1,
+                0,
             )
         };
-        if address == libc::MAP_FAILED { return None; }
+        if address == libc::MAP_FAILED {
+            return None;
+        }
         let pointer = std::ptr::NonNull::new(address.cast::<u8>())?;
-        Some(Mapping { pointer, allocation_len, page_size })
+        Some(Mapping {
+            pointer,
+            allocation_len,
+            page_size,
+        })
     }
 
     pub(super) fn verify(pointer: *mut u8, len: usize, page_size: usize) -> PageMemoryEvidence {
         let pages = len.saturating_add(page_size - 1) / page_size;
-        if pages == 0 { return PageMemoryEvidence::Unverified; }
+        if pages == 0 {
+            return PageMemoryEvidence::Unverified;
+        }
         let mut residency = vec![0 as c_char; pages];
         // Darwin declares mincore's output vector as char*, one byte per page.
         let result = unsafe {
-            libc::mincore(pointer.cast::<c_void>(), pages.saturating_mul(page_size), residency.as_mut_ptr())
+            libc::mincore(
+                pointer.cast::<c_void>(),
+                pages.saturating_mul(page_size),
+                residency.as_mut_ptr(),
+            )
         };
         if result != 0 || residency.iter().any(|entry| (*entry as u8 & 1) == 0) {
             return PageMemoryEvidence::Unverified;
@@ -363,7 +491,9 @@ mod macos {
     }
 
     fn round_up(value: usize, alignment: usize) -> Option<usize> {
-        value.checked_add(alignment - 1).map(|aligned| aligned / alignment * alignment)
+        value
+            .checked_add(alignment - 1)
+            .map(|aligned| aligned / alignment * alignment)
     }
 }
 
@@ -381,7 +511,11 @@ fn classify_windows_pages(
     let all_same = observed_nodes.iter().all(|node| *node == Some(first));
     if let Some(requested) = preferred_node {
         if all_same && requested == first {
-            return PageMemoryEvidence::NodeVerified { node_id: requested, pages, page_size };
+            return PageMemoryEvidence::NodeVerified {
+                node_id: requested,
+                pages,
+                page_size,
+            };
         }
     }
     PageMemoryEvidence::ResidentSnapshot { pages, page_size }
@@ -393,28 +527,43 @@ mod tests {
 
     #[test]
     fn page_buffer_preserves_exact_bytes_and_enforces_the_ceiling() {
-        let mut buffer = PageBuffer::new(PAGE_ARENA_PROMOTION_THRESHOLD * 2, None, Some(0)).unwrap();
+        let mut buffer =
+            PageBuffer::new(PAGE_ARENA_PROMOTION_THRESHOLD * 2, None, Some(0)).unwrap();
         let first = vec![0x31; PAGE_ARENA_PROMOTION_THRESHOLD / 2];
         let second = vec![0xa7; PAGE_ARENA_PROMOTION_THRESHOLD / 2];
         buffer.append(&first).unwrap();
         buffer.append(&second).unwrap();
         buffer.verify_residency();
         assert_eq!(buffer.len(), PAGE_ARENA_PROMOTION_THRESHOLD);
-        assert!(buffer.as_slice()[..first.len()].iter().all(|byte| *byte == 0x31));
-        assert!(buffer.as_slice()[first.len()..].iter().all(|byte| *byte == 0xa7));
+        assert!(buffer.as_slice()[..first.len()]
+            .iter()
+            .all(|byte| *byte == 0x31));
+        assert!(buffer.as_slice()[first.len()..]
+            .iter()
+            .all(|byte| *byte == 0xa7));
         assert_eq!(buffer.capacity(), PAGE_ARENA_PROMOTION_THRESHOLD * 2);
-        assert!(matches!(buffer.append(&vec![0; PAGE_ARENA_PROMOTION_THRESHOLD]), Err(PageBufferError::CapacityExceeded)));
+        assert!(matches!(
+            buffer.append(&vec![0; PAGE_ARENA_PROMOTION_THRESHOLD]),
+            Err(PageBufferError::CapacityExceeded)
+        ));
     }
 
     #[test]
     fn windows_verification_requires_every_page_to_be_valid_and_on_the_requested_node() {
         assert!(matches!(
             classify_windows_pages(Some(2), &[Some(2), Some(2)], 4096),
-            PageMemoryEvidence::NodeVerified { node_id: 2, pages: 2, page_size: 4096 }
+            PageMemoryEvidence::NodeVerified {
+                node_id: 2,
+                pages: 2,
+                page_size: 4096
+            }
         ));
         assert!(matches!(
             classify_windows_pages(Some(2), &[Some(2), Some(3)], 4096),
-            PageMemoryEvidence::ResidentSnapshot { pages: 2, page_size: 4096 }
+            PageMemoryEvidence::ResidentSnapshot {
+                pages: 2,
+                page_size: 4096
+            }
         ));
         assert!(matches!(
             classify_windows_pages(Some(2), &[Some(3)], 4096),
@@ -436,15 +585,19 @@ mod tests {
     #[cfg(target_os = "windows")]
     #[test]
     fn windows_verification_never_claims_a_node_without_matching_every_page() {
-        let node = crate::numa::NumaTopology::discover().ok()
+        let node = crate::numa::NumaTopology::discover()
+            .ok()
             .and_then(|topology| topology.nodes.first().map(|node| node.id))
             .unwrap_or(0);
         let mut buffer = PageBuffer::new(
             PAGE_ARENA_PROMOTION_THRESHOLD * 2,
             Some(PAGE_ARENA_PROMOTION_THRESHOLD * 2),
             Some(node),
-        ).unwrap();
-        buffer.append(&vec![0x5a; PAGE_ARENA_PROMOTION_THRESHOLD * 2]).unwrap();
+        )
+        .unwrap();
+        buffer
+            .append(&vec![0x5a; PAGE_ARENA_PROMOTION_THRESHOLD * 2])
+            .unwrap();
         buffer.verify_residency();
         if let PageMemoryEvidence::NodeVerified { node_id, .. } = buffer.evidence() {
             assert_eq!(node_id, node);
@@ -458,10 +611,16 @@ mod tests {
             PAGE_ARENA_PROMOTION_THRESHOLD * 2,
             Some(PAGE_ARENA_PROMOTION_THRESHOLD * 2),
             Some(0),
-        ).unwrap();
-        buffer.append(&vec![0x5a; PAGE_ARENA_PROMOTION_THRESHOLD * 2]).unwrap();
+        )
+        .unwrap();
+        buffer
+            .append(&vec![0x5a; PAGE_ARENA_PROMOTION_THRESHOLD * 2])
+            .unwrap();
         buffer.verify_residency();
-        assert!(!matches!(buffer.evidence(), PageMemoryEvidence::NodeVerified { .. }));
+        assert!(!matches!(
+            buffer.evidence(),
+            PageMemoryEvidence::NodeVerified { .. }
+        ));
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
