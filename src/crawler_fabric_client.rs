@@ -328,10 +328,7 @@ impl OverhauledCrawlFrontierClient {
         Ok(accepted)
     }
 
-    async fn claim_impl(
-        &self,
-        worker_id: &str,
-    ) -> Result<Option<CrawlLease>, CrawlFabricError> {
+    async fn claim_impl(&self, worker_id: &str) -> Result<Option<CrawlLease>, CrawlFabricError> {
         self.check_worker(worker_id)?;
         loop {
             let response: ClaimResponse = self
@@ -377,11 +374,7 @@ impl OverhauledCrawlFrontierClient {
         }
     }
 
-    async fn fail_impl(
-        &self,
-        lease: &CrawlLease,
-        retryable: bool,
-    ) -> Result<(), CrawlFabricError> {
+    async fn fail_impl(&self, lease: &CrawlLease, retryable: bool) -> Result<(), CrawlFabricError> {
         let response: AcceptedResponse = self
             .post(
                 "/v1/crawl-frontier/fail",
