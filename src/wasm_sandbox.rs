@@ -31,6 +31,7 @@ pub struct RustasmSandbox {
     engine: Engine,
     execution_buffer: Mutex<Vec<u8>>,
     max_fuel: u64,
+    max_memory_bytes: usize,
     gpu_client: Option<Arc<GpuBrokerClient>>,
     lifecycle_client: Option<Arc<LifecycleClient>>,
     // Explicit operator opt-in: an NPU is never assumed present. Set via
@@ -44,7 +45,9 @@ struct SandboxState {
 
 impl RustasmSandbox {
     const MAX_BUFFER_BYTES: usize = 64 * 1024;
-    const MAX_MEMORY_BYTES: usize = 16 * 1024 * 1024;
+    const MIN_MEMORY_BYTES: usize = 64 * 1024;
+    const MAX_MEMORY_BYTES: usize = 512 * 1024 * 1024;
+    const DEFAULT_MAX_MEMORY_BYTES: usize = 16 * 1024 * 1024;
     const DEFAULT_MAX_FUEL: u64 = 10_000_000;
     const MAX_FUEL_ENV: &'static str = "YUKKI_WASM_MAX_FUEL";
 
@@ -67,8 +70,26 @@ impl RustasmSandbox {
     }
 
     pub fn with_max_fuel(max_fuel: u64) -> Result<Self, String> {
+        Self::with_max_fuel_and_memory(max_fuel, Self::DEFAULT_MAX_MEMORY_BYTES)
+    }
+
+    /// Configure fuel and a hard ceiling for each guest linear memory.
+    ///
+    /// This bounds guest memory, not the complete host process RSS. The latter
+    /// must be constrained by an operating-system process or container limit.
+    pub fn with_max_fuel_and_memory(
+        max_fuel: u64,
+        max_memory_bytes: usize,
+    ) -> Result<Self, String> {
         if max_fuel == 0 {
             return Err("Wasm fuel budget must be greater than zero".to_string());
+        }
+        if !(Self::MIN_MEMORY_BYTES..=Self::MAX_MEMORY_BYTES).contains(&max_memory_bytes) {
+            return Err(format!(
+                "Wasm guest memory limit must be between {} and {} bytes",
+                Self::MIN_MEMORY_BYTES,
+                Self::MAX_MEMORY_BYTES
+            ));
         }
         let mut config = Config::new();
         config.consume_fuel(true);
@@ -86,6 +107,7 @@ impl RustasmSandbox {
             engine: Engine::new(&config).expect("valid Wasmtime configuration"),
             execution_buffer: Mutex::new(Vec::with_capacity(960)),
             max_fuel,
+            max_memory_bytes,
             gpu_client: None,
             lifecycle_client: None,
             npu_available: env::var("YUKKI_NPU_AVAILABLE")
@@ -388,7 +410,7 @@ impl RustasmSandbox {
     pub fn execute(&self, wasm_bytes: &[u8]) -> Result<i32, String> {
         let module = Module::new(&self.engine, wasm_bytes).map_err(|error| error.to_string())?;
         let limits = StoreLimitsBuilder::new()
-            .memory_size(Self::MAX_MEMORY_BYTES)
+            .memory_size(self.max_memory_bytes)
             .build();
         let mut store = Store::new(&self.engine, SandboxState { limits });
         store.limiter(|state| &mut state.limits);
@@ -422,5 +444,34 @@ impl RustasmSandbox {
 impl Default for RustasmSandbox {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn configured_guest_memory_limit_is_enforced() {
+        let sandbox =
+            RustasmSandbox::with_max_fuel_and_memory(10_000, 64 * 1024).unwrap();
+        let wasm = wat::parse_str(
+            "(module (memory 2) (func (export \"main\") (result i32) i32.const 42))",
+        )
+        .unwrap();
+
+        assert!(sandbox.execute(&wasm).is_err());
+    }
+
+    #[test]
+    fn configured_guest_memory_limit_rejects_unbounded_values() {
+        assert!(RustasmSandbox::with_max_fuel_and_memory(10_000, 0).is_err());
+        assert!(
+            RustasmSandbox::with_max_fuel_and_memory(
+                10_000,
+                RustasmSandbox::MAX_MEMORY_BYTES + 1
+            )
+            .is_err()
+        );
     }
 }
