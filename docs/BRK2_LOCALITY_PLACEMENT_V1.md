@@ -1,6 +1,6 @@
 # BRK2 Locality Placement Extension v1
 
-Status: implemented cross-repository codec contract (Overhauled PR #67; YuKKi-OS PR #155). The request/response encoding and validation are implemented; allocator enforcement and physical-placement verification are not. This document specifies the wire contract, not completed memory placement.
+Status: implemented cross-repository codec contract (Overhauled PR #67; YuKKi-OS PR #155), with a first allocator-verified receiver backend merged in Overhauled PR #113. The contract is unchanged; the current implementation applies only to explicitly placed generic broker compute payloads on Linux. See the implementation scope below and the [Overhauled receiver details](https://github.com/rakshas-oss/overhauled/blob/main/docs/BRK2_LOCALITY_PLACEMENT_V1.md).
 
 ## Ownership
 
@@ -37,7 +37,7 @@ V1 deliberately covers only the broker-owned request payload copy. It does not c
 
 Prefer allows a safe local fallback. Bind requires the specified node or rejection. Interleave requests distribution across the allocator's eligible local NUMA nodes; it does not expose a node list or CPU mask on the wire.
 
-The node identifier is an opaque node ID in the sender's negotiated locality domain. It is not a CPU ID, cpuset, or globally meaningful machine identifier. If the receiver cannot establish a compatible locality domain, it must reject bind; for prefer, it may fall back and report that result.
+The current Overhauled Linux backend interprets the node identifier as a receiver-local NUMA node ID and validates it against the broker process's allowed memory-node set. This extension adds no topology-discovery handshake or remote node-ID translation. Integrations must provision the sender-to-receiver node mapping out of band; without a valid mapping, callers should omit node-specific placement or expect explicit fallback/rejection. The identifier is not a CPU ID, cpuset, or globally meaningful machine identifier.
 
 ## Response field 13: placement result
 
@@ -67,6 +67,12 @@ If the request contains no field 14, field 13 is absent. If a legacy peer ignore
 - Apply a strict local cap before allocator calls. Never allocate based only on the peer-provided max_bytes.
 - Validate node IDs against the receiver's own allowed memory policy and process constraints.
 - Do not serialize raw CPU masks, machine topology, physical addresses, or allocator handles.
+
+## Current receiver implementation scope
+
+Overhauled PR #113 adds bounded, reusable, page-aligned Linux arenas for the generic BRK2 compute payload. Arenas are initialized lazily only when field 14 is present, default to 4 MiB per node and 16 MiB total, and use RAII leases so a slot is not recycled while the request is executing. The receiver applies `MPOL_BIND` or `MPOL_INTERLEAVE` before first touch and queries every touched page with `move_pages`; `honored` is emitted only when the requested placement is verified for the exact leased payload. Interleave requires at least two allowed nodes and observed residency across at least two distinct nodes.
+
+The first implementation copies the complete payload into one arena lease. A `max_bytes` value smaller than the full payload therefore returns `size_limit` fallback for `prefer` or rejection for mandatory modes; partial-range placement is not implemented. NXR1, MED1 and WSM1 typed handlers do not consume the arena buffer and report `unsupported_scope` fallback/rejection. Windows and macOS have no allocator-level verifier in this backend and also report explicit fallback/rejection. A successful result is point-in-time evidence, not a promise that the OS will never migrate the pages later. It does not place caller-owned data, WASM linear memory, accelerator staging, GPU VRAM or NPU memory. Requests without field 14 retain the original vector path and incur no arena setup or payload copy.
 
 ## Required conformance cases
 
