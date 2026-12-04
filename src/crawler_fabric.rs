@@ -160,7 +160,6 @@ struct LeaseState {
     expires_at: Instant,
 }
 
-
 /// Transport-neutral lease API implemented by the local frontier and the
 /// authenticated Overhauled client. Implementations preserve the same
 /// fencing, deduplication, retry and lease-expiry semantics.
@@ -265,7 +264,8 @@ impl CrawlFrontierApi for CrawlerFabric {
     }
 
     fn renew<'a>(
-        &'a self, lease: &'a CrawlLease,
+        &'a self,
+        lease: &'a CrawlLease,
     ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a {
         async move { CrawlerFabric::renew(self, lease).await }
     }
