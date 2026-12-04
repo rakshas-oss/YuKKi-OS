@@ -177,4 +177,33 @@ mod tests {
         .validate()
         .is_ok());
     }
+
+    #[test]
+    fn seatbelt_profile_denies_network_and_process_creation() {
+        let workspace = std::env::temp_dir().join(format!(
+            "yukki-seatbelt-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir(&workspace).unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(
+            &workspace,
+            std::fs::Permissions::from_mode(0o700),
+        )
+        .unwrap();
+
+        let executable = std::env::current_exe().unwrap();
+        let profile = seatbelt_profile(&workspace, &executable).unwrap();
+        assert!(profile.contains("(deny network*)"));
+        assert!(profile.contains("(deny process-fork)"));
+        assert!(profile.contains("(allow process-exec"));
+        assert!(profile.contains("(allow file-write*"));
+
+        std::fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn seatbelt_profile_rejects_unquoted_path_characters() {
+        assert!(safe_profile_path(Path::new("/tmp/unsafe worker")).is_err());
+    }
 }
