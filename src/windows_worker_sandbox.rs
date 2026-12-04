@@ -368,7 +368,7 @@ pub struct WindowsAppContainerWorker {
     stdout: Option<TokioFile>,
     process: KernelHandle,
     job: KernelHandle,
-    workspace: AppContainerWorkspace,
+    _workspace: AppContainerWorkspace,
 }
 unsafe impl Send for WindowsAppContainerWorker {}
 
@@ -507,7 +507,7 @@ impl WindowsAppContainerWorker {
             stdout: Some(TokioFile::from_std(output)),
             process,
             job,
-            workspace,
+            _workspace: workspace,
         })
     }
 
