@@ -68,6 +68,10 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
 - **Independent package versions:** browser runtime, browser-WASM, crawler extractor, and WASI guest packages remain separately versioned at 0.1.0.
 
+
+
+**NUMA placement portability:** the first BRK2 payload-memory verifier is in Overhauled on Linux and is limited to generic compute payloads. Windows/MSVC and macOS currently return explicit fallback for `prefer` and reject mandatory `bind`/`interleave`; CPU affinity or topology discovery is not proof of memory placement. See [platform support](docs/PLATFORM_SUPPORT.md) and [BRK2 locality placement](docs/BRK2_LOCALITY_PLACEMENT_V1.md).
+
 ## What's new in v6.25.0 (published 2026-12-04 UTC)
 
 - **Domain-scoped native mTLS handoff:** add MtlsHandoffTransport for TLS 1.3 HTTPS with an explicit server CA, client certificate, per-domain sender issuer/subject/key ID and audience pinning. The client rejects plaintext, redirects and environment proxies, bounds request/response frames, and propagates the deployment deadline. The paired Overhauled listener binds the verified certificate fingerprint to the configured domain and sender identity; signed deployment and publisher envelopes are still checked independently.
