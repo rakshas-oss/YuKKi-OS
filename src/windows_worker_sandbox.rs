@@ -129,28 +129,86 @@ unsafe extern "system" {
     fn SetInformationJobObject(job: Handle, class: u32, info: *const c_void, length: u32) -> i32;
     fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
     fn IsProcessInJob(process: Handle, job: Handle, result: *mut i32) -> i32;
-    fn CreatePipe(read_pipe: *mut Handle, write_pipe: *mut Handle, attributes: *const SecurityAttributes, size: u32) -> i32;
+    fn CreatePipe(
+        read_pipe: *mut Handle,
+        write_pipe: *mut Handle,
+        attributes: *const SecurityAttributes,
+        size: u32,
+    ) -> i32;
     fn SetHandleInformation(handle: Handle, mask: u32, flags: u32) -> i32;
-    fn CreateFileW(name: *const u16, access: u32, share: u32, attributes: *const SecurityAttributes, creation: u32, flags: u32, template: Handle) -> Handle;
-    fn InitializeProcThreadAttributeList(list: *mut c_void, count: u32, flags: u32, size: *mut usize) -> i32;
-    fn UpdateProcThreadAttribute(list: *mut c_void, flags: u32, attribute: usize, value: *mut c_void, size: usize, previous: *mut c_void, returned: *mut usize) -> i32;
+    fn CreateFileW(
+        name: *const u16,
+        access: u32,
+        share: u32,
+        attributes: *const SecurityAttributes,
+        creation: u32,
+        flags: u32,
+        template: Handle,
+    ) -> Handle;
+    fn InitializeProcThreadAttributeList(
+        list: *mut c_void,
+        count: u32,
+        flags: u32,
+        size: *mut usize,
+    ) -> i32;
+    fn UpdateProcThreadAttribute(
+        list: *mut c_void,
+        flags: u32,
+        attribute: usize,
+        value: *mut c_void,
+        size: usize,
+        previous: *mut c_void,
+        returned: *mut usize,
+    ) -> i32;
     fn DeleteProcThreadAttributeList(list: *mut c_void);
-    fn CreateProcessW(app: *const u16, command: *mut u16, process_attrs: *const c_void, thread_attrs: *const c_void, inherit: i32, flags: u32, environment: *const u16, cwd: *const u16, startup: *const StartupInfoW, info: *mut ProcessInformation) -> i32;
+    fn CreateProcessW(
+        app: *const u16,
+        command: *mut u16,
+        process_attrs: *const c_void,
+        thread_attrs: *const c_void,
+        inherit: i32,
+        flags: u32,
+        environment: *const u16,
+        cwd: *const u16,
+        startup: *const StartupInfoW,
+        info: *mut ProcessInformation,
+    ) -> i32;
     fn ResumeThread(thread: Handle) -> u32;
     fn TerminateProcess(process: Handle, code: u32) -> i32;
     fn WaitForSingleObject(handle: Handle, millis: u32) -> u32;
     fn GetExitCodeProcess(process: Handle, code: *mut u32) -> i32;
-    fn DuplicateHandle(source_process: Handle, source: Handle, target_process: Handle, target: *mut Handle, access: u32, inherit: i32, options: u32) -> i32;
+    fn DuplicateHandle(
+        source_process: Handle,
+        source: Handle,
+        target_process: Handle,
+        target: *mut Handle,
+        access: u32,
+        inherit: i32,
+        options: u32,
+    ) -> i32;
 }
 #[link(name = "advapi32")]
 unsafe extern "system" {
     fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
-    fn GetTokenInformation(token: Handle, class: u32, info: *mut c_void, length: u32, returned: *mut u32) -> i32;
+    fn GetTokenInformation(
+        token: Handle,
+        class: u32,
+        info: *mut c_void,
+        length: u32,
+        returned: *mut u32,
+    ) -> i32;
     fn FreeSid(sid: Sid) -> Sid;
 }
 #[link(name = "userenv")]
 unsafe extern "system" {
-    fn CreateAppContainerProfile(name: *const u16, display: *const u16, description: *const u16, capabilities: *const SidAndAttributes, count: u32, sid: *mut Sid) -> i32;
+    fn CreateAppContainerProfile(
+        name: *const u16,
+        display: *const u16,
+        description: *const u16,
+        capabilities: *const SidAndAttributes,
+        count: u32,
+        sid: *mut Sid,
+    ) -> i32;
     fn DeriveAppContainerSidFromAppContainerName(name: *const u16, sid: *mut Sid) -> i32;
     fn GetAppContainerFolderPath(sid: Sid, path: *mut *mut u16) -> i32;
 }
@@ -210,17 +268,45 @@ impl AttributeList {
     fn create(security: &SecurityCapabilities, handles: &[Handle]) -> Result<Self, String> {
         let mut bytes = 0usize;
         unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), 2, 0, &mut bytes); }
-        if bytes == 0 { return Err(format!("size process attribute list: {}", io::Error::last_os_error())); }
+        if bytes == 0 {
+            return Err(format!(
+                "size process attribute list: {}",
+                io::Error::last_os_error()
+            ));
+        }
         let mut storage = vec![0usize; bytes.div_ceil(mem::size_of::<usize>())];
         let list_ptr = storage.as_mut_ptr() as *mut c_void;
         if unsafe { InitializeProcThreadAttributeList(list_ptr, 2, 0, &mut bytes) } == 0 {
             return Err(format!("initialize process attributes: {}", io::Error::last_os_error()));
         }
         let list = Self { ptr: list_ptr, _storage: storage };
-        if unsafe { UpdateProcThreadAttribute(list_ptr, 0, ATTR_SECURITY_CAPABILITIES, security as *const _ as *mut c_void, mem::size_of::<SecurityCapabilities>(), ptr::null_mut(), ptr::null_mut()) } == 0 {
-            return Err(format!("set AppContainer process attribute: {}", io::Error::last_os_error()));
+        if unsafe {
+            UpdateProcThreadAttribute(
+                list_ptr,
+                0,
+                ATTR_SECURITY_CAPABILITIES,
+                security as *const _ as *mut c_void,
+                mem::size_of::<SecurityCapabilities>(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        } == 0 {
+            return Err(format!(
+                "set AppContainer process attribute: {}",
+                io::Error::last_os_error()
+            ));
         }
-        if unsafe { UpdateProcThreadAttribute(list_ptr, 0, ATTR_HANDLE_LIST, handles.as_ptr() as *mut c_void, mem::size_of_val(handles), ptr::null_mut(), ptr::null_mut()) } == 0 {
+        if unsafe {
+            UpdateProcThreadAttribute(
+                list_ptr,
+                0,
+                ATTR_HANDLE_LIST,
+                handles.as_ptr() as *mut c_void,
+                mem::size_of_val(handles),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        } == 0 {
             return Err(format!("restrict inherited handles: {}", io::Error::last_os_error()));
         }
         Ok(list)
@@ -242,13 +328,27 @@ unsafe impl Send for WindowsAppContainerWorker {}
 impl WindowsAppContainerWorker {
     pub fn spawn(executable: &Path, policy: &WindowsWorkerSandboxConfig) -> Result<Self, String> {
         policy.validate()?;
-        if !executable.is_file() { return Err(format!("worker executable not found: {}", executable.display())); }
+        if !executable.is_file() {
+            return Err(format!(
+                "worker executable not found: {}",
+                executable.display()
+            ));
+        }
         let sid = create_or_derive_sid()?;
         let workspace = AppContainerWorkspace(create_private_workspace(sid.0)?);
-        let staged_exe = workspace.0.join(executable.file_name().ok_or("worker executable has no file name")?);
-        std::fs::copy(executable, &staged_exe).map_err(|e| format!("stage worker in AppContainer: {e}"))?;
+        let staged_exe = workspace.0.join(
+            executable
+                .file_name()
+                .ok_or("worker executable has no file name")?,
+        );
+        std::fs::copy(executable, &staged_exe)
+            .map_err(|error| format!("stage worker in AppContainer: {error}"))?;
 
-        let sa = SecurityAttributes { length: mem::size_of::<SecurityAttributes>() as u32, descriptor: ptr::null_mut(), inherit: 1 };
+        let sa = SecurityAttributes {
+            length: mem::size_of::<SecurityAttributes>() as u32,
+            descriptor: ptr::null_mut(),
+            inherit: 1,
+        };
         let (child_in, parent_in) = create_pipe(&sa)?;
         let parent_in = KernelHandle::new(parent_in)?;
         let child_in = KernelHandle::new(child_in)?;
@@ -258,12 +358,30 @@ impl WindowsAppContainerWorker {
         if unsafe { SetHandleInformation(parent_in.raw(), HANDLE_FLAG_INHERIT, 0) } == 0
             || unsafe { SetHandleInformation(parent_out.raw(), HANDLE_FLAG_INHERIT, 0) } == 0
         {
-            return Err(format!("mark parent pipe handles non-inheritable: {}", io::Error::last_os_error()));
+            return Err(format!(
+                "mark parent pipe handles non-inheritable: {}",
+                io::Error::last_os_error()
+            ));
         }
         let nul = wide("NUL");
-        let stderr = KernelHandle::new(unsafe { CreateFileW(nul.as_ptr(), GENERIC_WRITE, FILE_SHARE_WRITE, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, ptr::null_mut()) })?;
+        let stderr = KernelHandle::new(unsafe {
+            CreateFileW(
+                nul.as_ptr(),
+                GENERIC_WRITE,
+                FILE_SHARE_WRITE,
+                &sa,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                ptr::null_mut(),
+            )
+        })?;
         let job = create_job(policy)?;
-        let security = SecurityCapabilities { app_container_sid: sid.0, capabilities: ptr::null_mut(), capability_count: 0, reserved: 0 };
+        let security = SecurityCapabilities {
+            app_container_sid: sid.0,
+            capabilities: ptr::null_mut(),
+            capability_count: 0,
+            reserved: 0,
+        };
         let inherited = [child_in.raw(), child_out.raw(), stderr.raw()];
         let attributes = AttributeList::create(&security, &inherited)?;
         let startup = StartupInfoExW {
@@ -272,7 +390,10 @@ impl WindowsAppContainerWorker {
                 reserved: ptr::null_mut(), desktop: ptr::null_mut(), title: ptr::null_mut(),
                 x: 0, y: 0, x_size: 0, y_size: 0, x_chars: 0, y_chars: 0,
                 fill: 0, flags: STARTF_USESTDHANDLES, show: 0, reserved2_size: 0,
-                reserved2: ptr::null_mut(), stdin: child_in.raw(), stdout: child_out.raw(), stderr: stderr.raw(),
+                reserved2: ptr::null_mut(),
+                stdin: child_in.raw(),
+                stdout: child_out.raw(),
+                stderr: stderr.raw(),
             },
             attributes: attributes.ptr,
         };
@@ -281,10 +402,16 @@ impl WindowsAppContainerWorker {
         let env = environment_block(&workspace.0)?;
         let mut pi: ProcessInformation = unsafe { mem::zeroed() };
         if unsafe { CreateProcessW(app.as_ptr(), ptr::null_mut(), ptr::null(), ptr::null(), 1,
-            CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW,
+            CREATE_SUSPENDED
+                | CREATE_UNICODE_ENVIRONMENT
+                | EXTENDED_STARTUPINFO_PRESENT
+                | CREATE_NO_WINDOW,
             env.as_ptr(), cwd.as_ptr(), &startup.startup, &mut pi) } == 0
         {
-            return Err(format!("create per-worker AppContainer process: {}", io::Error::last_os_error()));
+            return Err(format!(
+                "create per-worker AppContainer process: {}",
+                io::Error::last_os_error()
+            ));
         }
         let process = KernelHandle::new(pi.process)?;
         let thread = KernelHandle::new(pi.thread)?;
@@ -313,7 +440,17 @@ impl WindowsAppContainerWorker {
 
     pub async fn wait(&self) -> Result<u32, String> {
         let mut duplicate = ptr::null_mut();
-        if unsafe { DuplicateHandle(GetCurrentProcess(), self.process.raw(), GetCurrentProcess(), &mut duplicate, 0, 0, DUPLICATE_SAME_ACCESS) } == 0 {
+        if unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                self.process.raw(),
+                GetCurrentProcess(),
+                &mut duplicate,
+                0,
+                0,
+                DUPLICATE_SAME_ACCESS,
+            )
+        } == 0 {
             return Err(format!("duplicate worker handle: {}", io::Error::last_os_error()));
         }
         tokio::task::spawn_blocking(move || {
@@ -351,15 +488,35 @@ fn create_pipe(sa: &SecurityAttributes) -> Result<(Handle, Handle), String> {
 fn create_job(policy: &WindowsWorkerSandboxConfig) -> Result<KernelHandle, String> {
     let job = KernelHandle::new(unsafe { CreateJobObjectW(ptr::null(), ptr::null()) })?;
     let mut limits: ExtendedLimitInformation = unsafe { mem::zeroed() };
-    limits.basic.flags = JOB_LIMIT_KILL_ON_CLOSE | JOB_LIMIT_ACTIVE_PROCESS | JOB_LIMIT_PROCESS_MEMORY | JOB_LIMIT_JOB_MEMORY;
+    limits.basic.flags = JOB_LIMIT_KILL_ON_CLOSE
+        | JOB_LIMIT_ACTIVE_PROCESS
+        | JOB_LIMIT_PROCESS_MEMORY
+        | JOB_LIMIT_JOB_MEMORY;
     limits.basic.active_processes = 1;
     limits.process_memory = policy.memory_bytes as usize;
     limits.job_memory = policy.memory_bytes as usize;
-    if unsafe { SetInformationJobObject(job.raw(), JOB_EXTENDED_LIMITS, &limits as *const _ as *const c_void, mem::size_of::<ExtendedLimitInformation>() as u32) } == 0 {
+    if unsafe {
+        SetInformationJobObject(
+            job.raw(),
+            JOB_EXTENDED_LIMITS,
+            &limits as *const _ as *const c_void,
+            mem::size_of::<ExtendedLimitInformation>() as u32,
+        )
+    } == 0 {
         return Err(format!("set Windows Job Object memory limits: {}", io::Error::last_os_error()));
     }
-    let cpu = CpuRateInformation { flags: JOB_CPU_ENABLE | JOB_CPU_HARD_CAP, rate: u32::from(policy.cpu_rate_percent) * 100 };
-    if unsafe { SetInformationJobObject(job.raw(), JOB_CPU_RATE, &cpu as *const _ as *const c_void, mem::size_of::<CpuRateInformation>() as u32) } == 0 {
+    let cpu = CpuRateInformation {
+        flags: JOB_CPU_ENABLE | JOB_CPU_HARD_CAP,
+        rate: u32::from(policy.cpu_rate_percent) * 100,
+    };
+    if unsafe {
+        SetInformationJobObject(
+            job.raw(),
+            JOB_CPU_RATE,
+            &cpu as *const _ as *const c_void,
+            mem::size_of::<CpuRateInformation>() as u32,
+        )
+    } == 0 {
         return Err(format!("set Windows Job Object CPU cap: {}", io::Error::last_os_error()));
     }
     Ok(job)
@@ -369,7 +526,16 @@ fn create_or_derive_sid() -> Result<AppContainerSid, String> {
     let display = wide("YuKKi-OS WASM Worker");
     let description = wide("No-capability worker for untrusted WebAssembly");
     let mut sid = ptr::null_mut();
-    let hr = unsafe { CreateAppContainerProfile(name.as_ptr(), display.as_ptr(), description.as_ptr(), ptr::null(), 0, &mut sid) };
+    let hr = unsafe {
+        CreateAppContainerProfile(
+            name.as_ptr(),
+            display.as_ptr(),
+            description.as_ptr(),
+            ptr::null(),
+            0,
+            &mut sid,
+        )
+    };
     if hr as u32 == HRESULT_ALREADY_EXISTS {
         if unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid) } != 0 {
             return Err(format!("derive AppContainer SID: {}", io::Error::last_os_error()));
@@ -388,7 +554,12 @@ impl Drop for AppContainerWorkspace {
 fn create_private_workspace(sid: Sid) -> Result<PathBuf, String> {
     let mut raw = ptr::null_mut();
     let hr = unsafe { GetAppContainerFolderPath(sid, &mut raw) };
-    if hr != 0 || raw.is_null() { return Err(format!("get AppContainer folder failed (HRESULT 0x{:08x})", hr as u32)); }
+    if hr != 0 || raw.is_null() {
+        return Err(format!(
+            "get AppContainer folder failed (HRESULT 0x{:08x})",
+            hr as u32
+        ));
+    }
     let root = unsafe {
         let mut n = 0usize;
         while *raw.add(n) != 0 { n += 1; }
@@ -431,7 +602,9 @@ pub fn apply_from_environment() -> Result<(), String> {
     }
     verify_appcontainer_token()?;
     let mut in_job = 0;
-    if unsafe { IsProcessInJob(GetCurrentProcess(), ptr::null_mut(), &mut in_job) } == 0 || in_job == 0 {
+    if unsafe { IsProcessInJob(GetCurrentProcess(), ptr::null_mut(), &mut in_job) } == 0
+        || in_job == 0
+    {
         return Err("worker is not in its bounded Windows Job Object".into());
     }
     Ok(())
@@ -444,18 +617,47 @@ fn verify_appcontainer_token() -> Result<(), String> {
     let check = (|| {
         let mut is_container = 0u32;
         let mut returned = 0u32;
-        if unsafe { GetTokenInformation(token, TOKEN_IS_APP_CONTAINER, &mut is_container as *mut _ as *mut c_void, 4, &mut returned) } == 0 || is_container == 0 {
+        if unsafe {
+            GetTokenInformation(
+                token,
+                TOKEN_IS_APP_CONTAINER,
+                &mut is_container as *mut _ as *mut c_void,
+                4,
+                &mut returned,
+            )
+        } == 0
+            || is_container == 0
+        {
             return Err("worker token is not an AppContainer".into());
         }
         let mut required = 0u32;
-        unsafe { GetTokenInformation(token, TOKEN_CAPABILITIES, ptr::null_mut(), 0, &mut required); }
+        unsafe {
+            GetTokenInformation(
+                token,
+                TOKEN_CAPABILITIES,
+                ptr::null_mut(),
+                0,
+                &mut required,
+            );
+        }
         if required < 4 { return Err("could not query AppContainer capabilities".into()); }
         let mut storage = vec![0usize; required.div_ceil(mem::size_of::<usize>() as u32) as usize];
-        if unsafe { GetTokenInformation(token, TOKEN_CAPABILITIES, storage.as_mut_ptr() as *mut c_void, required, &mut returned) } == 0 {
+        if unsafe {
+            GetTokenInformation(
+                token,
+                TOKEN_CAPABILITIES,
+                storage.as_mut_ptr() as *mut c_void,
+                required,
+                &mut returned,
+            )
+        } == 0 {
             return Err(format!("query AppContainer capabilities: {}", io::Error::last_os_error()));
         }
         if unsafe { *(storage.as_ptr() as *const u32) } != 0 {
-            return Err("AppContainer has capabilities; network/broker capability access is forbidden".into());
+            return Err(
+                "AppContainer has capabilities; network/broker capability access is forbidden"
+                    .into(),
+            );
         }
         Ok(())
     })();
@@ -468,8 +670,23 @@ mod tests {
     use super::*;
     #[test]
     fn windows_policy_rejects_unbounded_limits() {
-        assert!(WindowsWorkerSandboxConfig { memory_bytes: 1, cpu_rate_percent: 50 }.validate().is_err());
-        assert!(WindowsWorkerSandboxConfig { memory_bytes: 512 * 1024 * 1024, cpu_rate_percent: 0 }.validate().is_err());
-        assert!(WindowsWorkerSandboxConfig { memory_bytes: 512 * 1024 * 1024, cpu_rate_percent: 100 }.validate().is_ok());
+        assert!(WindowsWorkerSandboxConfig {
+            memory_bytes: 1,
+            cpu_rate_percent: 50,
+        }
+        .validate()
+        .is_err());
+        assert!(WindowsWorkerSandboxConfig {
+            memory_bytes: 512 * 1024 * 1024,
+            cpu_rate_percent: 0,
+        }
+        .validate()
+        .is_err());
+        assert!(WindowsWorkerSandboxConfig {
+            memory_bytes: 512 * 1024 * 1024,
+            cpu_rate_percent: 100,
+        }
+        .validate()
+        .is_ok());
     }
 }
