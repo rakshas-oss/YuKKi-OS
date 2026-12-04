@@ -34,6 +34,16 @@ The optional native desktop browser uses Wry/Tao with the operating-system WebVi
 
 YuKKi-OS owns the peer/control plane, workload meaning, stream and spatial semantics, and host-side WebAssembly composition. Overhauled is a separate C++ broker and execution tier: it owns broker admission, worker queues, process-local CPU/NUMA placement, and CPU/GPU/NPU backend selection. A requested accelerator or locality preference is not proof that hardware execution or physical placement occurred; inspect the broker response and telemetry.
 
+## Network authority and the WebAssembly boundary
+
+Crawler HTTP/HTTPS requests are made by the native YuKKi-OS host under URL/domain allowlists, DNS pinning, robots policy, redirect refusal, per-host pacing, byte budgets and timeouts. The YCR1 extractor and YCE1 page processor receive bounded document bytes; they do not receive sockets, WASI, filesystem access or credentials. The supervised worker path also denies guest network access and process creation.
+
+A page processor therefore cannot fetch arbitrary URLs itself. When a workflow needs external data, the host must fetch it separately under the crawler's policy and pass only bounded input to the processor. There is no general-purpose guest network API or automatic broker fetch proxy in v6.25.0.
+
+The crawler's NUMA advisor weights bounded admission lanes and adjusts new admission under Linux memory pressure. It does not pin Tokio tasks, bind allocations to NUMA memory, or add an Overhauled broker hop to the page-fetch/extraction path. Overhauled's crawler metrics library accepts caller-normalized numeric observations; it does not receive raw HTML or perform fetching.
+
+See [crawler fabric](docs/WASM_CRAWLER.md), [worker containment](docs/WASM_WORKER_CONTAINMENT.md), and [broker interoperability](docs/OVERHAULED_INTEROP.md).
+
 ## Choose a starting point
 
 - **Build the runtime:** [Build and run](#build-and-run) and the [platform deployment notes](#platform-deployment).
