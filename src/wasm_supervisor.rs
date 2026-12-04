@@ -9,6 +9,9 @@
 
 use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::PermissionsExt;
+
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use tokio::{
@@ -68,12 +71,45 @@ impl WasmWorkerConfig {
     }
 }
 
+/// Explicit host limits required by the Linux fail-closed worker launcher.
+/// The service must already be placed in a cgroup-v2 whose effective limits
+/// are at least as strict as these values.
+#[derive(Clone, Copy, Debug)]
+pub struct LinuxWorkerSandboxConfig {
+    pub memory_bytes: u64,
+    pub cpu_seconds: u64,
+    pub cpu_quota_micros: u64,
+    pub cpu_period_micros: u64,
+    pub pids_limit: u64,
+}
+
+impl LinuxWorkerSandboxConfig {
+    fn validate(&self) -> Result<(), WasmWorkerError> {
+        if self.memory_bytes < 64 * 1024 * 1024
+            || self.cpu_seconds == 0
+            || self.cpu_seconds > 3600
+            || self.cpu_quota_micros == 0
+            || self.cpu_period_micros == 0
+            || self.cpu_quota_micros > self.cpu_period_micros.saturating_mul(64)
+            || self.pids_limit == 0
+            || self.pids_limit > 128
+        {
+            return Err(WasmWorkerError::InvalidConfig(
+                "Linux sandbox requires finite memory (>=64 MiB), CPU, quota, period and PID limits"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Bounded worker-process pool. Each call starts a fresh process so a trap,
 /// panic, allocator failure or poisoned runtime cannot contaminate another
 /// deployment. No broker/crawler executor is used for this work.
 pub struct WasmWorkerSupervisor {
     config: WasmWorkerConfig,
     slots: Arc<Semaphore>,
+    linux_sandbox: Option<LinuxWorkerSandboxConfig>,
 }
 
 impl WasmWorkerSupervisor {
@@ -82,6 +118,24 @@ impl WasmWorkerSupervisor {
         Ok(Self {
             slots: Arc::new(Semaphore::new(config.max_concurrent_workers)),
             config,
+            linux_sandbox: None,
+        })
+    }
+
+    /// Construct a supervisor that refuses to start a worker unless Linux
+    /// Landlock, network-denying seccomp, non-root identity and finite cgroup-v2
+    /// limits can all be installed and verified in the child.
+    #[cfg(target_os = "linux")]
+    pub fn new_linux_sandboxed(
+        config: WasmWorkerConfig,
+        sandbox: LinuxWorkerSandboxConfig,
+    ) -> Result<Self, WasmWorkerError> {
+        config.validate()?;
+        sandbox.validate()?;
+        Ok(Self {
+            slots: Arc::new(Semaphore::new(config.max_concurrent_workers)),
+            config,
+            linux_sandbox: Some(sandbox),
         })
     }
 
@@ -106,10 +160,11 @@ impl WasmWorkerSupervisor {
             .map_err(|_| WasmWorkerError::Saturated)?;
 
         let config = self.config.clone();
+        let sandbox = self.linux_sandbox;
         let bytes = wasm.to_vec();
         let operation = async move {
             let _permit: OwnedSemaphorePermit = permit;
-            run_worker(config, bytes).await
+            run_worker(config, bytes, sandbox).await
         };
 
         timeout(self.config.wall_time, operation)
@@ -118,13 +173,68 @@ impl WasmWorkerSupervisor {
     }
 }
 
-async fn run_worker(config: WasmWorkerConfig, wasm: Vec<u8>) -> Result<i32, WasmWorkerError> {
-    let mut child = Command::new(&config.executable)
+#[cfg(target_os = "linux")]
+struct WorkerWorkspace(PathBuf);
+
+#[cfg(target_os = "linux")]
+impl WorkerWorkspace {
+    fn create() -> Result<Self, WasmWorkerError> {
+        let path = std::env::temp_dir().join(format!("yukki-wasm-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&path)
+            .map_err(|error| WasmWorkerError::Process(format!("create worker workspace: {error}")))?;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
+            .map_err(|error| WasmWorkerError::Process(format!("secure worker workspace: {error}")))?;
+        let canonical = path
+            .canonicalize()
+            .map_err(|error| WasmWorkerError::Process(format!("canonicalize worker workspace: {error}")))?;
+        Ok(Self(canonical))
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for WorkerWorkspace {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+async fn run_worker(
+    config: WasmWorkerConfig,
+    wasm: Vec<u8>,
+    sandbox: Option<LinuxWorkerSandboxConfig>,
+) -> Result<i32, WasmWorkerError> {
+    #[cfg(target_os = "linux")]
+    let workspace = if sandbox.is_some() {
+        Some(WorkerWorkspace::create()?)
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "linux"))]
+    if sandbox.is_some() {
+        return Err(WasmWorkerError::InvalidConfig(
+            "Linux worker sandbox requested on a non-Linux host".into(),
+        ));
+    }
+
+    let mut command = Command::new(&config.executable);
+    command
         .env_clear()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .kill_on_drop(true)
+        .kill_on_drop(true);
+    #[cfg(target_os = "linux")]
+    if let (Some(policy), Some(workspace)) = (sandbox, workspace.as_ref()) {
+        command
+            .env("YUKKI_WORKER_SANDBOX", "linux-landlock-seccomp-v1")
+            .env("YUKKI_WORKER_WORKSPACE", &workspace.0)
+            .env("YUKKI_WORKER_MEMORY_BYTES", policy.memory_bytes.to_string())
+            .env("YUKKI_WORKER_CPU_SECONDS", policy.cpu_seconds.to_string())
+            .env("YUKKI_WORKER_CPU_QUOTA_US", policy.cpu_quota_micros.to_string())
+            .env("YUKKI_WORKER_CPU_PERIOD_US", policy.cpu_period_micros.to_string())
+            .env("YUKKI_WORKER_PIDS_LIMIT", policy.pids_limit.to_string());
+    }
+    let mut child = command
         .spawn()
         .map_err(|error| WasmWorkerError::Process(format!("spawn failed: {error}")))?;
 
