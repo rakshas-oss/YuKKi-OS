@@ -126,11 +126,12 @@ Do not treat a successful lease claim as permission to fetch. The normal YuKKi U
 ## Overhauled integration
 
 Overhauled provides:
-- `nvlink::broker::crawl::CrawlFrontierCoordinator` for the shared bounded lease state;
-- `nvlink::broker::crawl::CrawlFrontierHttpServer` for the TLS 1.3 mTLS endpoint;
-- the optional `crawl_frontierd` daemon for operating the coordinator separately from `broker_server`.
+- `nvlink::crawler::CrawlFrontier` for bounded shared lease state;
+- `nvlink::crawler::CrawlFrontierHttpServer` for the TLS 1.3 mTLS endpoint;
+- the optional Linux `crawl_frontier_httpd` daemon;
+- `CrawlWorkerDispatchAdapter` for submitting prepared, bounded local work to the existing `ClassWorkerPool` and `WorkerAdmissionBudget`.
 
-The current service coordinates URL leases; it does not fetch URLs or dispatch page-fetch jobs through `ClassWorkerPool`. The broker's existing Throughput, RealtimeSpatial and Inference worker classes remain available for separately submitted, bounded compute tasks. A preferred NUMA node remains a scheduling hint, not a guarantee of memory locality or accelerator residency.
+The remote service coordinates URL leases; it does not fetch URLs or automatically send page-fetch work through `ClassWorkerPool`. YuKKi remains responsible for URL validation, DNS/robots policy and page fetching. Overhauled's adapter can schedule application-supplied prepared-data tasks on its existing Throughput, RealtimeSpatial or Inference classes. Its shared heartbeat manager renews leases while those tasks wait in a worker queue and while they execute. A preferred NUMA node remains a scheduling hint, not a guarantee of memory locality or accelerator residency.
 
 See Overhauled's distributed crawler frontier contract:
-https://github.com/rakshas-oss/overhauled/blob/main/docs/CRAWL_FRONTIER.md
+https://github.com/rakshas-oss/overhauled/blob/main/docs/CRAWL_FABRIC_V1.md
