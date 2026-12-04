@@ -159,8 +159,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
 
     config.allowed_domains = domains;
+    if seeds.is_empty() {
+        return Err("at least one --seed URL is required".into());
+    }
     let extractor_wasm = fs::read(&wasm_path)?;
-    let crawler = Crawler::new(config, &extractor_wasm)?;
+    let crawler = Crawler::new(config.clone(), &extractor_wasm)?;
 
     if let Some(workers) = fabric_workers {
         if !(1..=128).contains(&workers) {
