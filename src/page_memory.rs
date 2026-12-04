@@ -9,7 +9,8 @@ use std::ops::Deref;
 
 pub const PAGE_ARENA_PROMOTION_THRESHOLD: usize = 64 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PageMemoryEvidence {
     /// The body stayed in the ordinary allocator or native mapping was unavailable.
     PortableBuffer,
@@ -302,22 +303,12 @@ mod windows {
         let queried = unsafe { QueryWorkingSetEx(GetCurrentProcess(), information.as_mut_ptr().cast(), byte_count) };
         if queried == 0 { return PageMemoryEvidence::Unverified; }
 
-        let mut first_node = None;
-        let mut all_same_node = true;
-        for entry in &information {
+        let observed_nodes = information.iter().map(|entry| {
             let flags = entry.virtual_attributes;
             // PSAPI_WORKING_SET_EX_BLOCK.Valid is bit 0; Node is bits 16..21.
-            if flags & 1 == 0 { return PageMemoryEvidence::Unverified; }
-            let node = ((flags >> 16) & 0x3f) as u32;
-            if first_node.is_some_and(|first| first != node) { all_same_node = false; }
-            if first_node.is_none() { first_node = Some(node); }
-        }
-        if let (Some(requested), Some(observed)) = (preferred_node, first_node) {
-            if all_same_node && requested == observed {
-                return PageMemoryEvidence::NodeVerified { node_id: requested, pages, page_size };
-            }
-        }
-        PageMemoryEvidence::ResidentSnapshot { pages, page_size }
+            (flags & 1 != 0).then_some(((flags >> 16) & 0x3f) as u32)
+        }).collect::<Vec<_>>();
+        classify_windows_pages(preferred_node, &observed_nodes, page_size)
     }
 
     pub(super) unsafe fn virtual_free(pointer: *mut u8) -> i32 {
@@ -376,6 +367,25 @@ mod macos {
     }
 }
 
+fn classify_windows_pages(
+    preferred_node: Option<u32>,
+    observed_nodes: &[Option<u32>],
+    page_size: usize,
+) -> PageMemoryEvidence {
+    if observed_nodes.is_empty() || observed_nodes.iter().any(Option::is_none) {
+        return PageMemoryEvidence::Unverified;
+    }
+    let pages = observed_nodes.len();
+    let first = observed_nodes[0].expect("checked above");
+    let all_same = observed_nodes.iter().all(|node| *node == Some(first));
+    if let Some(requested) = preferred_node {
+        if all_same && requested == first {
+            return PageMemoryEvidence::NodeVerified { node_id: requested, pages, page_size };
+        }
+    }
+    PageMemoryEvidence::ResidentSnapshot { pages, page_size }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -393,6 +403,26 @@ mod tests {
         assert!(buffer.as_slice()[first.len()..].iter().all(|byte| *byte == 0xa7));
         assert_eq!(buffer.capacity(), PAGE_ARENA_PROMOTION_THRESHOLD * 2);
         assert!(matches!(buffer.append(&vec![0; PAGE_ARENA_PROMOTION_THRESHOLD]), Err(PageBufferError::CapacityExceeded)));
+    }
+
+    #[test]
+    fn windows_verification_requires_every_page_to_be_valid_and_on_the_requested_node() {
+        assert!(matches!(
+            classify_windows_pages(Some(2), &[Some(2), Some(2)], 4096),
+            PageMemoryEvidence::NodeVerified { node_id: 2, pages: 2, page_size: 4096 }
+        ));
+        assert!(matches!(
+            classify_windows_pages(Some(2), &[Some(2), Some(3)], 4096),
+            PageMemoryEvidence::ResidentSnapshot { pages: 2, page_size: 4096 }
+        ));
+        assert!(matches!(
+            classify_windows_pages(Some(2), &[Some(3)], 4096),
+            PageMemoryEvidence::ResidentSnapshot { .. }
+        ));
+        assert_eq!(
+            classify_windows_pages(Some(2), &[Some(2), None], 4096),
+            PageMemoryEvidence::Unverified
+        );
     }
 
     #[test]
