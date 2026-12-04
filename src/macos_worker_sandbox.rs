@@ -4,7 +4,7 @@
 //! and a deny-by-default Seatbelt profile. Network, process creation and access
 //! outside the runtime read paths and workspace are denied.
 
-use std::{env, fs, os::unix::fs::MetadataExt, path::{Path, PathBuf}};
+use std::{env, fs, os::unix::fs::{MetadataExt, PermissionsExt}, path::{Path, PathBuf}};
 
 use thiserror::Error;
 
