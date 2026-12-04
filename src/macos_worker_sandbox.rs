@@ -134,12 +134,13 @@ fn apply_resource_limits(
 ) -> Result<(), MacOsSandboxError> {
     limits.validate()?;
     let _ = validate_private_workspace(workspace)?;
-    // Wasmtime reserves large virtual-address ranges for linear memory and
-    // guard regions. RLIMIT_AS constrains those reservations rather than
-    // committed worker memory and can make even a tiny module fail at startup.
-    // RLIMIT_DATA bounds the process data/heap segment without preventing
-    // Wasmtime's sparse virtual-memory reservations.
-    set_limit(libc::RLIMIT_DATA, limits.memory_bytes)?;
+    // RLIMIT_DATA constrains allocator-backed data segments on macOS and can
+    // abort Wasmtime while it initializes its compiler/runtime heap. Use the
+    // Darwin RSS hint instead: it asks the kernel to prefer reclaiming from an
+    // over-budget worker under memory pressure without constraining JIT or
+    // guard-region reservations. The hard guest-memory ceiling is enforced by
+    // Wasmtime's StoreLimits before any guest instance is created.
+    set_limit(libc::RLIMIT_RSS, limits.memory_bytes)?;
     set_limit(libc::RLIMIT_CPU, limits.cpu_seconds)?;
     set_limit(libc::RLIMIT_FSIZE, 8 * 1024 * 1024)?;
     set_limit(libc::RLIMIT_NOFILE, 64)?;
