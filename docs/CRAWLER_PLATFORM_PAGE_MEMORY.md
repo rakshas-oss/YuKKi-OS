@@ -18,7 +18,7 @@ When the crawler NUMA advisor exposes multiple nodes, the active lane contribute
 
 After the final body write, QueryWorkingSetEx checks every touched page. A page Valid bit must be set; NodeVerified is reported internally only when every page reports the requested node. If the query fails or any page is not resident, evidence is Unverified. If pages are resident but the observed node does not match the preference, evidence is only ResidentSnapshot. A successful allocation hint is never sufficient evidence by itself.
 
-The Windows working-set Node field is six bits (0–63), and the verifier reads it from the documented PSAPI_WORKING_SET_EX_BLOCK layout. The check is point-in-time: it does not pin pages or prevent later OS migration/eviction.
+The Windows working-set Node field is six bits (0–63), and the verifier reads it from the documented PSAPI_WORKING_SET_EX_BLOCK layout. The check is point-in-time: it does not pin pages or prevent later OS migration/eviction. Each successful crawler page includes an optional serialized `page_memory` evidence object, distinguishing `portable_buffer`, `resident_snapshot`, `node_verified`, and `unverified` outcomes; failed fetches omit the field.
 
 ## macOS
 
