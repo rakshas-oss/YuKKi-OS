@@ -5,6 +5,8 @@
 > YuKKi-OS is a Rust platform for coordinating peers, streams, and sandboxed workloads. It supplies the control-plane and host-runtime pieces; compatible execution backends can be connected when a workload needs them.
 
 > **Latest published release:** [v6.25.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0) · Published 2026-12-04 UTC. The release has a GitHub source archive but no manually attached binary assets; crates.io and OCI registry publication are separate.
+>
+> **Unreleased main-branch candidate:** 6.25.1 synchronizes Cargo/OCI metadata and corrects interoperability documentation only. It does not add runtime behavior and has not been tagged or published.
 
 YuKKi-OS brings together authenticated peer networking, workload coordination, bounded stream processing, WebAssembly execution, spatial and multivariate data paths, and interoperability with the separate [Overhauled](https://github.com/rakshas-oss/overhauled) broker. It is a distributed systems platform—not just an MPMC microkernel.
 
@@ -59,7 +61,7 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 ## Current baseline
 - **Latest published release:** v6.25.0 (2026-12-04 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0).
 - **Release assets:** no manually attached binary assets; GitHub source archives are available.
-- **Main-branch package metadata:** root Cargo package and Docker OCI label are 6.25.0; this does not imply crates.io or GHCR publication.
+- **Main-branch package metadata:** root Cargo package and Docker OCI label are 6.25.1 maintenance-candidate metadata; this does not imply crates.io or GHCR publication.
 - **Immutable-tag metadata caveat:** the v6.25.0 tag snapshot itself still contains Cargo/Cargo.lock version 6.24.0 and Docker label 6.24.0. The metadata synchronization to 6.25.0 merged into main after the tag was cut; the tag has not been rewritten.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
@@ -175,7 +177,7 @@ PR #168 merged to main at 2869a8baf9f1dd878b492b9c78fd1ca2562d2a0d as part of th
 
 ## Package distribution
 
-The latest published GitHub source release is [v6.24.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.24.0). The root Cargo package in this untagged candidate source tree is 6.25.0; this does not publish it to crates.io. Use a crates.io dependency only after that exact version is visible in the registry. See [package distribution and publishing](docs/PACKAGING.md) for source installation, package validation, and publisher setup.
+The latest published GitHub source release is [v6.25.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0). The root Cargo package on this branch is 6.25.1 candidate metadata; this does not publish it to crates.io. Use a crates.io dependency only after that exact version is visible in the registry. See [package distribution and publishing](docs/PACKAGING.md) for source installation, package validation, and publisher setup.
 
 ## Security and hardening notes
 
@@ -257,7 +259,7 @@ with Overhauled:
 gossip with an in-memory lease cache, not Kademlia or a full DHT. Discovery
 does not authorize execution, and BRK1/BRK2 transport still needs a trusted
 private network or independently authenticated proxy. The locality work is
-codec-only: Overhauled does not yet apply or verify physical memory placement.
+verified Linux generic-compute payload placement is available in Overhauled main; the field 14 request remains intent and the field 13 outcome is authoritative only when present.
 The GPU adapter does not automatically request the extension, and no
 locality claim is made for WASM linear memory, datasets, accelerator staging,
 GPU VRAM or NPU memory.
@@ -300,7 +302,7 @@ uses the adapter boundary; the optional browser benchmark instead executes
 spatial WASM locally in Node and sends host-prepared numeric records as direct
 BRK2 inference requests.
 
-The diagram includes the worker-directive contract and the newly merged BRK2 v1 locality-placement codec. YuKKi-OS owns workload classification and emits optional deadline, worker-class, logical-affinity, advisory preferred-NUMA and bounded nested locality-placement intent (request field 14). The response may carry a structured placement outcome (field 13); an absent result means unknown/not applied. Both repositories currently implement codec validation only: no broker-owned allocator applies or verifies memory placement, and the GPU adapter does not automatically request it. Overhauled owns isolated per-class worker pools and broker-local Linux CPU affinity. A logical key or preferred node remains a hint, not proof of CPU or memory placement. The browser module is not the native daemon, and accelerator use remains optional and broker-reported. For a terminal-
+The diagram includes the worker-directive contract and BRK2 v1 locality-placement extension. YuKKi-OS owns workload classification and emits optional deadline, worker-class, logical-affinity, advisory preferred-NUMA and bounded nested placement intent (request field 14). The response may carry a structured placement outcome (field 13); an absent result means unknown/not applied. Overhauled main now applies explicit placement to its bounded Linux generic-compute payload arena and reports `honored` only after page residency is verified for the exact leased allocation. The first backend does not cover NXR1/MED1/WSM1 typed payloads, Windows/macOS allocators, WASM linear memory, caller-owned datasets, or accelerator staging/VRAM. YuKKi-OS's crawler NUMA admission remains a separate scheduling policy. The browser module is not the native daemon, and accelerator use remains optional and broker-reported. For a terminal-
 rendered 24-bit ANSI version, run `bash docs/diagrams/print-ansi.sh`.
 
 
