@@ -20,13 +20,11 @@ pub mod crawler_numa;
 pub mod crawler_wasm;
 #[cfg(not(target_arch = "wasm32"))]
 pub use crawler_fabric::{
-    CrawlFrontierApi, CrawlFabricConfig, CrawlFabricError, CrawlFabricSnapshot, CrawlLease,
+    CrawlFabricConfig, CrawlFabricError, CrawlFabricSnapshot, CrawlFrontierApi, CrawlLease,
     CrawlerFabric,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use crawler_fabric_client::{
-    OverhauledCrawlFrontierClient, OverhauledCrawlFrontierConfig,
-};
+pub use crawler_fabric_client::{OverhauledCrawlFrontierClient, OverhauledCrawlFrontierConfig};
 pub mod symmetric_eigen;
 #[rustfmt::skip]
 pub mod brk2;
