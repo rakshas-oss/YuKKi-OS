@@ -1,4 +1,4 @@
-# YuKKi-OS v6.25.0 — Architecture
+# YuKKi-OS v6.26.0 — Architecture
 
 ## System identity and scope
 
@@ -15,7 +15,7 @@ Its architectural pillars are:
 
 YuKKi-OS does not implement a complete general-purpose kernel or physically pin the Overhauled broker's worker threads. YuKKi-OS owns workload semantics, stable worker-class selection, spatial-affinity keys, deadlines and advisory preferred-NUMA hints. Its topology discovery/resolver contributes hints; Overhauled independently discovers the CPUs and memory nodes allowed to its broker process. Overhauled applies best-effort worker-thread affinity and verifies explicit BRK2 generic-compute payload placement through bounded Linux and Windows arenas; macOS verifies residency only, without claiming NUMA node placement. YuKKi-OS separately owns crawler page buffers: Windows verifies requested-node placement for touched pages, while macOS reports a resident-page snapshot. These two allocators have different owners and do not cover WASM linear memory, caller-owned datasets or accelerator memory. GPU/NPU placement and accelerator execution remain broker-owned.
 
-This document is synchronized to the published v6.25.0 baseline (2026-12-04) and the v6.25.1 metadata/documentation maintenance candidate. The release has no manually attached binary assets. It includes NUMA-assisted crawler admission, supervised platform worker launch paths, the native TLS 1.3 handoff client and the paired optional Overhauled mTLS HTTP ingress. These additions preserve the existing YKMC, BRK1/BRK2, NXR1 and WSM1 wire identities; the handoff HTTP API is separate from the BRK listener.
+This document retains the published v6.25.0 release baseline and prepares v6.26.0 for tagging. The new implementation adds bounded native crawler page buffers on Windows and macOS plus the paired Overhauled Windows/macOS broker payload allocators. The Windows crawler verifies requested-node page placement; macOS verifies residency only. These additions preserve YKMC, BRK1/BRK2, NXR1 and WSM1 wire identities. TLS handoff remains separate from the ordinary broker listener; crates.io and OCI publication remain separate release actions.
 
 ## Bounded multivariate stream observation path
 
