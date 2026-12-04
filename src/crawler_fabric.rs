@@ -90,6 +90,10 @@ pub enum CrawlFabricError {
     InvalidLease,
     #[error("crawl-wide download byte budget is exhausted")]
     ByteBudgetExceeded,
+    #[error("crawl-frontier transport failed: {0}")]
+    Transport(String),
+    #[error("crawl-frontier coordinator rejected the request: {0}")]
+    RemoteRejected(String),
 }
 
 /// A short-lived URL assignment. The lease token is required to complete,
@@ -153,6 +157,52 @@ struct LeaseState {
     url: String,
     worker_id: String,
     expires_at: Instant,
+}
+
+
+/// Transport-neutral lease API implemented by the local frontier and the
+/// authenticated Overhauled client. Implementations must preserve the same
+/// fencing, deduplication, retry and lease-expiry semantics.
+pub trait CrawlFrontierApi: Send + Sync {
+    fn max_total_bytes(&self) -> usize;
+    fn max_depth(&self) -> usize;
+    fn max_links_per_page(&self) -> usize;
+    fn lease_renew_interval(&self) -> Duration;
+    fn has_same_allowlist(&self, domains: &[String]) -> bool;
+    fn download_budget(&self) -> Arc<AtomicUsize>;
+
+    async fn enqueue(&self, url: &str, depth: usize) -> Result<bool, CrawlFabricError>;
+    async fn claim(&self, worker_id: &str) -> Result<Option<CrawlLease>, CrawlFabricError>;
+    async fn complete(&self, lease: &CrawlLease) -> Result<(), CrawlFabricError>;
+    async fn fail(&self, lease: &CrawlLease, retryable: bool) -> Result<(), CrawlFabricError>;
+    async fn renew(&self, lease: &CrawlLease) -> Result<(), CrawlFabricError>;
+}
+
+impl CrawlFrontierApi for CrawlerFabric {
+    fn max_total_bytes(&self) -> usize { CrawlerFabric::max_total_bytes(self) }
+    fn max_depth(&self) -> usize { CrawlerFabric::max_depth(self) }
+    fn max_links_per_page(&self) -> usize { CrawlerFabric::max_links_per_page(self) }
+    fn lease_renew_interval(&self) -> Duration { CrawlerFabric::lease_renew_interval(self) }
+    fn has_same_allowlist(&self, domains: &[String]) -> bool {
+        CrawlerFabric::has_same_allowlist(self, domains)
+    }
+    fn download_budget(&self) -> Arc<AtomicUsize> { CrawlerFabric::download_budget(self) }
+
+    async fn enqueue(&self, url: &str, depth: usize) -> Result<bool, CrawlFabricError> {
+        CrawlerFabric::enqueue(self, url, depth).await
+    }
+    async fn claim(&self, worker_id: &str) -> Result<Option<CrawlLease>, CrawlFabricError> {
+        CrawlerFabric::claim(self, worker_id).await
+    }
+    async fn complete(&self, lease: &CrawlLease) -> Result<(), CrawlFabricError> {
+        CrawlerFabric::complete(self, lease).await
+    }
+    async fn fail(&self, lease: &CrawlLease, retryable: bool) -> Result<(), CrawlFabricError> {
+        CrawlerFabric::fail(self, lease, retryable).await
+    }
+    async fn renew(&self, lease: &CrawlLease) -> Result<(), CrawlFabricError> {
+        CrawlerFabric::renew(self, lease).await
+    }
 }
 
 impl CrawlerFabric {
