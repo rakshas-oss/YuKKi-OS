@@ -164,3 +164,44 @@ and the [Overhauled worker-fabric guide](https://github.com/rakshas-oss/overhaul
 The optional `YUKKI_BROKER_ENDPOINT=host:port` setting makes a YuKKi-OS node advertise a reachable Overhauled broker through the authenticated peer mesh. `YUKKI_BROKER_CAPABILITIES` optionally supplies descriptive comma-separated capability labels (default `cpu`). Records advertise BRK1/BRK2, a bounded frame limit, node/service IDs, and a lease. YuKKi refreshes the lease every 30 seconds, expires stale records, bounds the registry to 4,096 entries, and forwards announcements for at most eight hops. See [BROKER_SERVICE_DISCOVERY.md](BROKER_SERVICE_DISCOVERY.md).
 
 This is gossip-based discovery over the current bootstrap-relayed mesh, not a Kademlia DHT. Discovery does not authorize execution. The broker protocol remains unauthenticated; advertise only an endpoint protected by a trusted private network or independently authenticated mTLS proxy. The service record contains coarse capabilities only and must not expose raw CPU/NUMA topology.
+
+
+## BRK2 NUMA payload placement and platform support
+
+YuKKi-OS encodes optional locality intent in BRK2 request field 14. The
+receiver's response field 13 is authoritative when present; no result means
+unknown/not applied. `prefer` permits fallback, while mandatory `bind` and
+`interleave` requests must be rejected when the receiver cannot meet them.
+
+Overhauled's first allocator-verified implementation is Linux-only and
+covers the generic compute request payload. It lazily reserves bounded,
+reusable, page-aligned arenas (4 MiB per node and 16 MiB total by default),
+applies `MPOL_BIND` or `MPOL_INTERLEAVE` before first touch, and checks every
+page in the exact lease with `move_pages` before reporting `honored`. The
+request node is interpreted in the receiver's allowed memory-node namespace;
+this extension has no topology negotiation or remote node-ID translation.
+The first implementation leases the full payload, so a smaller `max_bytes`
+limit reports `size_limit` fallback/rejection rather than claiming partial
+placement.
+
+**Windows/MSVC:** this backend does not yet allocate or verify payload pages
+through a Windows NUMA-aware allocator. The broker must return
+`allocator_unavailable` fallback for `prefer` and reject mandatory
+`bind`/`interleave`. CPU-group affinity, processor topology discovery or an
+allocation preference without page verification is not sufficient evidence
+for `honored`.
+
+**macOS:** this backend does not yet have a supported allocator-and-residency
+verification path. The broker must return `allocator_unavailable` fallback
+for `prefer` and reject mandatory `bind`/`interleave`. Thread placement or a
+preferred CPU set must not be described as NUMA memory placement.
+
+NXR1, MED1 and WSM1 typed handlers are also outside the initial arena path on
+all platforms: they report `unsupported_scope` fallback/rejection rather than
+claiming a copy consumed by a different handler was placed. The normal request
+path without field 14 performs no arena setup or additional payload copy.
+
+The Windows/macOS fallback contract is part of portable validation. Adding a
+future platform allocator requires platform-specific enforcement tests and
+page-residency verification on a matching native runner before that platform
+can report `honored`.

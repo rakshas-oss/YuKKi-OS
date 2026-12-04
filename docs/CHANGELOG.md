@@ -1,4 +1,15 @@
-## v6.25.0 (release candidate; not yet published)
+## v6.25.1 (maintenance candidate; not yet published)
+
+### Metadata and interoperability documentation
+
+- Synchronize the root Cargo package, root Cargo.lock package record and Docker OCI version label at 6.25.1. This is a patch-level metadata correction after the immutable v6.25.0 tag was cut with 6.24.0 package metadata; the old tag is not rewritten.
+- Align the BRK2 locality-placement documentation with the merged Overhauled Linux payload-arena backend: allocator-level residency verification is reported only for the exact broker-owned generic compute payload allocation.
+- Record the implementation limits: NXR1, MED1 and WSM1 typed paths remain unsupported for physical placement; Windows and macOS report explicit fallback/rejection; partial-payload byte caps are not implemented by the first arena backend.
+- No YuKKi runtime implementation, public API, dependency, wire identity or protocol behavior changes are included. No tag, binary, crates.io or OCI publication is implied by this candidate.
+
+---
+
+## v6.25.0 (published 2026-12-04)
 
 ### Cross-platform supervised WASM worker containment
 
@@ -7,14 +18,14 @@
 - Require the platform-specific new_*_sandboxed constructor. The generic WasmWorkerSupervisor::new remains a bounded process runner without this OS containment guarantee.
 - Fail closed when controls are unavailable or cannot be installed. Linux requires pre-provisioned finite cgroup-v2 delegation and supported Landlock/seccomp; Windows must assign the suspended worker to its Job Object before resume; macOS refuses unsandboxed fallback if /usr/bin/sandbox-exec is unavailable.
 - Document actual resource semantics: Windows Job Object caps memory and CPU rate; Linux enforces cgroup/rlimit controls; macOS caps Wasmtime guest linear memory but not complete host/JIT RSS. sandbox-exec is deprecated by Apple and is a compatibility backend pending an XPC/App Sandbox migration.
-- Restore cargo test --all-targets --locked in both main Rust test workflows; this candidate does not narrow pre-existing all-target validation.
+- Restore `cargo test --all-targets --locked` in both main Rust test workflows; the published release does not narrow pre-existing all-target validation.
 
 ### Adversarial and compatibility boundary
 
 - Exercise real OS launch enforcement, not only policy-string tests. Invalid policy, denied capability, process-start failure, malformed or truncated YKSW IPC, output overflow, timeout and cleanup failure must fail without retrying unsandboxed.
 - Host-side crawler networking and worker networking are separate policies. Worker network denial does not replace host egress allowlists or external DDoS mitigation.
 - Preserve YKSW framing and existing YKMC, BRK1/BRK2, NXR1 and WSM1 identities.
-- No release tag, binary publication, crates.io upload or OCI registry push is implied.
+- The v6.25.0 Git tag and GitHub Release were published on 2026-12-04 UTC with no manually attached binary assets. crates.io and OCI registry publication remain separate.
 
 ---
 

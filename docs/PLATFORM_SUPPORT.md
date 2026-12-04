@@ -102,3 +102,28 @@ The generic WasmWorkerSupervisor::new constructor does not establish these OS bo
 A platform is release-qualified only when its corresponding CI jobs pass:
 native Windows build and tests for MSVC; native browser-runtime tests and executable build for MSVC (plus an interactive WebView2 smoke test before desktop release); WASI guest build and guest tests;
 and browser verifier build/tests plus static-site packaging for browser WASM. A successful cross-compile alone is not runtime qualification.
+
+
+## NUMA payload placement across broker platforms
+
+NUMA payload placement is implemented by the separate Overhauled broker, not
+by YuKKi-OS itself. YuKKi-OS may provide a BRK2 field 14 placement preference
+or requirement; the broker's response field 13 is the only authoritative
+outcome. A missing result means unknown/not applied.
+
+| Platform | Current Overhauled payload-memory behavior | Operational interpretation |
+|---|---|---|
+| Linux | Bounded page-aligned arenas for the generic BRK2 compute payload; policy applied before first touch and every page checked with `move_pages` | `honored` is reported only after the exact leased payload's residency is verified. Requires supported `get_mempolicy`, `mbind`, and `move_pages` syscalls and policy permission. |
+| Windows / MSVC | No allocator-level placement and page-residency verifier is implemented in this backend | `prefer` must report fallback (`allocator_unavailable`); mandatory `bind`/`interleave` must reject. Windows NUMA topology or CPU-group affinity alone is not proof that payload pages reside on the requested node. |
+| macOS | No allocator-level placement and page-residency verifier is implemented in this backend | `prefer` must report fallback (`allocator_unavailable`); mandatory `bind`/`interleave` must reject. Thread affinity or a preferred CPU set is not proof of physical memory placement; do not advertise a macOS local-memory guarantee. |
+
+The Windows and macOS behavior is an explicit unsupported/fallback path, not
+an attempt to emulate Linux `mbind` semantics. Portable CI should verify that
+unsupported requests are reported honestly and that mandatory placement never
+silently degrades to ordinary allocation. A future native backend may report
+`honored` only after the operating system allocator applies the policy to the
+exact allocation and a supported residency query verifies the pages. The
+current Linux implementation is limited to generic compute; NXR1, MED1 and
+WSM1 typed payloads, crawler buffers, WASM linear memory, caller datasets and
+accelerator memory are outside its scope. See
+[BRK2 locality placement](https://github.com/rakshas-oss/overhauled/blob/main/docs/BRK2_LOCALITY_PLACEMENT_V1.md).
