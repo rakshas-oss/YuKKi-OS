@@ -242,9 +242,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     if frontier_seed_only {
         let frontier = remote_frontier.as_ref().expect("remote frontier was validated");
-        for seed in &frontier_seeds {
-            frontier.enqueue(seed, 0).await?;
-        }
+        frontier.enqueue_batch(&frontier_seeds, 0).await?;
         println!(
             "Frontier seeded: submitted={} coordinator={}",
             frontier_seeds.len(),
@@ -284,9 +282,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let workers = fabric_workers.unwrap_or(config.max_concurrency);
         let frontier = remote_frontier.as_ref().expect("remote frontier was validated").clone();
         if !frontier_worker_only {
-            for seed in &frontier_seeds {
-                frontier.enqueue(seed, 0).await?;
-            }
+            frontier.enqueue_batch(&frontier_seeds, 0).await?;
         }
         let mut tasks = tokio::task::JoinSet::new();
         for _ in 0..workers {
@@ -320,9 +316,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             max_total_bytes: config.max_total_bytes,
             ..CrawlFabricConfig::default()
         })?);
-        for seed in &frontier_seeds {
-            fabric.enqueue(seed, 0).await?;
-        }
+        fabric.enqueue_batch(&frontier_seeds, 0).await?;
 
         let mut tasks = tokio::task::JoinSet::new();
         for index in 0..workers {
