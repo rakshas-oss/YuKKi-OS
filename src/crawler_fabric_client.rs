@@ -358,6 +358,11 @@ impl CrawlFrontierApi for OverhauledCrawlFrontierClient {
                         },
                     )
                     .await?;
+                if response.accepted.saturating_add(response.duplicates) > batch.len() {
+                    return Err(CrawlFabricError::Transport(
+                        "coordinator returned inconsistent batch counts".into(),
+                    ));
+                }
                 accepted = accepted.saturating_add(response.accepted);
             }
             Ok(accepted)
