@@ -134,7 +134,12 @@ fn apply_resource_limits(
 ) -> Result<(), MacOsSandboxError> {
     limits.validate()?;
     let _ = validate_private_workspace(workspace)?;
-    set_limit(libc::RLIMIT_AS, limits.memory_bytes)?;
+    // Wasmtime reserves large virtual-address ranges for linear memory and
+    // guard regions. RLIMIT_AS constrains those reservations rather than
+    // committed worker memory and can make even a tiny module fail at startup.
+    // RLIMIT_DATA bounds the process data/heap segment without preventing
+    // Wasmtime's sparse virtual-memory reservations.
+    set_limit(libc::RLIMIT_DATA, limits.memory_bytes)?;
     set_limit(libc::RLIMIT_CPU, limits.cpu_seconds)?;
     set_limit(libc::RLIMIT_FSIZE, 8 * 1024 * 1024)?;
     set_limit(libc::RLIMIT_NOFILE, 64)?;
