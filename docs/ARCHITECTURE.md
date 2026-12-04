@@ -13,9 +13,9 @@ Its architectural pillars are:
 - **Data and streaming:** bounded media chunk storage, stream registry, gateway, relay, and geospatial codecs.
 - **Hardware integration:** optional accelerator execution through an external broker such as [Overhauled](https://github.com/rakshas-oss/overhauled).
 
-YuKKi-OS does not implement a complete general-purpose kernel or physically pin the Overhauled broker's worker threads. YuKKi-OS owns workload semantics, stable worker-class selection, spatial-affinity keys, deadlines and advisory preferred-NUMA hints. Its topology discovery/resolver contributes hints; Overhauled independently discovers the CPUs allowed to its broker process and applies best-effort Linux worker-thread affinity. NUMA-local memory allocation and cross-node work stealing are not implied. GPU/NPU placement and accelerator execution remain broker-owned.
+YuKKi-OS does not implement a complete general-purpose kernel or physically pin the Overhauled broker's worker threads. YuKKi-OS owns workload semantics, stable worker-class selection, spatial-affinity keys, deadlines and advisory preferred-NUMA hints. Its topology discovery/resolver contributes hints; Overhauled independently discovers the CPUs and memory nodes allowed to its broker process. Overhauled applies best-effort Linux worker-thread affinity and verifies explicit BRK2 generic-compute payload placement through a bounded Linux arena backend. This is limited to the exact broker-owned payload allocation; it does not cover crawler buffers, WASM linear memory, caller-owned datasets, accelerator staging, VRAM, NPU memory, or non-Linux platforms. GPU/NPU placement and accelerator execution remain broker-owned.
 
-This document is synchronized to the published v6.25.0 baseline (2026-12-04). The release has no manually attached binary assets. It includes NUMA-assisted crawler admission, supervised platform worker launch paths, the native TLS 1.3 handoff client and the paired optional Overhauled mTLS HTTP ingress. These additions preserve the existing YKMC, BRK1/BRK2, NXR1 and WSM1 wire identities; the handoff HTTP API is separate from the BRK listener.
+This document is synchronized to the published v6.25.0 baseline (2026-12-04) and the v6.25.1 metadata/documentation maintenance candidate. The release has no manually attached binary assets. It includes NUMA-assisted crawler admission, supervised platform worker launch paths, the native TLS 1.3 handoff client and the paired optional Overhauled mTLS HTTP ingress. These additions preserve the existing YKMC, BRK1/BRK2, NXR1 and WSM1 wire identities; the handoff HTTP API is separate from the BRK listener.
 
 ## Bounded multivariate stream observation path
 
@@ -97,11 +97,13 @@ broker transport remains unauthenticated and must be protected by a trusted
 private network or independent mTLS proxy.
 
 The BRK2 locality codec encodes request field 14 intent and response field 13
-placement results. This is wire-codec support only: Overhauled remains the
-owner of local allocation and execution, and does not yet apply or verify
-physical payload-memory placement. An absent result means unknown/not applied.
-The codec does not imply locality for WASM linear memory, datasets, accelerator
-staging, GPU VRAM or NPU memory.
+placement results. Overhauled's Linux backend applies explicit requests to a
+bounded generic-compute payload arena and reports `honored` only after it
+verifies every page in the exact lease. NXR1, MED1 and WSM1 typed paths, and
+Windows/macOS, remain explicit fallback/rejection. An absent result means
+unknown/not applied. This does not imply locality for WASM linear memory,
+crawler buffers, caller-owned datasets, accelerator staging, GPU VRAM or NPU
+memory.
 
 ### Full-colour system map
 
@@ -110,15 +112,15 @@ staging, GPU VRAM or NPU memory.
 The ANSI-inspired source SVG is paired with a terminal renderer:
 `bash docs/diagrams/print-ansi.sh`. The map shows the five YuKKi-selected
 worker classes, the NXR1 spatiotemporal resolver, bounded per-source
-sequence policy, and BRK2 fields 9–14 (including the nested locality-placement
-intent and response outcome codec). It also captures the
-load-aware composition scheduler (service-time EWMA + active-call load +
-logical locality) and adaptive, worker-local benchmark aggregation. The
-responsibility boundary remains explicit: YuKKi emits workload meaning and
-advisory hints; Overhauled owns broker queues, physical CPU placement,
-backend dispatch and execution telemetry. It is not a claim that every
-library service is exposed through the node CLI or an HTTP endpoint, nor a
-claim of hard-real-time behavior or physical NUMA-local memory allocation.
+sequence policy, and BRK2 fields 9–14 (including nested locality intent and
+result). It also captures the load-aware composition scheduler
+(service-time EWMA + active-call load + logical locality) and adaptive,
+worker-local benchmark aggregation. YuKKi emits workload meaning and
+advisory placement intent; Overhauled owns broker queues, CPU affinity,
+verified Linux generic-compute payload placement, backend dispatch and
+execution telemetry. This is not a claim of universal NUMA-local allocation,
+hard-real-time behavior, or that every library service is exposed through the
+node CLI or an HTTP endpoint.
 
 
 ## Authenticated deployment and independent stream trust
