@@ -17,9 +17,10 @@ The worker's shared channel layout and lock ownership are security-sensitive ABI
 - `HandoffSender` uses separate deployment and publisher signer interfaces. A deployment signer does not implicitly authorize artifact provenance; the receiver checks publisher attestations against a separate trust store.
 - Signed messages bind issuer, subject, key ID and audience and carry bounded expiry, UUID message IDs/nonces and SHA-256 digests. The receiver applies replay checks and strictly sequential chunk offsets.
 - Sender limits are 1–256 modules, 64 MiB per module, 256 MiB aggregate bytes and 4 MiB maximum chunks (1 MiB default). Receiver policy is authoritative and may be stricter.
-- The caller-supplied `HandoffTransport` must provide authenticated protected transport, bind peer identity to the signed sender and reject plaintext downgrade. YuKKi-OS does not include a concrete mTLS adapter.
-- The Overhauled receiver remains a library API rather than a handler on the normal broker listener. Replay and staging state are process-local unless a deployment supplies durable shared services.
+- YuKKi-OS provides `MtlsHandoffTransport`, a TLS 1.3 client that pins the server CA and per-domain client identity, binds sender metadata, rejects plaintext/redirects/proxy inheritance and bounds HTTP frames/deadlines. Overhauled v1.13.0 provides the optional matching HTTPS routes with certificate-to-tenant and certificate-to-sender binding.
+- The mTLS HTTPS handoff service is separate from the ordinary BRK1/BRK2 TCP listener; it does not add TLS to BRK traffic. The optional replay journal persists consumed nonces, not staged artifact bytes, prepared sessions or active runtime state. The standalone Linux `wasm_handoff_httpd` bootstrap has no runtime activation callback.
 - The current shared-Store Wasmtime runtime is not a multi-tenant isolation boundary.
+- Crawler HTTP/HTTPS fetching remains in the native YuKKi-OS host under URL/DNS/robots/pacing/byte controls. YCR1/YCE1 guests receive bounded data without sockets, WASI or credentials; no generic guest network proxy is provided.
 
 ## Untrusted stream flood controls
 
