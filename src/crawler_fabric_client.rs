@@ -4,7 +4,7 @@
 //! never adds a coordinator round-trip to the normal page-fetch path.
 
 use crate::crawler_fabric::{
-    CrawlFabricApi, CrawlFabricError, CrawlLease,
+    CrawlFrontierApi, CrawlFabricError, CrawlLease,
 };
 use reqwest::{Certificate, Client, Identity, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
