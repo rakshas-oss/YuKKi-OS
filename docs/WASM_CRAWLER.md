@@ -99,6 +99,86 @@ current topology snapshot does not bind allocations or guarantee Tokio worker
 placement. Those features require platform-specific allocator/affinity support
 and benchmark evidence before they should be enabled.
 
+## Distributed crawl workers coordinated by Overhauled
+
+The crawler can opt into a shared frontier hosted by Overhauled. The ordinary
+`Crawler::crawl()` path remains unchanged and does not create a frontier
+client, add a broker hop, or serialize page payloads. In distributed mode,
+Overhauled coordinates URL leases while each YuKKi worker keeps all network
+authority and page processing locally.
+
+The boundary is deliberate:
+
+- **Overhauled coordinator:** bounded pending/in-flight queues, atomic
+  cross-worker URL deduplication, global hostname lease spacing, mTLS worker
+  identity binding, lease renewal, completion, retry, and expiry fencing.
+- **YuKKi worker:** seed/link normalization, allowed-domain checks, public DNS
+  validation and pinning, robots policy, HTTP/HTTPS fetching, per-worker byte
+  ceilings, NUMA-assisted admission, page-memory handling, and YCR1 WASM
+  extraction.
+- **Page data:** only URL metadata and lease records cross the coordinator API.
+  Page HTML, extracted text, and WASM memory stay with the YuKKi worker.
+  BRK1/BRK2 wire identities are not changed, and the frontier is not an
+  authenticated replacement for the broker TCP listener.
+
+Build the Overhauled coordinator with `ENABLE_CRAWL_FRONTIER_HTTP=ON` and
+start `crawl_frontierd` with a TLS 1.3 server certificate, private key, client
+CA, allowed domains, and one SHA-256 client-certificate fingerprint binding
+per worker. Each binding names one tenant and one worker ID. Every YuKKi worker
+uses its own client certificate/private key and the matching tenant/worker ID.
+
+The CLI exposes these opt-in switches:
+
+- `--coordinator-url https://frontier.example:19444`
+- `--coordinator-identity worker-client.pem` (client certificate plus key)
+- `--coordinator-ca frontier-server-ca.pem`
+- `--tenant tenant-a --worker-id node-01`
+- `--fabric-workers 8` (local worker tasks on this node)
+- `--frontier-seed-only` to seed the shared frontier without starting workers
+- `--frontier-worker-only` to work a frontier seeded by another process
+
+A worker invocation is:
+
+~~~sh
+cargo run --release --bin yukki_crawl -- \
+  --seed https://example.org/ --allow-domain example.org \
+  --wasm crawler-wasm/target/wasm32-unknown-unknown/release/yukkios_crawler_wasm.wasm \
+  --coordinator-url https://frontier.internal:19444 \
+  --coordinator-identity node-01-client.pem \
+  --coordinator-ca frontier-server-ca.pem \
+  --tenant tenant-a --worker-id node-01 \
+  --fabric-workers 8 --concurrency 8 --delay-ms 500
+~~~
+
+Run additional processes on other machines with their own mTLS identity. Use
+the same allowed-domain list on every worker and on the coordinator. The
+coordinator `--max-unique` value is the global unique-URL/page-attempt ceiling;
+set it to the intended total crawl bound. `--max-pages` limits the records
+returned by each worker process, not a global multi-node count. Each worker
+also enforces its own `--max-total-bytes` budget; the current coordinator does
+not claim a single aggregate download-byte budget across nodes.
+
+The service uses the versioned `crawl-fabric/1` HTTPS contract. Enqueue batches
+are at most eight URLs, pending and in-flight work is bounded, leases expire
+and may be reassigned up to the configured attempt ceiling, and old lease
+tokens cannot complete an assignment after reassignment. The default
+coordinator lease is 30 seconds; YuKKi refreshes an active lease every 10
+seconds. The coordinator applies shared hostname spacing at lease issue time;
+the worker still applies its native per-domain request delay and robots rules.
+
+Distributed coordination adds small mTLS control-plane calls for claims,
+completions, and link batches. The HTTP connection is pooled and page bodies
+are never transmitted to the coordinator. Keep `--delay-ms` and coordinator
+`--delay-ms` aligned to avoid unnecessarily conservative scheduling. The
+default local crawler path has none of this control-plane overhead.
+
+The current remote frontier is in-memory. A coordinator restart loses pending
+URLs and deduplication state; workers should reseed after restart. This is not
+a crash-durable crawl queue. The current frontier mode also cannot be combined
+with the CLI's `--execute-wasm` per-page processor. See Overhauled's
+[frontier service contract](https://github.com/rakshas-oss/overhauled/blob/main/docs/CRAWL_FRONTIER.md)
+for build, TLS identity and daemon configuration.
+
 ## Run a crawl
 
 First choose domains that you are authorized to crawl. Every seed and
@@ -343,9 +423,9 @@ approximate P50/P95/P99 upper bounds from fixed 64-bucket base-2 histograms.
 This is a separate CPU-side aggregation API. YuKKi-OS does not automatically
 send page records or raw HTML to the broker; the caller must explicitly map
 numeric observations into the library. It adds no BRK1/BRK2 operation and
-does not dispatch reductions to GPU/NPU. The optional Overhauled mTLS HTTP
-service is for signed artifact handoff, not crawler fetching or a general
-guest-network proxy. The percentile values are bucket upper bounds, not exact
+does not dispatch reductions to GPU/NPU. Overhauled's optional mTLS HTTP services include the separate signed artifact
+handoff endpoint and the opt-in crawl-frontier coordinator; neither proxies
+crawler fetching nor gives guests network access. The percentile values are bucket upper bounds, not exact
 quantiles. See Overhauled
 [CRAWLER_METRICS.md](https://github.com/rakshas-oss/overhauled/blob/main/docs/CRAWLER_METRICS.md)
 and [WASM handoff ingress](https://github.com/rakshas-oss/overhauled/blob/main/docs/WASM_HANDOFF_MTLS_HTTP.md).
