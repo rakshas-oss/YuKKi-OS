@@ -4,7 +4,13 @@
 //! a pre-existing cgroup-v2 with finite memory/CPU/PID limits, Landlock support,
 //! and seccomp. It does not create or silently weaken host cgroups.
 
-use std::{env, ffi::CString, fs, os::unix::fs::MetadataExt, path::{Path, PathBuf}};
+use std::{
+    env,
+    ffi::CString,
+    fs,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
 
 use thiserror::Error;
 
@@ -84,9 +90,7 @@ impl LinuxWorkerSandboxLimits {
 /// Apply confinement after the worker has received and verified its one request,
 /// but before Wasmtime is initialized or untrusted module bytes are executed.
 pub fn apply_from_environment() -> Result<(), LinuxSandboxError> {
-    if env::var("YUKKI_WORKER_SANDBOX").ok().as_deref()
-        != Some("linux-landlock-seccomp-v1")
-    {
+    if env::var("YUKKI_WORKER_SANDBOX").ok().as_deref() != Some("linux-landlock-seccomp-v1") {
         return Err(LinuxSandboxError::InvalidPolicy(
             "sandbox mode was not explicitly enabled by the supervisor".into(),
         ));
@@ -145,7 +149,9 @@ fn apply(workspace: &Path, limits: LinuxWorkerSandboxLimits) -> Result<(), Linux
 
 fn verify_cgroup_v2(limits: LinuxWorkerSandboxLimits) -> Result<(), LinuxSandboxError> {
     let cgroups = fs::read_to_string("/proc/self/cgroup")
-        .map_err(|error| LinuxSandboxError::Unsupported(format!("cgroup-v2 membership: {error}")))?;
+        .map_err(|error| {
+            LinuxSandboxError::Unsupported(format!("cgroup-v2 membership: {error}"))
+        })?;
     let relative = cgroups
         .lines()
         .find_map(|line| line.strip_prefix("0::"))
@@ -184,10 +190,12 @@ fn read_limit(path: &Path) -> Result<u64, LinuxSandboxError> {
     value
         .trim()
         .parse::<u64>()
-        .map_err(|_| LinuxSandboxError::Unsupported(format!(
-            "{} must contain a finite numeric limit",
-            path.display()
-        )))
+        .map_err(|_| {
+            LinuxSandboxError::Unsupported(format!(
+                "{} must contain a finite numeric limit",
+                path.display()
+            ))
+        })
 }
 
 fn set_resource_limits(limits: LinuxWorkerSandboxLimits) -> Result<(), LinuxSandboxError> {
@@ -248,7 +256,9 @@ fn apply_landlock(workspace: &Path) -> Result<(), LinuxSandboxError> {
     if abi >= 3 {
         handled |= ACCESS_TRUNCATE;
     }
-    let ruleset_attr = RulesetAttr { handled_access_fs: handled };
+    let ruleset_attr = RulesetAttr {
+        handled_access_fs: handled,
+    };
     let ruleset_fd = unsafe {
         libc::syscall(
             LANDLOCK_CREATE_RULESET,
@@ -315,7 +325,9 @@ fn apply_landlock(workspace: &Path) -> Result<(), LinuxSandboxError> {
     {
         let error = std::io::Error::last_os_error();
         unsafe { libc::close(ruleset_fd) };
-        return Err(LinuxSandboxError::Setup(format!("restrict with Landlock: {error}")));
+        return Err(LinuxSandboxError::Setup(format!(
+            "restrict with Landlock: {error}"
+        )));
     }
     unsafe { libc::close(ruleset_fd) };
     Ok(())
