@@ -1,0 +1,68 @@
+name: Crawler Page Memory Backends
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/page_memory.rs"
+      - "src/crawler.rs"
+      - "src/crawler_numa.rs"
+      - ".github/workflows/crawler-page-memory-backends.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/page_memory.rs"
+      - "src/crawler.rs"
+      - "src/crawler_numa.rs"
+      - ".github/workflows/crawler-page-memory-backends.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crawler-page-memory-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-page-memory:
+    name: \${{ matrix.platform }} crawler page-memory verifier
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows MSVC
+            os: windows-latest
+          - platform: macOS
+            os: macos-latest
+    runs-on: \${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: 1.98.1
+      - name: Cache Cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: \${{ runner.os }}-crawler-page-memory-\${{ hashFiles('**/Cargo.lock') }}
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+      - name: Test native page allocator and residency verifier
+        run: cargo test --lib --locked page_memory::tests -- --nocapture
+      - name: Test crawler admission integration
+        run: cargo test --lib --locked crawler::tests -- --nocapture
+      - name: Lint native implementation
+        run: cargo clippy --lib --locked -- -D warnings

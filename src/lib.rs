@@ -29,6 +29,7 @@ pub mod media_codec;
 pub mod mesh;
 pub mod mpmc;
 pub mod numa;
+pub mod page_memory;
 pub mod nxr1;
 pub mod origin_client;
 pub mod spatiotemporal_resolver;
