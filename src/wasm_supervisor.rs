@@ -353,7 +353,7 @@ async fn run_worker(
         .env_clear()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .kill_on_drop(true);
 
     match sandbox.as_ref() {
@@ -445,10 +445,18 @@ async fn run_worker(
     drop(stdin);
 
     let mut response = [0u8; 4];
-    stdout
-        .read_exact(&mut response)
-        .await
-        .map_err(|error| WasmWorkerError::Process(format!("worker response failed: {error}")))?;
+    if let Err(error) = stdout.read_exact(&mut response).await {
+        let status = child.wait().await.ok();
+        let mut diagnostic = Vec::new();
+        if let Some(mut stderr) = child.stderr.take() {
+            let _ = stderr.read_to_end(&mut diagnostic).await;
+        }
+        let detail = String::from_utf8_lossy(&diagnostic);
+        return Err(WasmWorkerError::Process(format!(
+            "worker response failed: {error}; exit={status:?}; stderr={}",
+            if detail.trim().is_empty() { "<empty>" } else { detail.trim() }
+        )));
+    }
     let mut trailing = [0u8; 1];
     if stdout
         .read(&mut trailing)
