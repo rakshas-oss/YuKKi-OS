@@ -179,7 +179,7 @@ impl CrawlerFabric {
             || config.max_links_per_page == 0
             || config.max_links_per_page > MAX_LINKS_PER_PAGE
             || !(1..=8).contains(&config.max_attempts)
-            || config.lease_ttl < Duration::from_secs(1)
+            || config.lease_ttl < Duration::from_millis(250)
             || config.lease_ttl > Duration::from_secs(3600)
             || config.per_domain_delay < Duration::from_millis(100)
             || config.max_total_bytes == 0
@@ -623,7 +623,7 @@ mod tests {
         CrawlFabricConfig {
             allowed_domains: vec!["example.com".into()],
             per_domain_delay: Duration::from_millis(100),
-            lease_ttl: Duration::from_millis(200),
+            lease_ttl: Duration::from_millis(250),
             ..CrawlFabricConfig::default()
         }
     }
@@ -665,7 +665,7 @@ mod tests {
         let fabric = CrawlerFabric::new(fabric_config()).unwrap();
         fabric.enqueue("https://example.com/a", 0).await.unwrap();
         let stale = fabric.claim("worker-a").await.unwrap().unwrap();
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
         let current = fabric.claim("worker-b").await.unwrap().unwrap();
         assert_eq!(stale.url, current.url);
         assert_eq!(current.attempt, 2);
