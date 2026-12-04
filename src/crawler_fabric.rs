@@ -835,6 +835,25 @@ mod tests {
         ));
     }
 
+    #[tokio::test]
+    async fn pending_limit_may_exceed_the_unique_url_ceiling() {
+        let mut config = fabric_config();
+        config.max_pending = 4096;
+        config.max_unique_urls = 2;
+        let fabric = CrawlerFabric::new(config).unwrap();
+        assert_eq!(
+            fabric.enqueue_batch(
+                &[
+                    "https://example.com/a".into(),
+                    "https://example.com/b".into(),
+                ],
+                0,
+            ).await.unwrap(),
+            2
+        );
+        assert_eq!(fabric.snapshot().await.pending, 2);
+    }
+
     #[test]
     fn download_budget_is_shared_and_bounded() {
         let fabric = CrawlerFabric::new(CrawlFabricConfig {
