@@ -72,6 +72,12 @@ fn usage() {
            --max-pages N               Maximum attempted pages (default 100)\n\
            --depth N                   Link-discovery depth (default 2)\n\
            --concurrency N             Parallel fetch/extraction jobs (default 8)\n\
+           --fabric-workers N          Use bounded local or remote frontier workers\n\
+           --coordinator-url URL       Overhauled HTTPS frontier origin\n\
+           --coordinator-identity PEM  Client certificate + private key PEM\n\
+           --coordinator-ca PEM        Overhauled server CA PEM\n\
+           --tenant ID                 mTLS-bound tenant ID\n\
+           --worker-id ID              mTLS-bound worker ID\n\
            --max-page-bytes N          Maximum HTML bytes per page (default 1048576)\n\
            --max-total-bytes N         Crawl-wide downloaded byte ceiling (default 67108864)\n\
            --delay-ms N                Minimum delay between requests per host (default 500)\n\
