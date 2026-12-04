@@ -576,7 +576,7 @@ impl CrawlerFabric {
 
     /// Suggested heartbeat interval for a worker holding a lease.
     pub fn lease_renew_interval(&self) -> Duration {
-        (self.inner.config.lease_ttl / 3).max(Duration::from_millis(250))
+        (self.inner.config.lease_ttl / 3).max(Duration::from_millis(50))
     }
 
     pub(crate) fn download_budget(&self) -> Arc<AtomicUsize> {
@@ -852,6 +852,14 @@ mod tests {
             2
         );
         assert_eq!(fabric.snapshot().await.pending, 2);
+    }
+
+    #[test]
+    fn lease_heartbeat_is_shorter_than_local_lease_ttl() {
+        let mut config = fabric_config();
+        config.lease_ttl = Duration::from_millis(250);
+        let fabric = CrawlerFabric::new(config).unwrap();
+        assert!(fabric.lease_renew_interval() < Duration::from_millis(250));
     }
 
     #[test]
