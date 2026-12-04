@@ -5,7 +5,7 @@
 
 use crate::{
     crawler_data_exec::CrawlerDataExecutor,
-    crawler_fabric::{CrawlFabricError, CrawlerFabric},
+    crawler_fabric::{CrawlFabricApi, CrawlFabricError},
     crawler_wasm::{CrawlerWasmError, WasmHtmlExtractor, MAX_CRAWLER_INPUT_BYTES},
     page_memory::PageBuffer,
 };
@@ -304,9 +304,9 @@ impl Crawler {
     /// The frontier is currently process-local. A future authenticated remote
     /// coordinator can expose the same lease contract to workers on other
     /// nodes; this method does not pretend an in-memory frontier is cross-host.
-    pub async fn crawl_with_fabric(
+    pub async fn crawl_with_fabric<F: CrawlFrontierApi>(
         &self,
-        fabric: &CrawlerFabric,
+        fabric: &F,
         worker_id: &str,
         max_pages: usize,
     ) -> Result<CrawlReport, CrawlerError> {
