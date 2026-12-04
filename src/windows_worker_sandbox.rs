@@ -330,7 +330,8 @@ impl AttributeList {
                 ptr::null_mut(),
                 ptr::null_mut(),
             )
-        } == 0 {
+        } == 0
+        {
             return Err(format!(
                 "set AppContainer process attribute: {}",
                 io::Error::last_os_error()
