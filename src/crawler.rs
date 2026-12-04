@@ -110,6 +110,10 @@ pub struct CrawledPage {
     pub fetch_ms: f64,
     pub extraction_ms: f64,
     pub error: Option<String>,
+    /// Allocator-level residency or placement evidence for the fetched document.
+    /// This is an instantaneous snapshot, not a page-pinning guarantee.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_memory: Option<crate::page_memory::PageMemoryEvidence>,
     /// Present only when the caller explicitly enabled a data processor.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub execution: Option<CrawlerExecutionRecord>,
@@ -434,6 +438,7 @@ impl Crawler {
             fetch_ms: 0.0,
             extraction_ms: 0.0,
             error: None,
+            page_memory: None,
             execution: None,
         };
 
@@ -458,6 +463,7 @@ impl Crawler {
                 record.document_bytes = payload.document_bytes;
                 record.sha256 = payload.sha256.clone();
                 record.title = payload.extraction.title;
+                record.page_memory = Some(payload.document.evidence());
                 record.summary = summarize_html_text(payload.document.as_slice());
                 record.links = payload.extraction.links;
                 record.fetch_ms = payload.fetch_ms;
@@ -1382,6 +1388,7 @@ mod tests {
                 fetch_ms: 10.0,
                 extraction_ms: 2.0,
                 error: None,
+                page_memory: None,
                 execution: None,
             },
             CrawledPage {
@@ -1397,6 +1404,7 @@ mod tests {
                 fetch_ms: 0.0,
                 extraction_ms: 0.0,
                 error: Some("denied".into()),
+                page_memory: None,
                 execution: None,
             },
         ];
