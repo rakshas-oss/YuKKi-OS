@@ -67,8 +67,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Err(error) => return Err(format!("read worker sandbox policy: {error}").into()),
     }
 
-    let sandbox = RustasmSandbox::with_max_fuel(fuel)
-        .map_err(|error| format!("sandbox initialization failed: {error}"))?;
+    let sandbox = if matches!(
+        std::env::var("YUKKI_WORKER_SANDBOX").as_deref(),
+        Ok("macos-seatbelt-v1")
+    ) {
+        // macOS cannot enforce RLIMIT_RSS as a process memory ceiling. Apply
+        // the supervisor's configured budget to Wasmtime's guest memories.
+        let memory_bytes = std::env::var("YUKKI_WORKER_MEMORY_BYTES")?
+            .parse::<usize>()
+            .map_err(|error| format!("invalid worker memory limit: {error}"))?;
+        RustasmSandbox::with_max_fuel_and_memory(fuel, memory_bytes)
+    } else {
+        RustasmSandbox::with_max_fuel(fuel)
+    }
+    .map_err(|error| format!("sandbox initialization failed: {error}"))?;
     let result = sandbox
         .execute(&wasm)
         .map_err(|error| format!("WASM execution failed: {error}"))?;
