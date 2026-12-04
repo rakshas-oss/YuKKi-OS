@@ -211,14 +211,24 @@ processes.
 ## macOS worker containment
 
 macOS uses `WasmWorkerSupervisor::new_macos_sandboxed` with
-`MacOsWorkerSandboxLimits`. Each worker receives a private mode-0700
-workspace, finite address-space and CPU-time limits, file-size/file-descriptor
-limits, and a deny-by-default Seatbelt profile before Wasmtime initialization.
-The profile allows the system runtime's read-only paths and the worker
-workspace, permits executable mappings needed by the Wasmtime JIT, and denies
-network access, process creation and executable launching. A missing Seatbelt
-facility, rejected profile, invalid workspace or resource-limit failure rejects
-the worker rather than falling back to the unsandboxed path.
+`MacOsWorkerSandboxLimits`. The supervisor invokes the worker through
+`/usr/bin/sandbox-exec` with a deny-by-default Seatbelt profile before the
+worker executable starts. The profile allows the system runtime's read-only
+paths, the exact worker executable and a private mode-0700 workspace; it permits
+executable mappings needed by the Wasmtime JIT and denies network access,
+process creation and any other executable launch. The worker independently
+applies finite address-space/CPU-time, file-size, file-descriptor and core-dump
+limits before Wasmtime initialization. A missing wrapper, rejected profile,
+invalid workspace or resource-limit failure rejects execution rather than
+falling back to an unsandboxed worker.
+
+Apple currently marks `sandbox-exec` as deprecated; this path is a fail-closed
+compatibility backend for macOS runners that still provide the tool, not a
+claim that it is Apple's preferred long-term API. A future distribution-grade
+macOS host should migrate this worker boundary to a separately signed XPC
+service/helper with App Sandbox entitlements. The sandbox does not restrict the
+YuKKi service process itself, so crawler and broker networking remain outside
+the worker profile.
 
 Example:
 
