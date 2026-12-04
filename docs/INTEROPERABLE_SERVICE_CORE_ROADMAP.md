@@ -1,6 +1,6 @@
 # Interoperable Service Core — YuKKi-OS implementation roadmap
 
-**Status:** implementation roadmap; no transport-security or protocol-negotiation behavior is claimed by this document.
+**Status:** implementation roadmap synchronized to the published v6.25.0 baseline. The dedicated WASM artifact-handoff path now has a native TLS 1.3 client and an opt-in Overhauled mTLS HTTPS listener. This does not add TLS to the ordinary BRK1/BRK2 TCP listener or imply HELLO capability negotiation.
 
 YuKKi-OS owns the Rust control plane: broker client lifecycle, authenticated peer discovery, endpoint policy, task/lifecycle dispatch, handoff sending, and client-side capability enforcement. Overhauled remains authoritative for broker admission, execution, and applied placement.
 
@@ -17,7 +17,7 @@ YuKKi-OS owns the Rust control plane: broker client lifecycle, authenticated pee
 
 - The production broker endpoint uses the BRK1/BRK2 binary framing and WSM1 task/lifecycle payloads; legacy JSON broker APIs are not the current Overhauled listener contract.
 - Broker connections are not automatically protected by the authenticated YuKKi peer mesh.
-- The handoff sender API exists, but the receiver's authenticated transport and transport-identity binding are integration responsibilities.
+- The native `MtlsHandoffTransport` and Overhauled v1.13.0 mTLS HTTPS ingress now provide a dedicated authenticated handoff path with certificate-to-domain and certificate-to-sender binding. It remains separate from BRK1/BRK2. The standalone Linux bootstrap has no activation callback; replay journaling does not persist staged bytes or runtime state.
 - Existing documentation describes optional BRK2 worker directives and locality hints; a request hint is not proof of physical placement.
 - Current discovery is bounded lease-based gossip, not a Kademlia DHT.
 
@@ -58,6 +58,10 @@ The follow-on guard added here runs `cargo metadata --locked` against each check
 
 ### YS2 — Authenticated broker connections
 
+This work package is for the general BRK1/BRK2 broker transport. It is not the
+dedicated WASM handoff HTTPS path, which now has its own TLS 1.3 client and
+optional Overhauled HTTP listener. The BRK listener remains raw TCP.
+
 - Add endpoint-specific mTLS 1.3 client configuration for LAN and WAN profiles, with WAN plaintext refusal.
 - Pin discovered broker identity to the key/certificate fingerprint advertised by authenticated discovery.
 - Treat discovery data as routing metadata, not authorization; reject profile or identity mismatch.
@@ -66,8 +70,15 @@ The follow-on guard added here runs `cargo metadata --locked` against each check
 
 ### YS3 — Handoff and execution lifecycle
 
-- Implement the authenticated handoff transport and receipt verification adapter.
-- Enforce bounded transfer concurrency, total bytes, per-module bytes, chunk sizes, and deadlines before buffering.
+**Implemented in v6.25.0 / Overhauled v1.13.0:** native TLS 1.3
+`MtlsHandoffTransport`, certificate-to-domain/sender binding at the receiver,
+bounded prepare/chunk/activate HTTP routes, and a bounded handoff executor.
+
+**Remaining qualification:** durable staged-artifact and active-runtime state,
+restart-safe multi-process replay semantics, activation callback wiring in the
+standalone Linux bootstrap, and production soak/adversarial deployment tests.
+
+- Keep transfer concurrency, total bytes, per-module bytes, chunk sizes, and deadlines bounded before buffering.
 - Use durable sender/receiver replay state and release staging only after a verified terminal outcome.
 - Keep the WSM1 task/lifecycle contract distinct from executable-artifact handoff.
 - Do not claim multi-tenant isolation until runtime/process isolation exists.
