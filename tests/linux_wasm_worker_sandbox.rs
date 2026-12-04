@@ -7,9 +7,7 @@ use yukkios::wasm_supervisor::{LinuxWorkerSandboxConfig, WasmWorkerConfig, WasmW
 #[tokio::test]
 async fn sandboxed_worker_executes_with_landlock_seccomp_and_cgroup_limits() {
     let Some(cgroup_root) = env::var_os("YUKKI_TEST_CGROUP_ROOT") else {
-        eprintln!(
-            "YUKKI_TEST_CGROUP_ROOT is unset; host sandbox integration is provisioned by CI"
-        );
+        eprintln!("YUKKI_TEST_CGROUP_ROOT is unset; host sandbox integration is provisioned by CI");
         return;
     };
 
