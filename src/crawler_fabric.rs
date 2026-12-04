@@ -22,7 +22,7 @@ use tokio::{
     time::{sleep_until, Instant},
 };
 use uuid::Uuid;
-use url::Url;
+use reqwest::Url;
 
 const MAX_ALLOWED_DOMAINS: usize = 256;
 const MAX_URL_BYTES: usize = 4096;
@@ -574,6 +574,11 @@ fn next_wakeup(config: &CrawlFabricConfig, state: &FabricState) -> Option<Instan
         .values()
         .map(|lease| lease.expires_at)
         .min();
+    // When all worker slots are leased, pending items that are already past
+    // their domain deadline must not cause a zero-duration wake/spin loop.
+    if state.leases.len() >= config.max_inflight {
+        return next;
+    }
     for url in &state.pending {
         let Some(entry) = state.entries.get(url) else {
             continue;
