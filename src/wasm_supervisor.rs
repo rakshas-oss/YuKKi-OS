@@ -10,8 +10,6 @@ use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::os::unix::fs::PermissionsExt;
-#[cfg(target_os = "windows")]
-use std::os::windows::io::AsRawHandle;
 
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -182,8 +180,6 @@ impl WasmWorkerSupervisor {
         sandbox
             .validate()
             .map_err(WasmWorkerError::InvalidConfig)?;
-        crate::windows_worker_sandbox::verify_current_process_appcontainer()
-            .map_err(WasmWorkerError::InvalidConfig)?;
         Ok(Self {
             slots: Arc::new(Semaphore::new(config.max_concurrent_workers)),
             config,
@@ -225,10 +221,10 @@ impl WasmWorkerSupervisor {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 struct WorkerWorkspace(PathBuf);
 
-#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl WorkerWorkspace {
     fn create() -> Result<Self, WasmWorkerError> {
         let path = std::env::temp_dir().join(format!("yukki-wasm-{}", uuid::Uuid::new_v4()));
@@ -250,7 +246,7 @@ impl WorkerWorkspace {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Drop for WorkerWorkspace {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -317,6 +313,7 @@ impl Drop for WorkerCgroup {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 async fn run_worker(
     config: WasmWorkerConfig,
     wasm: Vec<u8>,
@@ -392,21 +389,6 @@ async fn run_worker(
         }
     }
 
-    #[cfg(target_os = "windows")]
-    let _windows_job = match sandbox.as_ref() {
-        Some(WorkerSandboxPolicy::Windows(policy)) => {
-            let process = child.as_raw_handle() as *mut std::ffi::c_void;
-            match crate::windows_worker_sandbox::WindowsWorkerJob::create_and_assign(process, policy) {
-                Ok(job) => Some(job),
-                Err(error) => {
-                    let _ = child.kill().await;
-                    return Err(WasmWorkerError::Process(error));
-                }
-            }
-        }
-        _ => None,
-    };
-
     let mut stdin = child
         .stdin
         .take()
@@ -462,6 +444,101 @@ async fn run_worker(
         )));
     }
     Ok(i32::from_be_bytes(response))
+}
+
+#[cfg(target_os = "windows")]
+async fn run_worker(
+    config: WasmWorkerConfig,
+    wasm: Vec<u8>,
+    sandbox: Option<WorkerSandboxPolicy>,
+) -> Result<i32, WasmWorkerError> {
+    match sandbox {
+        Some(WorkerSandboxPolicy::Windows(policy)) => {
+            let mut child = crate::windows_worker_sandbox::WindowsAppContainerWorker::spawn(
+                &config.executable,
+                &policy,
+            )
+            .map_err(WasmWorkerError::Process)?;
+            let mut stdin = child
+                .take_stdin()
+                .ok_or_else(|| WasmWorkerError::Process("AppContainer worker stdin missing".into()))?;
+            let mut stdout = child
+                .take_stdout()
+                .ok_or_else(|| WasmWorkerError::Process("AppContainer worker stdout missing".into()))?;
+            let header = worker_header(&config, &wasm);
+            stdin.write_all(&header).await
+                .map_err(|error| WasmWorkerError::Process(format!("write worker header: {error}")))?;
+            stdin.write_all(&wasm).await
+                .map_err(|error| WasmWorkerError::Process(format!("write worker module: {error}")))?;
+            drop(stdin);
+
+            let mut response = [0u8; 4];
+            stdout.read_exact(&mut response).await
+                .map_err(|error| WasmWorkerError::Process(format!("AppContainer worker response: {error}")))?;
+            let mut trailing = [0u8; 1];
+            if stdout.read(&mut trailing).await
+                .map_err(|error| WasmWorkerError::Process(format!("AppContainer worker output check: {error}")))? != 0 {
+                return Err(WasmWorkerError::InvalidResponse);
+            }
+            let exit_code = child.wait().await.map_err(WasmWorkerError::Process)?;
+            if exit_code != 0 {
+                return Err(WasmWorkerError::Process(format!("AppContainer worker exited with code {exit_code}")));
+            }
+            Ok(i32::from_be_bytes(response))
+        }
+        None => run_worker_unrestricted_windows(config, wasm).await,
+    }
+}
+
+#[cfg(target_os = "windows")]
+async fn run_worker_unrestricted_windows(
+    config: WasmWorkerConfig,
+    wasm: Vec<u8>,
+) -> Result<i32, WasmWorkerError> {
+    let mut child = Command::new(&config.executable)
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| WasmWorkerError::Process(format!("spawn failed: {error}")))?;
+    let mut stdin = child.stdin.take()
+        .ok_or_else(|| WasmWorkerError::Process("worker stdin missing".into()))?;
+    let mut stdout = child.stdout.take()
+        .ok_or_else(|| WasmWorkerError::Process("worker stdout missing".into()))?;
+    let header = worker_header(&config, &wasm);
+    stdin.write_all(&header).await
+        .map_err(|error| WasmWorkerError::Process(format!("write worker header: {error}")))?;
+    stdin.write_all(&wasm).await
+        .map_err(|error| WasmWorkerError::Process(format!("write worker module: {error}")))?;
+    drop(stdin);
+    let mut response = [0u8; 4];
+    stdout.read_exact(&mut response).await
+        .map_err(|error| WasmWorkerError::Process(format!("worker response failed: {error}")))?;
+    let mut trailing = [0u8; 1];
+    if stdout.read(&mut trailing).await
+        .map_err(|error| WasmWorkerError::Process(format!("worker output check failed: {error}")))? != 0 {
+        return Err(WasmWorkerError::InvalidResponse);
+    }
+    let status = child.wait().await
+        .map_err(|error| WasmWorkerError::Process(format!("worker wait failed: {error}")))?;
+    if !status.success() {
+        return Err(WasmWorkerError::Process(format!("worker exited with status {status}")));
+    }
+    Ok(i32::from_be_bytes(response))
+}
+
+#[cfg(target_os = "windows")]
+fn worker_header(config: &WasmWorkerConfig, wasm: &[u8]) -> [u8; FRAME_HEADER_BYTES] {
+    let digest = Sha256::digest(wasm);
+    let mut header = [0u8; FRAME_HEADER_BYTES];
+    header[..4].copy_from_slice(WORKER_PROTOCOL_MAGIC);
+    header[4] = WORKER_PROTOCOL_VERSION;
+    header[8..16].copy_from_slice(&config.max_fuel.to_be_bytes());
+    header[16..20].copy_from_slice(&(wasm.len() as u32).to_be_bytes());
+    header[20..52].copy_from_slice(&digest);
+    header
 }
 
 #[cfg(test)]
