@@ -1,5 +1,7 @@
 # Distributed crawler frontier and worker scheduling
 
+For empty or initially unseeded dataspaces, see [Empty-dataspace bootstrap](EMPTY_DATASPACE_BOOTSTRAP.md). It specifies manifest-first seeding, opt-in discovery from registered sitemaps/feeds, manifest-only fallback, frontier state distinctions, and bounded retry behavior.
+
 The crawler frontier is an opt-in coordination layer. It is not in the default Crawler::crawl() path. Normal crawling keeps its existing in-process VecDeque, URL HashSet, bounded JoinSet, page semaphore, per-domain request gate, NUMA admission lanes, DNS pinning, robots policy and WASM extraction. It does not acquire a frontier lock, call Overhauled, or serialize a page merely because the feature exists.
 
 ## Ownership
