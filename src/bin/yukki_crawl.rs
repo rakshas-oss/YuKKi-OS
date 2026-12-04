@@ -240,7 +240,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 config.max_links_per_page,
             ),
         )?);
-        for seed in &seeds {
+        for seed in &frontier_seeds {
             frontier.enqueue(seed, 0).await?;
         }
         let mut tasks = tokio::task::JoinSet::new();
@@ -275,7 +275,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             max_total_bytes: config.max_total_bytes,
             ..CrawlFabricConfig::default()
         })?);
-        for seed in &seeds {
+        for seed in &frontier_seeds {
             fabric.enqueue(seed, 0).await?;
         }
 
