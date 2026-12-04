@@ -1,6 +1,6 @@
-# YuKKi-OS v6.23.0 — Security Notes
+# YuKKi-OS v6.24.0 — Security Notes
 
-> Published v6.23.0 baseline (2026-11-28). Research/demo software; do not expose directly to untrusted networks without the deployment controls described here.
+> Published v6.24.0 baseline (2026-12-01). Research/demo software; do not expose directly to untrusted networks without the deployment controls described here.
 
 ## Cryptographic baseline
 
@@ -150,3 +150,22 @@ filesystem sink uses host-generated digest filenames and create-new semantics.
 Neither Wasmtime fuel nor in-process memory limits replace OS process/container
 isolation and outbound network restrictions.
 
+
+
+## Per-worker WebAssembly process containment (6.25.0 candidate)
+
+The supervised worker process is an opt-in isolation boundary, not an implicit property of every Wasmtime call.
+
+- Select the explicit sandbox constructor. WasmWorkerSupervisor::new starts a bounded worker process but does not request the platform OS sandbox. Use new_linux_sandboxed, new_windows_sandboxed or new_macos_sandboxed on the matching target and provision the host policy.
+- Linux requires a dedicated non-root identity and a pre-provisioned delegated cgroup-v2 subtree with finite memory, CPU quota and PID controls. Landlock ABI v1+ and the supported seccomp architecture are required. Missing controls are a hard failure, not a fallback.
+- Windows uses a capability-free AppContainer token and an explicit standard-I/O handle allowlist. Assign the suspended worker to its per-worker Job Object before resume. The job caps process/job memory, applies a hard CPU rate, limits active processes to one and kills the worker on job close. The supervisor remains outside AppContainer.
+- macOS uses a deny-by-default Seatbelt profile. The current launcher relies on /usr/bin/sandbox-exec, which Apple deprecates; it fails closed when unavailable. The configured 64 KiB..=512 MiB memory value bounds Wasmtime guest linear memory only, not total process/JIT RSS. Treat this as a compatibility backend pending a signed XPC helper with App Sandbox entitlements.
+- Across platforms, keep module bytes, fuel, concurrency (1..=64) and wall time (1..=3600 seconds) finite. Saturation rejects admission. Keep secrets and module contents out of logs.
+
+The network-capable crawler/control-plane host remains outside the worker sandbox. Fetch URLs in the host under the existing crawler allowlist, DNS pinning, redirect, pacing and byte policies; pass bounded data to the worker over YKSW IPC. Worker network access is not required for crawler operation.
+
+### Adversarial qualification checklist
+
+Before enabling untrusted workloads, test on the actual OS: denied outbound socket/connect; workspace symlink and traversal attempts; unexpected inherited handles; process creation; oversized and truncated YKSW frames; worker panic/trap; fuel exhaustion; wall-clock timeout; saturation; kill-on-cancel; process reaping; and cleanup after abrupt supervisor exit. Verify both the positive path and each expected denial. Policy-string tests or cross-compilation alone are not evidence of OS enforcement.
+
+The Windows and macOS launchers have native CI tests; the Linux path requires a runner with delegated cgroup-v2 controllers. macOS remains a guest-memory bound only. These notes are not an independent security audit or a guarantee against kernel/runtime vulnerabilities.

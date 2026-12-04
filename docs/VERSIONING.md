@@ -2,19 +2,19 @@
 
 ## Release state
 
-- **Latest published GitHub release:** [v6.23.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.23.0) (published 2026-11-28); no binary assets are manually attached.
-- **Native Cargo package source version:** 6.24.0 (release candidate; not yet published).
-- **OCI image label:** 6.24.0 candidate; registry publication is separate.
+- **Latest published GitHub release:** [v6.24.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.24.0) (published 2026-12-01); no binary assets are manually attached.
+- **Native Cargo package source version:** 6.25.0 (release candidate; not yet published).
+- **OCI image label:** 6.25.0 candidate; registry publication is separate.
 - **Rust toolchain pin:** 1.98.1.
 - **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor, and WASI guest remain independently versioned at 0.1.0.
 - **External package publication:** crates.io is not claimed; GitHub Release publication and registry publication are separate.
 
-The v6.23.0 release is an additive feature release. It advances the native `yukkios` package and OCI image metadata for the native-browser crawler workflow and optional control-plane metric adoption. It does not change the separately versioned 0.1.0 browser/WASI workspace packages. The GitHub tag is published; crates.io and OCI registry publication are not implied.
+The published v6.24.0 release adds the deadline-aware authenticated WASM handoff client contract. It advances the native yukkios package and OCI image metadata while retaining the separately versioned 0.1.0 browser/WASI workspace packages. GitHub tag publication does not imply crates.io or OCI registry publication.
 
 
 
-**Next candidate:** 6.24.0 is being prepared for the deadline-aware authenticated WASM handoff client. The latest published release remains v6.23.0 until the candidate passes the full native, protocol, packaging and cross-repository validation gates and is explicitly released.
+**Next candidate:** 6.25.0 adds explicit OS containment for supervised WASM workers. The latest published release remains v6.24.0 until native Linux/macOS/Windows worker tests, Rust formatting and Clippy, all-target tests, sandbox adversarial tests, packaging and paired cross-repository validation pass.
 
 
 
@@ -22,7 +22,7 @@ The v6.23.0 release is an additive feature release. It advances the native `yukk
 
 ## Version assessment
 
-The published v6.23.0 native package source includes the following additive user-facing capabilities:
+The published v6.24.0 native package source includes the deadline-aware authenticated WASM handoff client contract:
 
 - A dedicated Crawler utility tab in the native Wry browser runtime receives bounded page-completion events from the native crawler.
 - Result hyperlinks open an extractive, text-only page summary in the last active main browsing tab. The summary provides a separate hyperlink to the original HTML; raw HTML is not broadcast to the browser UI.
@@ -31,9 +31,9 @@ The published v6.23.0 native package source includes the following additive user
 
 These are additive native/browser and gateway-surface capabilities and justify a minor version increment from 6.22.x to 6.23.0. No existing YKMC, BRK1, BRK2, NXR1, or WSM1 wire identity is intentionally changed.
 
-### v6.24.0 candidate assessment
+### v6.24.0 published release assessment
 
-The proposed 6.24.0 release is an additive API feature release:
+The published 6.24.0 release is an additive API feature release:
 
 - `HandoffCallContext` supplies one monotonic deadline across prepare, chunk transfer and activation.
 - `HandoffCancellation` is cloneable so callers can request cancellation from another task or thread.
@@ -42,6 +42,18 @@ The proposed 6.24.0 release is an additive API feature release:
 - No existing YKMC, BRK1, BRK2, NXR1 or WSM1 wire identity is changed.
 
 This is cooperative transport-level cancellation, not forcible preemption. The transport implementation must enforce socket-level deadlines and cancellation-aware I/O. The legacy synchronous transport cannot bound an indefinitely blocking implementation. The candidate does not change the independently versioned 0.1.0 browser/WASI workspace packages.
+
+### v6.25.0 candidate assessment
+
+The proposed 6.25.0 release adds opt-in OS process containment for supervised WASM workers:
+
+- Linux requires a dedicated non-root identity, pre-provisioned delegated cgroup-v2 with finite memory/CPU/PID controls, Landlock ABI v1+, and the supported seccomp syscall architecture. The worker is denied network syscalls and confined to a private workspace; missing prerequisites fail closed.
+- Windows launches the worker in a capability-free AppContainer with an explicit inherited-handle allowlist. A per-worker Job Object applies memory and hard CPU-rate limits, a one-process maximum and kill-on-close cleanup. The service supervisor remains outside AppContainer and retains crawler/control-plane networking.
+- macOS applies a deny-by-default Seatbelt profile through /usr/bin/sandbox-exec, denies network and process creation, and restricts writes to the private workspace. Apple deprecates sandbox-exec; the launcher fails closed if it is unavailable. The configured memory ceiling applies to Wasmtime guest linear memory (64 KiB..=512 MiB), not complete host/JIT RSS.
+- Supervisor admission remains bounded: max_concurrent_workers is 1..=64, module bytes and fuel must be finite, and wall time is 1..=3600 seconds. Saturation is rejected rather than queued without bound.
+- Containment is opt-in. WasmWorkerSupervisor::new does not provide the OS sandbox; callers must use the matching new_linux_sandboxed, new_windows_sandboxed or new_macos_sandboxed constructor.
+
+The network-capable crawler/control-plane host is deliberately outside the worker sandbox. Workers receive staged data over bounded YKSW IPC; giving worker code network access is not needed for crawling and would widen the attack surface. YKSW and existing YKMC, BRK1, BRK2, NXR1 and WSM1 identities remain unchanged.
 
 ## Compatibility, privacy, and security boundaries
 
@@ -60,10 +72,10 @@ This is cooperative transport-level cancellation, not forcible preemption. The t
 
 ## Validation record and future release process
 
-The v6.23.0 Git tag and GitHub Release were published on 2026-11-28. The release has no manually attached binary assets. Do not infer that crates.io or GHCR publication occurred. For a future release, repeat the following checks on the exact proposed tag candidate:
+The v6.24.0 Git tag and GitHub Release were published on 2026-12-01. The release has no manually attached binary assets. Do not infer that crates.io or GHCR publication occurred. For a future release, repeat the following checks on the exact proposed tag candidate:
 
 1. Run `bash scripts/check-cargo-lockfiles.sh`, `cargo +1.98.1 metadata --format-version 1 --locked`, `cargo +1.98.1 fmt --all -- --check`, `cargo +1.98.1 test --all-targets --locked`, and strict Clippy on the exact candidate.
-2. Validate standalone crawler-WASM, browser-WASM, browser-runtime, and WASI guest manifests and lockfiles; build all supported native, browser, and WASI targets.
+2. Validate standalone crawler-WASM, browser-WASM, browser-runtime, and WASI guest manifests and lockfiles; build all supported native, browser, and WASI targets, and run native AppContainer/Job Object and macOS Seatbelt worker tests on their matching runners.
 3. Pass Cargo package validation, lockfile integrity, RustSec/license audits, coverage, Docker validation, and supported native Linux/macOS tests.
 4. Exercise crawler domain allowlists, DNS pinning, private/special-address rejection, proxy disablement, redirect refusal, robots fail-closed behavior, pacing, page/crawl budgets, timeouts, concurrency, and YCR1/YCE1 fuel/memory/output caps.
 5. Test browser Crawler utility event ordering, bounded-queue backpressure, hyperlink navigation to the main tab, extractive summary length, original-HTML navigation, and the guarantee that raw HTML is not sent to browser UI components.
@@ -75,7 +87,8 @@ The v6.23.0 Git tag and GitHub Release were published on 2026-11-28. The release
 
 ## Published release history
 
-- v6.24.0 — release candidate only; deadline-aware authenticated WASM handoff client. Not yet tagged or published.
+- v6.25.0 — release candidate only; opt-in Linux Landlock/seccomp/cgroup-v2, Windows AppContainer/Job Object and macOS Seatbelt containment. Not yet tagged or published.
+- v6.24.0 — published 2026-12-01; deadline-aware authenticated WASM handoff client contract. No manually attached binary assets.
 
 
 

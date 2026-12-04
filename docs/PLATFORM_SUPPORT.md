@@ -85,6 +85,18 @@ decode media codecs.
 - Native MSVC builds with optional mbedTLS are supported only when the
   operator supplies compatible Windows mbedTLS libraries and linker settings.
 
+## Optional supervised WASM worker containment
+
+The per-worker OS sandbox is a separate opt-in execution profile; it is not implied by native support for an OS, by Wasmtime guest fuel/memory settings, or by the generic worker-process constructor. Callers must use the platform-specific constructor in WasmWorkerSupervisor and provision the corresponding host policy.
+
+| Host | Enforcement | Qualification caveat |
+|---|---|---|
+| Linux | Non-root worker, delegated cgroup-v2 memory/CPU/PID controls, Landlock filesystem policy, network-denying seccomp and finite rlimits | Requires a runner with delegated cgroup-v2 controllers and supported Landlock/seccomp; missing prerequisites fail closed |
+| Windows/MSVC | Capability-free AppContainer, explicit inherited-handle allowlist, per-worker Job Object memory/CPU/process limits and kill-on-close | Verify actual AppContainer launch and Job Object assignment on a native Windows runner |
+| macOS | Deny-by-default Seatbelt, private writable workspace, network/process-creation denial and finite CPU/file/descriptor limits | Current launcher uses deprecated /usr/bin/sandbox-exec and fails closed if unavailable; configured memory limits Wasmtime guest linear memory, not full host/JIT RSS |
+
+The generic WasmWorkerSupervisor::new constructor does not establish these OS boundaries. The network-capable crawler/control-plane host remains outside the worker sandbox; crawler fetching does not require granting network access to untrusted guest code. See [Supervised WASM worker containment](WASM_WORKER_CONTAINMENT.md) for setup, capacity planning, failure modes and adversarial qualification.
+
 ## Qualification gates
 
 A platform is release-qualified only when its corresponding CI jobs pass:
