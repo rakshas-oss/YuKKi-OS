@@ -1,9 +1,10 @@
 //! macOS Seatbelt confinement for one supervised WASM worker.
 //!
-//! The worker receives a private workspace, bounded guest memory, a CPU
-//! limit, an advisory resident-set ceiling, and a deny-by-default Seatbelt
-//! profile. Network, process creation and access outside runtime read paths
-//! and the workspace are denied.
+//! The worker receives a private workspace, a Wasmtime-enforced guest-memory
+//! ceiling, CPU/file/descriptor limits, and a deny-by-default Seatbelt profile.
+//! macOS does not provide a usable RLIMIT_RSS hard cap; this policy does not
+//! claim to bound the complete host process RSS. Network and process creation
+//! remain denied.
 
 use std::{
     env, fs,
@@ -29,10 +30,12 @@ pub struct MacOsWorkerSandboxLimits {
 
 impl MacOsWorkerSandboxLimits {
     pub fn validate(&self) -> Result<(), MacOsSandboxError> {
-        if self.memory_bytes < 64 * 1024 * 1024 || self.cpu_seconds == 0 || self.cpu_seconds > 3600
+        if !(64 * 1024..=512 * 1024 * 1024).contains(&self.memory_bytes)
+            || self.cpu_seconds == 0
+            || self.cpu_seconds > 3600
         {
             return Err(MacOsSandboxError::InvalidPolicy(
-                "macOS sandbox requires >=64 MiB memory and a finite 1..=3600 second CPU limit"
+                "macOS sandbox requires a 64 KiB..=512 MiB guest-memory limit and a finite 1..=3600 second CPU limit"
                     .into(),
             ));
         }
@@ -139,13 +142,11 @@ fn apply_resource_limits(
 ) -> Result<(), MacOsSandboxError> {
     limits.validate()?;
     let _ = validate_private_workspace(workspace)?;
-    // RLIMIT_DATA constrains allocator-backed data segments on macOS and can
-    // abort Wasmtime while it initializes its compiler/runtime heap. Use the
-    // Darwin RSS hint instead: it asks the kernel to prefer reclaiming from an
-    // over-budget worker under memory pressure without constraining JIT or
-    // guard-region reservations. The hard guest-memory ceiling is enforced by
-    // Wasmtime's StoreLimits before any guest instance is created.
-    set_limit(libc::RLIMIT_RSS, limits.memory_bytes)?;
+    // Darwin's RLIMIT_RSS is not a usable hard memory limit: setrlimit()
+    // returns EINVAL on supported CI runners. The configured memory_bytes
+    // value is propagated to Wasmtime and enforced against guest linear memory
+    // before instantiation. This does not cap host runtime/JIT RSS.
+    let _guest_memory_limit = limits.memory_bytes;
     set_limit(libc::RLIMIT_CPU, limits.cpu_seconds)?;
     set_limit(libc::RLIMIT_FSIZE, 8 * 1024 * 1024)?;
     set_limit(libc::RLIMIT_NOFILE, 64)?;
@@ -192,6 +193,12 @@ mod tests {
         }
         .validate()
         .is_ok());
+        assert!(MacOsWorkerSandboxLimits {
+            memory_bytes: 512 * 1024 * 1024 + 1,
+            cpu_seconds: 60,
+        }
+        .validate()
+        .is_err());
     }
 
     #[test]
