@@ -4,9 +4,11 @@
 >
 > YuKKi-OS is a Rust platform for coordinating peers, streams, and sandboxed workloads. It supplies the control-plane and host-runtime pieces; compatible execution backends can be connected when a workload needs them.
 
-> **Latest published release:** [v6.25.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0) · Published 2026-12-04 UTC. The release has a GitHub source archive but no manually attached binary assets; crates.io and OCI registry publication are separate.
+> **Latest published YuKKi-OS release:** [v6.25.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0) · Published 2026-12-04 UTC. The immutable tag contains 6.24.0 package metadata; it has no manually attached binary assets. crates.io and OCI registry publication are separate.
 >
-> **Unreleased main-branch candidate:** 6.25.1 synchronizes Cargo/OCI metadata and corrects interoperability documentation only. It does not add runtime behavior and has not been tagged or published.
+> **Paired broker release:** [Overhauled v1.14.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.14.0) · Published 2026-12-04 UTC. It includes allocator-verified Linux NUMA placement for generic BRK2 compute payloads; Windows/MSVC and macOS retain explicit fallback/rejection.
+>
+> **Unreleased YuKKi-OS main-branch metadata candidate:** 6.25.1 synchronizes Cargo/OCI metadata and corrects interoperability documentation only. No `v6.25.1` tag or GitHub Release is currently published; this candidate adds no YuKKi runtime behavior.
 
 YuKKi-OS brings together authenticated peer networking, workload coordination, bounded stream processing, WebAssembly execution, spatial and multivariate data paths, and interoperability with the separate [Overhauled](https://github.com/rakshas-oss/overhauled) broker. It is a distributed systems platform—not just an MPMC microkernel.
 
@@ -59,10 +61,10 @@ See [crawler fabric](docs/WASM_CRAWLER.md), [worker containment](docs/WASM_WORKE
 The release tag is a source/version reference; it does not mean that prebuilt binaries or every workspace package are published to a registry. Check the relevant package metadata and [package distribution guide](docs/PACKAGING.md) before choosing an installation path. YuKKi-OS is intended for development, validation, and deployment work; obtain an independent security review appropriate to your threat model before production use.
 
 ## Current baseline
-- **Latest published release:** v6.25.0 (2026-12-04 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0).
+- **Latest published YuKKi-OS release:** v6.25.0 (2026-12-04 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0). The paired broker release is [Overhauled v1.14.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.14.0).
 - **Release assets:** no manually attached binary assets; GitHub source archives are available.
 - **Main-branch package metadata:** root Cargo package and Docker OCI label are 6.25.1 maintenance-candidate metadata; this does not imply crates.io or GHCR publication.
-- **Immutable-tag metadata caveat:** the v6.25.0 tag snapshot itself still contains Cargo/Cargo.lock version 6.24.0 and Docker label 6.24.0. The metadata synchronization to 6.25.0 merged into main after the tag was cut; the tag has not been rewritten.
+- **Immutable-tag metadata caveat:** the v6.25.0 tag snapshot still contains Cargo/Cargo.lock version 6.24.0 and Docker label 6.24.0; the 6.25.0 metadata sync merged after the tag was cut and the tag was not rewritten. The 6.25.1 main-branch metadata is not yet tagged or released.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
@@ -70,7 +72,7 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 
 
 
-**NUMA placement portability:** the first BRK2 payload-memory verifier is in Overhauled on Linux and is limited to generic compute payloads. Windows/MSVC and macOS currently return explicit fallback for `prefer` and reject mandatory `bind`/`interleave`; CPU affinity or topology discovery is not proof of memory placement. See [platform support](docs/PLATFORM_SUPPORT.md) and [BRK2 locality placement](docs/BRK2_LOCALITY_PLACEMENT_V1.md).
+**NUMA placement portability:** [Overhauled v1.14.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.14.0) ships the first BRK2 payload-memory verifier. It is Linux-only and covers generic compute payloads; Windows/MSVC and macOS return explicit fallback for `prefer` and reject mandatory `bind`/`interleave`. CPU affinity or topology discovery is not proof of memory placement. See [platform support](docs/PLATFORM_SUPPORT.md) and [BRK2 locality placement](docs/BRK2_LOCALITY_PLACEMENT_V1.md).
 
 ## What's new in v6.25.0 (published 2026-12-04 UTC)
 
