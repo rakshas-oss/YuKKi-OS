@@ -10,11 +10,17 @@ YuKKi-OS owns the authenticated outbound connection, per-domain transport
 configuration, sender identity binding, bounded HTTP frames and deadlines.
 Overhauled remains the admission and WASM execution authority.
 
-**Integration boundary:** the Overhauled repository currently provides the
-receiver transaction primitives, but not yet the HTTPS listener/routes
-consumed by this adapter. This adapter is therefore a concrete secure client
-transport, not a claim that production end-to-end deployment is already
-operational. The paired receiver service is the required next integration.
+**Integration boundary:** Overhauled v1.13.0 provides the matching opt-in
+TLS 1.3 HTTPS listener for the three routes below. Enable it with
+`BUILD_BROKER=ON`, `ENABLE_WASM_HANDOFF=ON` and
+`ENABLE_WASM_HANDOFF_HTTP=ON`. The listener binds each client-certificate
+SHA-256 fingerprint to one configured tenant and expected Ed25519 sender tuple;
+the receiver independently checks deployment signatures, publisher provenance,
+audience, expiry, replay and digests. The Linux `wasm_handoff_httpd`
+bootstrap intentionally has no runtime activation callback, so it can validate
+and receive handoff work but cannot activate a release by itself. The optional
+replay journal persists consumed nonces, not staged artifact bytes or runtime
+state. See [Overhauled's ingress guide](https://github.com/rakshas-oss/overhauled/blob/main/docs/WASM_HANDOFF_MTLS_HTTP.md).
 
 ## Domain isolation
 
