@@ -320,7 +320,7 @@ fn apply_landlock(workspace: &Path) -> Result<(), LinuxSandboxError> {
 }
 
 fn apply_seccomp() -> Result<(), LinuxSandboxError> {
-    let denied = [
+    let mut denied = vec![
         libc::SYS_socket,
         libc::SYS_socketpair,
         libc::SYS_connect,
@@ -348,6 +348,8 @@ fn apply_seccomp() -> Result<(), LinuxSandboxError> {
         libc::SYS_userfaultfd,
         libc::SYS_keyctl,
     ];
+    #[cfg(target_arch = "x86")]
+    denied.push(libc::SYS_socketcall);
     let mut filter = Vec::with_capacity(denied.len() * 2 + 2);
     filter.push(libc::sock_filter {
         code: (libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16,
