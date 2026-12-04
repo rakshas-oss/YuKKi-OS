@@ -222,7 +222,16 @@ fn set_resource_limits(limits: LinuxWorkerSandboxLimits) -> Result<(), LinuxSand
     Ok(())
 }
 
-fn set_limit(resource: libc::c_int, value: u64) -> Result<(), LinuxSandboxError> {
+fn set_limit<R>(resource: R, value: u64) -> Result<(), LinuxSandboxError>
+where
+    R: TryInto<libc::c_int> + std::fmt::Display + Copy,
+{
+    // glibc exposes RLIMIT_* as an unsigned internal alias, while musl exposes
+    // an integer type. Convert the public constants through a checked boundary
+    // instead of depending on libc's private platform-specific alias.
+    let resource: libc::c_int = resource.try_into().map_err(|_| {
+        LinuxSandboxError::InvalidPolicy("rlimit resource identifier is out of range".into())
+    })?;
     let limit = libc::rlimit {
         rlim_cur: value as libc::rlim_t,
         rlim_max: value as libc::rlim_t,
