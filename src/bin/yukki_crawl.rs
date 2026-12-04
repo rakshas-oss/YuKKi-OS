@@ -305,7 +305,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         // The shared unique-URL ceiling is also the global page-attempt cap;
         // worker count cannot multiply the operator's --max-pages setting.
         let max_unique_urls = config.max_pages.clamp(1, 10_000);
-        let fabric = Arc::new(CrawlerFabric::new(CrawlFabricConfig {
+        let fabric = CrawlerFabric::new(CrawlFabricConfig {
             allowed_domains: config.allowed_domains.clone(),
             max_pending: 4096.min(max_unique_urls),
             max_inflight: config.max_concurrency.min(128),
@@ -315,7 +315,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             per_domain_delay: config.per_domain_delay,
             max_total_bytes: config.max_total_bytes,
             ..CrawlFabricConfig::default()
-        })?);
+        })?;
         fabric.enqueue_batch(&frontier_seeds, 0).await?;
 
         let mut tasks = tokio::task::JoinSet::new();
