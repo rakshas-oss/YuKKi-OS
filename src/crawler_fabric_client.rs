@@ -136,10 +136,15 @@ struct ErrorResponse {
 
 impl OverhauledCrawlFrontierClient {
     pub fn new(config: OverhauledCrawlFrontierConfig) -> Result<Self, CrawlFabricError> {
-        if config.worker_id.trim().is_empty()
-            || config.worker_id.len() > 128
-            || config.tenant.trim().is_empty()
-            || config.tenant.len() > 128
+        let valid_principal = |value: &str| {
+            !value.is_empty()
+                && value.len() <= 128
+                && value.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
+                })
+        };
+        if !valid_principal(&config.worker_id)
+            || !valid_principal(&config.tenant)
             || config.allowed_domains.is_empty()
             || config.allowed_domains.len() > 256
             || config.max_total_bytes == 0
