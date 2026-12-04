@@ -143,7 +143,6 @@ struct FabricState {
 }
 
 struct FrontierEntry {
-    url: String,
     host: String,
     depth: usize,
     attempts: u8,
@@ -387,7 +386,6 @@ impl CrawlerFabric {
             state.entries.insert(
                 url.clone(),
                 FrontierEntry {
-                    url: url.clone(),
                     host,
                     depth,
                     attempts: 0,
@@ -418,32 +416,19 @@ impl CrawlerFabric {
             // race between the state check and the wait.
             notified.as_mut().enable();
             let now = Instant::now();
-            let decision = {
+            let lease = {
                 let mut state = self.inner.state.lock().await;
                 reap_expired(&self.inner.config, &mut state, now);
-
                 if state.leases.len() < self.inner.config.max_inflight {
-                    if let Some(lease) =
-                        take_eligible(&self.inner.config, &mut state, worker_id, now)
-                    {
-                        Some(Ok(Some(lease)))
-                    } else if state.pending.is_empty() && state.leases.is_empty() {
-                        Some(Ok(None))
-                    } else {
-                        Some(Ok(None))
-                    }
-                } else if state.pending.is_empty() && state.leases.is_empty() {
-                    Some(Ok(None))
+                    take_eligible(&self.inner.config, &mut state, worker_id, now)
                 } else {
-                    Some(Ok(None))
+                    None
                 }
             };
 
-            if let Some(result) = decision {
-                if let Some(lease) = result? {
-                    self.inner.changed.notify_one();
-                    return Ok(Some(lease));
-                }
+            if let Some(lease) = lease {
+                self.inner.changed.notify_one();
+                return Ok(Some(lease));
             }
 
             let wake_at = {
