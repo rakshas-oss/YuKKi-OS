@@ -318,7 +318,10 @@ impl CrawlerFabric {
             .leases
             .get(&lease.lease_token)
             .ok_or(CrawlFabricError::InvalidLease)?;
-        if current.url != lease.url || current.worker_id != lease.worker_id {
+        if current.url != lease.url
+            || current.worker_id != lease.worker_id
+            || current.expires_at <= Instant::now()
+        {
             return Err(CrawlFabricError::InvalidLease);
         }
         state.leases.remove(&lease.lease_token);
@@ -347,7 +350,10 @@ impl CrawlerFabric {
             .leases
             .get(&lease.lease_token)
             .ok_or(CrawlFabricError::InvalidLease)?;
-        if current.url != lease.url || current.worker_id != lease.worker_id {
+        if current.url != lease.url
+            || current.worker_id != lease.worker_id
+            || current.expires_at <= Instant::now()
+        {
             return Err(CrawlFabricError::InvalidLease);
         }
         state.leases.remove(&lease.lease_token);
@@ -375,7 +381,10 @@ impl CrawlerFabric {
             .leases
             .get_mut(&lease.lease_token)
             .ok_or(CrawlFabricError::InvalidLease)?;
-        if current.url != lease.url || current.worker_id != lease.worker_id {
+        if current.url != lease.url
+            || current.worker_id != lease.worker_id
+            || current.expires_at <= Instant::now()
+        {
             return Err(CrawlFabricError::InvalidLease);
         }
         current.expires_at = Instant::now() + self.inner.config.lease_ttl;
@@ -425,6 +434,11 @@ impl CrawlerFabric {
 
     pub fn max_links_per_page(&self) -> usize {
         self.inner.config.max_links_per_page
+    }
+
+    /// Suggested heartbeat interval for a worker holding a lease.
+    pub fn lease_renew_interval(&self) -> Duration {
+        (self.inner.config.lease_ttl / 3).max(Duration::from_millis(250))
     }
 
     pub(crate) fn download_budget(&self) -> Arc<AtomicUsize> {
