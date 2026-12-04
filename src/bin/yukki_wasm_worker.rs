@@ -41,15 +41,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err("module digest mismatch".into());
     }
 
-    // Apply host confinement only after the bounded frame and digest are
-    // verified, but before Wasmtime initializes or executes untrusted bytes.
-    if std::env::var_os("YUKKI_WORKER_SANDBOX").is_some() {
-        #[cfg(target_os = "linux")]
-        yukkios::linux_worker_sandbox::apply_from_environment()?;
-        #[cfg(not(target_os = "linux"))]
-        return Err("Linux sandbox requested on a non-Linux host".into());
-    }
-
     let sandbox = RustasmSandbox::with_max_fuel(fuel)
         .map_err(|error| format!("sandbox initialization failed: {error}"))?;
     let result = sandbox

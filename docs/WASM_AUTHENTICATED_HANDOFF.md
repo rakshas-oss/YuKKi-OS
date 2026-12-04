@@ -130,55 +130,17 @@ or a non-zero child exit is rejected. Worker slots are independent of crawler,
 broker and NUMA queue workers.
 
 Build the executable with `cargo build --release --bin yukki_wasm_worker`.
-Configure the supervisor with the absolute path to that executable.
+Configure the supervisor with the absolute path to that executable. This
+component is an execution containment layer, not by itself a complete OS
+sandbox: before running hostile multi-tenant artifacts, launch the worker under
+a dedicated unprivileged UID, deny network access, provide a minimal read-only
+filesystem, and enforce memory/CPU/PID limits with the host's cgroup v2,
+systemd sandbox, container policy or Windows Job Object. Until that deployment
+policy is installed and verified, treat the worker as defense-in-depth and
+keep production activation disabled for untrusted artifacts.
 
-The Linux launcher has an explicit fail-closed mode. Construct it with
-`WasmWorkerSupervisor::new_linux_sandboxed` and a
-`LinuxWorkerSandboxConfig`; the ordinary `new` constructor remains an
-unsandboxed development/test mode and must not be used for hostile multi-tenant
-artifacts. For example:
-
-```rust
-let supervisor = WasmWorkerSupervisor::new_linux_sandboxed(
-    worker_config,
-    LinuxWorkerSandboxConfig {
-        cgroup_root: "/sys/fs/cgroup/yukki-workers".into(),
-        memory_bytes: 512 * 1024 * 1024,
-        cpu_seconds: 60,
-        cpu_quota_micros: 100_000,
-        cpu_period_micros: 100_000,
-        pids_limit: 16,
-    },
-)?;
-```
-
-The host administrator must provision `cgroup_root` as a delegated cgroup-v2
-subtree with the `memory`, `cpu` and `pids` controllers enabled. The
-supervisor creates a unique child cgroup per invocation, writes finite
-`memory.max`, `cpu.max` and `pids.max` limits, moves the child into it
-before sending the request, and kills/cleans the cgroup on teardown. The worker
-verifies that its effective cgroup limits do not exceed the requested policy.
-The service itself must run under a dedicated, non-root OS identity; root
-execution is rejected.
-
-Before Wasmtime initialization, the worker requires Landlock ABI v1 or newer,
-sets `no_new_privs`, applies address-space/CPU/file-size/file-descriptor/core
-rlimits, restricts filesystem access to a private mode-0700 per-invocation
-workspace, and installs seccomp rules denying socket/network operations,
-io_uring, namespace/mount changes, BPF, ptrace and other sensitive syscalls.
-Missing kernel facilities, cgroup controllers, finite limits, workspace
-ownership or permissions cause worker rejection; there is no fallback to the
-unsandboxed path. The worker workspace and cgroup are unique per execution.
-The sandbox does not modify crawler, broker or NUMA worker pools.
-
-This Linux implementation is defense-in-depth, not a proof against kernel
-vulnerabilities or a substitute for host patching and service-account hygiene.
-The legacy unsandboxed constructor remains available for tests and local
-development only. Production activation of untrusted artifacts must use the
-sandboxed constructor. Windows Job Object/restricted-token and macOS sandbox
-profiles remain separate platform work.
-
-Existing adversarial protocol tests remain enabled. Linux sandbox policy
-validation is unit-tested; CI must additionally exercise the actual Landlock,
-seccomp and cgroup path on a runner with a delegated cgroup-v2 subtree before
-the Linux mode is marked production-qualified.
+Tests cover invalid configuration, pre-spawn module rejection and the fixed
+wire-frame layout. The process worker must additionally be exercised in CI
+with a valid module, digest tampering, oversized/trailing input, worker crash,
+slot saturation and deadline termination before this path is considered
+production-qualified.

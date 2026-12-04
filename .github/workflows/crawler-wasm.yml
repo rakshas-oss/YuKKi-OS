@@ -54,19 +54,8 @@ jobs:
         run: |
           cargo metadata --format-version 1 --locked
           cargo metadata --manifest-path crawler-wasm/Cargo.toml --format-version 1 --locked
-      - name: Provision delegated cgroup-v2 subtree for Linux worker sandbox test
-        run: |
-          test -f /sys/fs/cgroup/cgroup.controllers
-          sudo mkdir -p /sys/fs/cgroup/yukki-workers
-          echo "+memory +cpu +pids" | sudo tee /sys/fs/cgroup/cgroup.subtree_control
-          echo "+memory +cpu +pids" | sudo tee /sys/fs/cgroup/yukki-workers/cgroup.subtree_control
-          sudo chown "$(id -u):$(id -g)" /sys/fs/cgroup/yukki-workers
       - name: Test crawler, WASM ABI and all targets
         run: cargo test --all-targets --locked
-      - name: Exercise fail-closed Linux worker sandbox
-        env:
-          YUKKI_TEST_CGROUP_ROOT: /sys/fs/cgroup/yukki-workers
-        run: cargo test --test linux_wasm_worker_sandbox --locked -- --nocapture
       - name: Rust formatting
         run: cargo fmt --all -- --check
       - name: Clippy
