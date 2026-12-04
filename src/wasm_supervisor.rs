@@ -336,9 +336,15 @@ async fn run_worker(
     #[cfg(target_os = "macos")]
     if let Some(WorkerSandboxPolicy::MacOs(_)) = sandbox.as_ref() {
         let workspace = workspace.as_ref().expect("sandbox workspace created");
+        let executable = config
+            .executable
+            .canonicalize()
+            .map_err(|error| WasmWorkerError::InvalidConfig(format!(
+                "resolve macOS worker executable: {error}"
+            )))?;
         let profile = crate::macos_worker_sandbox::seatbelt_profile(
             &workspace.0,
-            &config.executable,
+            &executable,
         )
         .map_err(|error| WasmWorkerError::InvalidConfig(error.to_string()))?;
         let sandbox_exec = PathBuf::from("/usr/bin/sandbox-exec");
@@ -351,7 +357,7 @@ async fn run_worker(
         command
             .arg("-p")
             .arg(profile)
-            .arg(&config.executable)
+            .arg(executable)
             .current_dir(&workspace.0);
     }
     command
