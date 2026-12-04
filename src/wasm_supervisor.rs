@@ -393,6 +393,9 @@ async fn run_worker(
             command
                 .env("YUKKI_WORKER_SANDBOX", "macos-seatbelt-v1")
                 .env("YUKKI_WORKER_WORKSPACE", &workspace.0)
+                // Keep runtime scratch files inside the only writable path
+                // admitted by the Seatbelt profile.
+                .env("TMPDIR", &workspace.0)
                 .env("YUKKI_WORKER_MEMORY_BYTES", policy.memory_bytes.to_string())
                 .env("YUKKI_WORKER_CPU_SECONDS", policy.cpu_seconds.to_string());
         }
