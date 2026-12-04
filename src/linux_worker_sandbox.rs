@@ -222,12 +222,12 @@ fn set_resource_limits(limits: LinuxWorkerSandboxLimits) -> Result<(), LinuxSand
     Ok(())
 }
 
-fn set_limit(resource: libc::__rlimit_resource_t, value: u64) -> Result<(), LinuxSandboxError> {
+fn set_limit(resource: libc::c_int, value: u64) -> Result<(), LinuxSandboxError> {
     let limit = libc::rlimit {
         rlim_cur: value as libc::rlim_t,
         rlim_max: value as libc::rlim_t,
     };
-    if unsafe { libc::setrlimit(resource, &limit) } != 0 {
+    if unsafe { libc::setrlimit(resource as _, &limit) } != 0 {
         return Err(LinuxSandboxError::Setup(format!(
             "setrlimit({resource}) failed: {}",
             std::io::Error::last_os_error()
