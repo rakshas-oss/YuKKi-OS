@@ -713,7 +713,21 @@ fn create_private_workspace(sid: Sid) -> Result<PathBuf, String> {
 fn environment_block(workspace: &Path) -> Result<Vec<u16>, String> {
     let root = std::env::var_os("SystemRoot").ok_or("Windows SystemRoot is unavailable")?;
     let root_path = PathBuf::from(&root);
+    // AppContainer process creation requires LOCALAPPDATA to resolve to the
+    // container's profile directory. Derive it from the workspace we created
+    // beneath <profile>\\Temp\\<worker>, rather than guessing a profile path.
+    let temp_dir = workspace
+        .parent()
+        .filter(|path| path.file_name() == Some(OsStr::new("Temp")))
+        .ok_or("AppContainer workspace is not beneath its Temp directory")?;
+    let profile_root = temp_dir
+        .parent()
+        .ok_or("AppContainer Temp directory has no profile root")?;
     let values = [
+        (
+            "LOCALAPPDATA",
+            profile_root.to_string_lossy().into_owned(),
+        ),
         (
             "PATH",
             root_path.join("System32").to_string_lossy().into_owned(),
@@ -737,6 +751,8 @@ fn environment_block(workspace: &Path) -> Result<Vec<u16>, String> {
     for entry in entries {
         block.extend(wide(&entry));
     }
+    // Each entry already has one UTF-16 NUL; append the second NUL required
+    // to terminate a Unicode CreateProcess environment block.
     block.push(0);
     Ok(block)
 }
@@ -823,6 +839,22 @@ fn verify_appcontainer_token() -> Result<(), String> {
 mod tests {
     use super::*;
     #[test]
+    fn windows_environment_block_supplies_appcontainer_localappdata() {
+        let workspace = PathBuf::from(
+            r"C:\Users\runner\AppData\Local\Packages\YuKKiOS.WasmWorker\AC\Temp\worker",
+        );
+        let block = environment_block(&workspace).expect("valid AppContainer workspace");
+        let decoded = String::from_utf16(&block).expect("valid UTF-16 environment block");
+
+        assert!(decoded.contains(
+            "LOCALAPPDATA=C:\\Users\\runner\\AppData\\Local\\Packages\\YuKKiOS.WasmWorker\\AC\\0"
+        ));
+        assert!(decoded.contains(
+            "TEMP=C:\\Users\\runner\\AppData\\Local\\Packages\\YuKKiOS.WasmWorker\\AC\\Temp\\worker\\0"
+        ));
+        assert!(block.ends_with(&[0, 0]));
+    }
+
     fn windows_policy_rejects_unbounded_limits() {
         assert!(WindowsWorkerSandboxConfig {
             memory_bytes: 1,
