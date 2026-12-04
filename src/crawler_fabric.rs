@@ -315,6 +315,9 @@ impl CrawlerFabric {
         loop {
             let notified = self.inner.changed.notified();
             tokio::pin!(notified);
+            // Register before inspecting state so enqueue/complete cannot
+            // race between the state check and the wait.
+            notified.as_mut().enable();
             let now = Instant::now();
             let decision = {
                 let mut state = self.inner.state.lock().await;
@@ -415,7 +418,10 @@ impl CrawlerFabric {
         if !matches!(&entry.status, EntryStatus::Leased(token) if token == &lease.lease_token) {
             return Err(CrawlFabricError::InvalidLease);
         }
-        if retryable && entry.attempts < self.inner.config.max_attempts {
+        if retryable
+            && entry.attempts < self.inner.config.max_attempts
+            && state.pending.len() < self.inner.config.max_pending
+        {
             entry.status = EntryStatus::Pending;
             state.pending.push_back(lease.url.clone());
         } else {
