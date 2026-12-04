@@ -12,8 +12,8 @@ use uuid::Uuid;
 use yukkios::{
     crawler::{merge_crawl_reports, Crawler, CrawlerConfig, CrawlerExecutionOutputSink},
     crawler_data_exec::{CrawlerDataExecutor, DEFAULT_DATA_EXEC_FUEL},
-    CrawlFrontierApi, CrawlFabricConfig, CrawlerFabric,
-    OverhauledCrawlFrontierClient, OverhauledCrawlFrontierConfig,
+    CrawlFabricConfig, CrawlFrontierApi, CrawlerFabric, OverhauledCrawlFrontierClient,
+    OverhauledCrawlFrontierConfig,
 };
 
 struct DirectoryOutputSink {
@@ -143,7 +143,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 fabric_workers = Some(value(&mut args, "--fabric-workers")?.parse::<usize>()?)
             }
             "--coordinator-url" => coordinator_url = Some(value(&mut args, "--coordinator-url")?),
-            "--coordinator-identity" => coordinator_identity = Some(value(&mut args, "--coordinator-identity")?),
+            "--coordinator-identity" => {
+                coordinator_identity = Some(value(&mut args, "--coordinator-identity")?)
+            }
             "--coordinator-ca" => coordinator_ca = Some(value(&mut args, "--coordinator-ca")?),
             "--tenant" => tenant = Some(value(&mut args, "--tenant")?),
             "--worker-id" => worker_id = Some(value(&mut args, "--worker-id")?),
@@ -194,19 +196,25 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Err("--coordinator-url, --coordinator-identity, --coordinator-ca, --tenant and --worker-id must be supplied together".into());
     }
     if frontier_seed_only && frontier_worker_only {
-        return Err("--frontier-seed-only and --frontier-worker-only are mutually exclusive".into());
+        return Err(
+            "--frontier-seed-only and --frontier-worker-only are mutually exclusive".into(),
+        );
     }
     if frontier_worker_only && !seeds.is_empty() {
         return Err("--frontier-worker-only cannot be combined with --seed; seed the shared frontier separately".into());
     }
     if (frontier_seed_only || frontier_worker_only) && !remote_requested {
-        return Err("frontier seed/worker phases require the Overhauled coordinator options".into());
+        return Err(
+            "frontier seed/worker phases require the Overhauled coordinator options".into(),
+        );
     }
     if frontier_seed_only && fabric_workers.is_some() {
         return Err("--frontier-seed-only does not start workers; omit --fabric-workers".into());
     }
     if seeds.is_empty() && !frontier_worker_only {
-        return Err("at least one --seed URL is required unless --frontier-worker-only is used".into());
+        return Err(
+            "at least one --seed URL is required unless --frontier-worker-only is used".into(),
+        );
     }
     let extractor_wasm = fs::read(&wasm_path)?;
     let crawler = Crawler::new(config.clone(), &extractor_wasm)?;
@@ -227,7 +235,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
 
     let remote_frontier = if remote_requested {
-        let identity = fs::read(coordinator_identity.as_ref().expect("validated remote config"))?;
+        let identity = fs::read(
+            coordinator_identity
+                .as_ref()
+                .expect("validated remote config"),
+        )?;
         let ca = fs::read(coordinator_ca.as_ref().expect("validated remote config"))?;
         Some(Arc::new(OverhauledCrawlFrontierClient::new(
             OverhauledCrawlFrontierConfig::new(
@@ -247,7 +259,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     if frontier_seed_only {
-        let frontier = remote_frontier.as_ref().expect("remote frontier was validated");
+        let frontier = remote_frontier
+            .as_ref()
+            .expect("remote frontier was validated");
         frontier.enqueue_batch(&frontier_seeds, 0).await?;
         println!(
             "Frontier seeded: submitted={} coordinator={}",
@@ -286,7 +300,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         report
     } else if remote_requested {
         let workers = fabric_workers.unwrap_or(config.max_concurrency);
-        let frontier = remote_frontier.as_ref().expect("remote frontier was validated").clone();
+        let frontier = remote_frontier
+            .as_ref()
+            .expect("remote frontier was validated")
+            .clone();
         if !frontier_worker_only {
             frontier.enqueue_batch(&frontier_seeds, 0).await?;
         }
