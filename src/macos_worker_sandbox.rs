@@ -47,7 +47,11 @@ pub fn seatbelt_profile(
     let workspace = validate_private_workspace(workspace)?;
     let executable = executable
         .canonicalize()
-        .map_err(|error| MacOsSandboxError::Setup(format!("canonicalize worker executable: {error}")))?;
+        .map_err(|error| {
+            MacOsSandboxError::Setup(format!(
+                "canonicalize worker executable: {error}"
+            ))
+        })?;
     let workspace_text = safe_profile_path(&workspace)?;
     let executable_text = safe_profile_path(&executable)?;
 
