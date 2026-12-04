@@ -327,7 +327,12 @@ impl WindowsAppContainerWorker {
 }
 impl Drop for WindowsAppContainerWorker {
     fn drop(&mut self) {
-        self.job.close(); // KILL_ON_JOB_CLOSE kills the worker on cancellation.
+        self.job.close(); // KILL_ON_JOB_CLOSE terminates the worker on cancellation.
+        if !self.process.raw().is_null() {
+            // Wait for process teardown before deleting the staged executable;
+            // Windows may otherwise keep its image file locked.
+            unsafe { WaitForSingleObject(self.process.raw(), INFINITE) };
+        }
         self.process.close();
     }
 }
