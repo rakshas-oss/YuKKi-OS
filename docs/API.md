@@ -40,6 +40,8 @@ documented in [MULTIVARIATE_STREAM_INGEST.md](MULTIVARIATE_STREAM_INGEST.md).
 
 ## Bounded WASM crawler API
 
+For opt-in multi-worker operation, see [Distributed crawler frontier](DISTRIBUTED_CRAWLER_FABRIC.md). The normal Crawler::crawl() path remains local and unchanged; remote workers use the separately authenticated Overhauled lease API.
+
 The optional `yukkios::crawler` module exposes the native crawler library,
 and the `yukki_crawl` binary provides the operator-facing CLI. A standalone
 no-std `crawler-wasm` crate implements the YCR1 HTML title/link extraction
