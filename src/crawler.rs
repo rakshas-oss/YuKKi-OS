@@ -5,7 +5,7 @@
 
 use crate::{
     crawler_data_exec::CrawlerDataExecutor,
-    crawler_fabric::{CrawlFabricApi, CrawlFabricError},
+    crawler_fabric::{CrawlFrontierApi, CrawlFabricError},
     crawler_wasm::{CrawlerWasmError, WasmHtmlExtractor, MAX_CRAWLER_INPUT_BYTES},
     page_memory::PageBuffer,
 };
