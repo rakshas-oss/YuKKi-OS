@@ -1,4 +1,24 @@
-## v6.24.0 (release candidate; not yet published)
+## v6.25.0 (release candidate; not yet published)
+
+### Cross-platform supervised WASM worker containment
+
+- Add per-worker containment paths for Linux (Landlock, network-denying seccomp and delegated cgroup-v2), Windows (capability-free AppContainer and Job Object), and macOS (deny-by-default Seatbelt).
+- Keep the network-capable YuKKi-OS supervisor outside the worker boundary. Crawler fetches and gateway operations remain in the host; workers use bounded YKSW IPC and are not granted network capabilities.
+- Require the platform-specific new_*_sandboxed constructor. The generic WasmWorkerSupervisor::new remains a bounded process runner without this OS containment guarantee.
+- Fail closed when controls are unavailable or cannot be installed. Linux requires pre-provisioned finite cgroup-v2 delegation and supported Landlock/seccomp; Windows must assign the suspended worker to its Job Object before resume; macOS refuses unsandboxed fallback if /usr/bin/sandbox-exec is unavailable.
+- Document actual resource semantics: Windows Job Object caps memory and CPU rate; Linux enforces cgroup/rlimit controls; macOS caps Wasmtime guest linear memory but not complete host/JIT RSS. sandbox-exec is deprecated by Apple and is a compatibility backend pending an XPC/App Sandbox migration.
+- Restore cargo test --all-targets --locked in both main Rust test workflows; this candidate does not narrow pre-existing all-target validation.
+
+### Adversarial and compatibility boundary
+
+- Exercise real OS launch enforcement, not only policy-string tests. Invalid policy, denied capability, process-start failure, malformed or truncated YKSW IPC, output overflow, timeout and cleanup failure must fail without retrying unsandboxed.
+- Host-side crawler networking and worker networking are separate policies. Worker network denial does not replace host egress allowlists or external DDoS mitigation.
+- Preserve YKSW framing and existing YKMC, BRK1/BRK2, NXR1 and WSM1 identities.
+- No release tag, binary publication, crates.io upload or OCI registry push is implied.
+
+---
+
+## v6.24.0 (published 2026-12-01)
 
 ### Deadline-aware authenticated WASM handoff
 
@@ -12,7 +32,7 @@
 
 - Existing YKMC, BRK1/BRK2, NXR1 and WSM1 wire identities remain unchanged.
 - This release adds a deadline-aware client contract, not a production transport implementation or hard process preemption. Production adapters must provide authenticated transport, finite socket deadlines and cancellation-aware I/O.
-- The 6.24.0 package version is a release candidate only. No tag, GitHub Release, crates.io publication or OCI registry publication is implied.
+- The v6.24.0 Git tag and GitHub Release were published on 2026-12-01. No manually attached binary assets are claimed; crates.io and OCI registry publication remain separate.
 
 ---
 
