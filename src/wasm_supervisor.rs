@@ -225,10 +225,10 @@ impl WasmWorkerSupervisor {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 struct WorkerWorkspace(PathBuf);
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 impl WorkerWorkspace {
     fn create() -> Result<Self, WasmWorkerError> {
         let path = std::env::temp_dir().join(format!("yukki-wasm-{}", uuid::Uuid::new_v4()));
@@ -236,6 +236,7 @@ impl WorkerWorkspace {
             .map_err(|error| {
                 WasmWorkerError::Process(format!("create worker workspace: {error}"))
             })?;
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
             .map_err(|error| {
                 WasmWorkerError::Process(format!("secure worker workspace: {error}"))
@@ -249,7 +250,7 @@ impl WorkerWorkspace {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 impl Drop for WorkerWorkspace {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
