@@ -489,28 +489,48 @@ async fn run_worker(
             .map_err(WasmWorkerError::Process)?;
             let mut stdin = child
                 .take_stdin()
-                .ok_or_else(|| WasmWorkerError::Process("AppContainer worker stdin missing".into()))?;
+                .ok_or_else(|| {
+                    WasmWorkerError::Process("AppContainer worker stdin missing".into())
+                })?;
             let mut stdout = child
                 .take_stdout()
-                .ok_or_else(|| WasmWorkerError::Process("AppContainer worker stdout missing".into()))?;
+                .ok_or_else(|| {
+                    WasmWorkerError::Process("AppContainer worker stdout missing".into())
+                })?;
             let header = worker_header(&config, &wasm);
             stdin.write_all(&header).await
-                .map_err(|error| WasmWorkerError::Process(format!("write worker header: {error}")))?;
+                .map_err(|error| {
+                    WasmWorkerError::Process(format!("write worker header: {error}"))
+                })?;
             stdin.write_all(&wasm).await
-                .map_err(|error| WasmWorkerError::Process(format!("write worker module: {error}")))?;
+                .map_err(|error| {
+                    WasmWorkerError::Process(format!("write worker module: {error}"))
+                })?;
             drop(stdin);
 
             let mut response = [0u8; 4];
             stdout.read_exact(&mut response).await
-                .map_err(|error| WasmWorkerError::Process(format!("AppContainer worker response: {error}")))?;
+                .map_err(|error| {
+                    WasmWorkerError::Process(format!("AppContainer worker response: {error}"))
+                })?;
             let mut trailing = [0u8; 1];
-            if stdout.read(&mut trailing).await
-                .map_err(|error| WasmWorkerError::Process(format!("AppContainer worker output check: {error}")))? != 0 {
+            if stdout
+                .read(&mut trailing)
+                .await
+                .map_err(|error| {
+                    WasmWorkerError::Process(format!(
+                        "AppContainer worker output check: {error}"
+                    ))
+                })?
+                != 0
+            {
                 return Err(WasmWorkerError::InvalidResponse);
             }
             let exit_code = child.wait().await.map_err(WasmWorkerError::Process)?;
             if exit_code != 0 {
-                return Err(WasmWorkerError::Process(format!("AppContainer worker exited with code {exit_code}")));
+                return Err(WasmWorkerError::Process(format!(
+                    "AppContainer worker exited with code {exit_code}"
+                )));
             }
             Ok(i32::from_be_bytes(response))
         }
@@ -545,8 +565,14 @@ async fn run_worker_unrestricted_windows(
     stdout.read_exact(&mut response).await
         .map_err(|error| WasmWorkerError::Process(format!("worker response failed: {error}")))?;
     let mut trailing = [0u8; 1];
-    if stdout.read(&mut trailing).await
-        .map_err(|error| WasmWorkerError::Process(format!("worker output check failed: {error}")))? != 0 {
+    if stdout
+        .read(&mut trailing)
+        .await
+        .map_err(|error| {
+            WasmWorkerError::Process(format!("worker output check failed: {error}"))
+        })?
+        != 0
+    {
         return Err(WasmWorkerError::InvalidResponse);
     }
     let status = child.wait().await
