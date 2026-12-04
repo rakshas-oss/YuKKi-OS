@@ -8,8 +8,10 @@
 
 use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(target_os = "windows")]
+use std::os::windows::io::AsRawHandle;
 
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -108,10 +110,20 @@ impl LinuxWorkerSandboxConfig {
 /// Bounded worker-process pool. Each call starts a fresh process so a trap,
 /// panic, allocator failure or poisoned runtime cannot contaminate another
 /// deployment. No broker/crawler executor is used for this work.
+#[derive(Clone)]
+enum WorkerSandboxPolicy {
+    #[cfg(target_os = "linux")]
+    Linux(LinuxWorkerSandboxConfig),
+    #[cfg(target_os = "windows")]
+    Windows(crate::windows_worker_sandbox::WindowsWorkerSandboxConfig),
+    #[cfg(target_os = "macos")]
+    MacOs(crate::macos_worker_sandbox::MacOsWorkerSandboxLimits),
+}
+
 pub struct WasmWorkerSupervisor {
     config: WasmWorkerConfig,
     slots: Arc<Semaphore>,
-    linux_sandbox: Option<LinuxWorkerSandboxConfig>,
+    sandbox: Option<WorkerSandboxPolicy>,
 }
 
 impl WasmWorkerSupervisor {
@@ -120,7 +132,7 @@ impl WasmWorkerSupervisor {
         Ok(Self {
             slots: Arc::new(Semaphore::new(config.max_concurrent_workers)),
             config,
-            linux_sandbox: None,
+            sandbox: None,
         })
     }
 
@@ -137,7 +149,45 @@ impl WasmWorkerSupervisor {
         Ok(Self {
             slots: Arc::new(Semaphore::new(config.max_concurrent_workers)),
             config,
-            linux_sandbox: Some(sandbox),
+            sandbox: Some(WorkerSandboxPolicy::Linux(sandbox)),
+        })
+    }
+
+    /// Construct a supervisor that requires macOS Seatbelt confinement and
+    /// finite memory/CPU limits for each worker.
+    #[cfg(target_os = "macos")]
+    pub fn new_macos_sandboxed(
+        config: WasmWorkerConfig,
+        sandbox: crate::macos_worker_sandbox::MacOsWorkerSandboxLimits,
+    ) -> Result<Self, WasmWorkerError> {
+        config.validate()?;
+        sandbox
+            .validate()
+            .map_err(|error| WasmWorkerError::InvalidConfig(error.to_string()))?;
+        Ok(Self {
+            slots: Arc::new(Semaphore::new(config.max_concurrent_workers)),
+            config,
+            sandbox: Some(WorkerSandboxPolicy::MacOs(sandbox)),
+        })
+    }
+
+    /// Construct a supervisor under a capability-free Windows AppContainer.
+    /// The worker inherits that token and receives per-worker Job Object caps.
+    #[cfg(target_os = "windows")]
+    pub fn new_windows_sandboxed(
+        config: WasmWorkerConfig,
+        sandbox: crate::windows_worker_sandbox::WindowsWorkerSandboxConfig,
+    ) -> Result<Self, WasmWorkerError> {
+        config.validate()?;
+        sandbox
+            .validate()
+            .map_err(WasmWorkerError::InvalidConfig)?;
+        crate::windows_worker_sandbox::verify_current_process_appcontainer()
+            .map_err(WasmWorkerError::InvalidConfig)?;
+        Ok(Self {
+            slots: Arc::new(Semaphore::new(config.max_concurrent_workers)),
+            config,
+            sandbox: Some(WorkerSandboxPolicy::Windows(sandbox)),
         })
     }
 
@@ -162,7 +212,7 @@ impl WasmWorkerSupervisor {
             .map_err(|_| WasmWorkerError::Saturated)?;
 
         let config = self.config.clone();
-        let sandbox = self.linux_sandbox.clone();
+        let sandbox = self.sandbox.clone();
         let bytes = wasm.to_vec();
         let operation = async move {
             let _permit: OwnedSemaphorePermit = permit;
@@ -269,25 +319,20 @@ impl Drop for WorkerCgroup {
 async fn run_worker(
     config: WasmWorkerConfig,
     wasm: Vec<u8>,
-    sandbox: Option<LinuxWorkerSandboxConfig>,
+    sandbox: Option<WorkerSandboxPolicy>,
 ) -> Result<i32, WasmWorkerError> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     let workspace = if sandbox.is_some() {
         Some(WorkerWorkspace::create()?)
     } else {
         None
     };
+
     #[cfg(target_os = "linux")]
     let cgroup = match sandbox.as_ref() {
-        Some(policy) => Some(WorkerCgroup::create(policy)?),
-        None => None,
+        Some(WorkerSandboxPolicy::Linux(policy)) => Some(WorkerCgroup::create(policy)?),
+        _ => None,
     };
-    #[cfg(not(target_os = "linux"))]
-    if sandbox.is_some() {
-        return Err(WasmWorkerError::InvalidConfig(
-            "Linux worker sandbox requested on a non-Linux host".into(),
-        ));
-    }
 
     let mut command = Command::new(&config.executable);
     command
@@ -296,29 +341,45 @@ async fn run_worker(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    #[cfg(target_os = "linux")]
-    if let (Some(policy), Some(workspace)) = (sandbox.as_ref(), workspace.as_ref()) {
-        command
-            .env("YUKKI_WORKER_SANDBOX", "linux-landlock-seccomp-v1")
-            .env("YUKKI_WORKER_WORKSPACE", &workspace.0)
-            .env(
-                "YUKKI_WORKER_MEMORY_BYTES",
-                policy.memory_bytes.to_string(),
-            )
-            .env("YUKKI_WORKER_CPU_SECONDS", policy.cpu_seconds.to_string())
-            .env(
-                "YUKKI_WORKER_CPU_QUOTA_US",
-                policy.cpu_quota_micros.to_string(),
-            )
-            .env(
-                "YUKKI_WORKER_CPU_PERIOD_US",
-                policy.cpu_period_micros.to_string(),
-            )
-            .env("YUKKI_WORKER_PIDS_LIMIT", policy.pids_limit.to_string());
+
+    match sandbox.as_ref() {
+        #[cfg(target_os = "linux")]
+        Some(WorkerSandboxPolicy::Linux(policy)) => {
+            let workspace = workspace.as_ref().expect("sandbox workspace created");
+            command
+                .env("YUKKI_WORKER_SANDBOX", "linux-landlock-seccomp-v1")
+                .env("YUKKI_WORKER_WORKSPACE", &workspace.0)
+                .env("YUKKI_WORKER_MEMORY_BYTES", policy.memory_bytes.to_string())
+                .env("YUKKI_WORKER_CPU_SECONDS", policy.cpu_seconds.to_string())
+                .env("YUKKI_WORKER_CPU_QUOTA_US", policy.cpu_quota_micros.to_string())
+                .env("YUKKI_WORKER_CPU_PERIOD_US", policy.cpu_period_micros.to_string())
+                .env("YUKKI_WORKER_PIDS_LIMIT", policy.pids_limit.to_string());
+        }
+        #[cfg(target_os = "windows")]
+        Some(WorkerSandboxPolicy::Windows(policy)) => {
+            let workspace = workspace.as_ref().expect("sandbox workspace created");
+            command
+                .env("YUKKI_WORKER_SANDBOX", "windows-appcontainer-job-v1")
+                .env("YUKKI_WORKER_WORKSPACE", &workspace.0)
+                .env("YUKKI_WORKER_MEMORY_BYTES", policy.memory_bytes.to_string())
+                .env("YUKKI_WORKER_CPU_RATE_PERCENT", policy.cpu_rate_percent.to_string());
+        }
+        #[cfg(target_os = "macos")]
+        Some(WorkerSandboxPolicy::MacOs(policy)) => {
+            let workspace = workspace.as_ref().expect("sandbox workspace created");
+            command
+                .env("YUKKI_WORKER_SANDBOX", "macos-seatbelt-v1")
+                .env("YUKKI_WORKER_WORKSPACE", &workspace.0)
+                .env("YUKKI_WORKER_MEMORY_BYTES", policy.memory_bytes.to_string())
+                .env("YUKKI_WORKER_CPU_SECONDS", policy.cpu_seconds.to_string());
+        }
+        None => {}
     }
+
     let mut child = command
         .spawn()
         .map_err(|error| WasmWorkerError::Process(format!("spawn failed: {error}")))?;
+
     #[cfg(target_os = "linux")]
     if let Some(cgroup) = cgroup.as_ref() {
         let pid = child
@@ -329,6 +390,21 @@ async fn run_worker(
             return Err(error);
         }
     }
+
+    #[cfg(target_os = "windows")]
+    let _windows_job = match sandbox.as_ref() {
+        Some(WorkerSandboxPolicy::Windows(policy)) => {
+            let process = child.as_raw_handle() as *mut std::ffi::c_void;
+            match crate::windows_worker_sandbox::WindowsWorkerJob::create_and_assign(process, policy) {
+                Ok(job) => Some(job),
+                Err(error) => {
+                    let _ = child.kill().await;
+                    return Err(WasmWorkerError::Process(error));
+                }
+            }
+        }
+        _ => None,
+    };
 
     let mut stdin = child
         .stdin
