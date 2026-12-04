@@ -239,6 +239,11 @@ impl OverhauledCrawlFrontierClient {
             .await
             .map_err(|error| CrawlFabricError::Transport(error.to_string()))?;
         let status = response.status();
+        if response.content_length().map_or(true, |length| length > MAX_RESPONSE_BYTES as u64) {
+            return Err(CrawlFabricError::Transport(
+                "coordinator response is missing Content-Length or exceeds 16 KiB".into(),
+            ));
+        }
         let bytes = response
             .bytes()
             .await
