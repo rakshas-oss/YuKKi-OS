@@ -33,6 +33,12 @@ The Job Object enforces per-process and job memory ceilings, a hard CPU-rate cap
 
 The launcher constructs a deny-by-default Seatbelt profile and invokes /usr/bin/sandbox-exec before the worker begins executing. The profile permits the executable/runtime read paths and private workspace writes, denies network access and process creation, and uses finite CPU-time, file-size (8 MiB), descriptor (64) and core-dump limits. The worker must use the private workspace for temporary files.
 
+All YuKKi-OS Wasmtime engine constructors use the shared
+`src/wasmtime_config.rs` helper. On macOS this keeps the trap-handler backend
+consistent across engines in one process; do not create a second engine with a
+conflicting `macos_use_mach_ports` setting. This avoids process-global trap
+handler configuration conflicts.
+
 Apple deprecates sandbox-exec. The current implementation is a compatibility backend and fails closed if the executable is unavailable; do not silently fall back to a plain process. Plan migration to a signed XPC helper with App Sandbox entitlements for long-lived platform support.
 
 **Memory caveat:** Darwin's RLIMIT_RSS is not a usable hard memory cap in this implementation. The configured memory value (64 KiB..=512 MiB) is passed into Wasmtime and limits guest linear memory; it does not cap the worker's full host process RSS, JIT code, allocator metadata or all runtime overhead. Keep the process under an independent service-level memory budget and do not describe the current macOS worker as having a hard host-memory ceiling.
@@ -68,4 +74,4 @@ Record non-sensitive per-execution metadata: worker policy/backend, module diges
 
 ## Release and compatibility boundary
 
-This document describes the 6.25.0 release candidate. Existing YKSW, YKMC, BRK1/BRK2, NXR1 and WSM1 wire identities are unchanged. The worker boundary is opt-in and not a substitute for a separate tenant/VM boundary, independent security review, current kernel/runtime patching or adversarial verification on the actual host OS. The macOS Seatbelt backend is transitional.
+This document describes the published v6.25.0 baseline. Existing YKSW, YKMC, BRK1/BRK2, NXR1 and WSM1 wire identities are unchanged. The worker boundary is opt-in and not a substitute for a separate tenant/VM boundary, independent security review, current kernel/runtime patching or adversarial verification on the actual host OS. The macOS Seatbelt `sandbox-exec` backend is transitional and deprecated by Apple; the implementation fails closed if it is unavailable. On macOS the configured memory limit applies to Wasmtime guest linear memory, not total process RSS or JIT/runtime allocations.
