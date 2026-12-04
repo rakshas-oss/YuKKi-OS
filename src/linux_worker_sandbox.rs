@@ -167,10 +167,9 @@ fn apply(workspace: &Path, limits: LinuxWorkerSandboxLimits) -> Result<(), Linux
 }
 
 fn verify_cgroup_v2(limits: LinuxWorkerSandboxLimits) -> Result<(), LinuxSandboxError> {
-    let cgroups = fs::read_to_string("/proc/self/cgroup")
-        .map_err(|error| {
-            LinuxSandboxError::Unsupported(format!("cgroup-v2 membership: {error}"))
-        })?;
+    let cgroups = fs::read_to_string("/proc/self/cgroup").map_err(|error| {
+        LinuxSandboxError::Unsupported(format!("cgroup-v2 membership: {error}"))
+    })?;
     let relative = cgroups
         .lines()
         .find_map(|line| line.strip_prefix("0::"))
@@ -206,15 +205,12 @@ fn verify_cgroup_v2(limits: LinuxWorkerSandboxLimits) -> Result<(), LinuxSandbox
 fn read_limit(path: &Path) -> Result<u64, LinuxSandboxError> {
     let value = fs::read_to_string(path)
         .map_err(|error| LinuxSandboxError::Unsupported(format!("{}: {error}", path.display())))?;
-    value
-        .trim()
-        .parse::<u64>()
-        .map_err(|_| {
-            LinuxSandboxError::Unsupported(format!(
-                "{} must contain a finite numeric limit",
-                path.display()
-            ))
-        })
+    value.trim().parse::<u64>().map_err(|_| {
+        LinuxSandboxError::Unsupported(format!(
+            "{} must contain a finite numeric limit",
+            path.display()
+        ))
+    })
 }
 
 fn set_resource_limits(limits: LinuxWorkerSandboxLimits) -> Result<(), LinuxSandboxError> {
@@ -226,10 +222,7 @@ fn set_resource_limits(limits: LinuxWorkerSandboxLimits) -> Result<(), LinuxSand
     Ok(())
 }
 
-fn set_limit(
-    resource: libc::__rlimit_resource_t,
-    value: u64,
-) -> Result<(), LinuxSandboxError> {
+fn set_limit(resource: libc::__rlimit_resource_t, value: u64) -> Result<(), LinuxSandboxError> {
     let limit = libc::rlimit {
         rlim_cur: value as libc::rlim_t,
         rlim_max: value as libc::rlim_t,
