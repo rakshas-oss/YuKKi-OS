@@ -63,7 +63,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             return Err("macOS sandbox requested on a non-macOS host".into());
         }
         Ok(_) => return Err("unknown worker sandbox policy".into()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(std::env::VarError::NotPresent) => {}
         Err(error) => return Err(format!("read worker sandbox policy: {error}").into()),
     }
 
