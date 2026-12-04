@@ -196,6 +196,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if frontier_seed_only && frontier_worker_only {
         return Err("--frontier-seed-only and --frontier-worker-only are mutually exclusive".into());
     }
+    if frontier_worker_only && !seeds.is_empty() {
+        return Err("--frontier-worker-only cannot be combined with --seed; seed the shared frontier separately".into());
+    }
     if (frontier_seed_only || frontier_worker_only) && !remote_requested {
         return Err("frontier seed/worker phases require the Overhauled coordinator options".into());
     }
@@ -214,6 +217,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if let Some(workers) = fabric_workers {
         if !(1..=128).contains(&workers) {
             return Err("--fabric-workers must be in 1..=128".into());
+        }
+        if workers > config.max_concurrency {
+            return Err("--fabric-workers cannot exceed --concurrency; avoid leasing pages faster than this node can fetch them".into());
         }
     }
     if (fabric_workers.is_some() || remote_requested) && execute_wasm_path.is_some() {
