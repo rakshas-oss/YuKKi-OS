@@ -492,21 +492,28 @@ impl CrawlerFabric {
             return Err(CrawlFabricError::InvalidLease);
         }
         state.leases.remove(&lease.lease_token);
-        let entry = state
-            .entries
-            .get_mut(&lease.url)
-            .ok_or(CrawlFabricError::InvalidLease)?;
-        if !matches!(&entry.status, EntryStatus::Leased(token) if token == &lease.lease_token) {
-            return Err(CrawlFabricError::InvalidLease);
-        }
-        if retryable
-            && entry.attempts < self.inner.config.max_attempts
-            && state.pending.len() < self.inner.config.max_pending
-        {
-            entry.status = EntryStatus::Pending;
+        let pending_has_capacity = state.pending.len() < self.inner.config.max_pending;
+        let requeue = {
+            let entry = state
+                .entries
+                .get_mut(&lease.url)
+                .ok_or(CrawlFabricError::InvalidLease)?;
+            if !matches!(&entry.status, EntryStatus::Leased(token) if token == &lease.lease_token) {
+                return Err(CrawlFabricError::InvalidLease);
+            }
+            if retryable
+                && entry.attempts < self.inner.config.max_attempts
+                && pending_has_capacity
+            {
+                entry.status = EntryStatus::Pending;
+                true
+            } else {
+                entry.status = EntryStatus::Failed;
+                false
+            }
+        };
+        if requeue {
             state.pending.push_back(lease.url.clone());
-        } else {
-            entry.status = EntryStatus::Failed;
         }
         drop(state);
         self.inner.changed.notify_waiters();
@@ -706,20 +713,25 @@ fn reap_expired(config: &CrawlFabricConfig, state: &mut FabricState, now: Instan
         let Some(lease) = state.leases.remove(&token) else {
             continue;
         };
-        if let Some(entry) = state.entries.get_mut(&lease.url) {
+        let pending_has_capacity = state.pending.len() < config.max_pending;
+        let requeue = if let Some(entry) = state.entries.get_mut(&lease.url) {
             if !matches!(&entry.status, EntryStatus::Leased(current) if current == &token) {
                 continue;
             }
-            if entry.attempts < config.max_attempts
-                && state.pending.len() < config.max_pending
-            {
+            if entry.attempts < config.max_attempts && pending_has_capacity {
                 entry.status = EntryStatus::Pending;
-                state.pending.push_back(lease.url);
+                true
             } else {
                 // Expiry must never grow the bounded queue past its cap. When
                 // the queue is saturated, fail closed rather than over-allocate.
                 entry.status = EntryStatus::Failed;
+                false
             }
+        } else {
+            false
+        };
+        if requeue {
+            state.pending.push_back(lease.url);
         }
     }
 }
