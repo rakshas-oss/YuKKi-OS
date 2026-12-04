@@ -2,9 +2,10 @@
 
 ## Release state
 
-- **Latest published GitHub release:** [v6.24.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.24.0) (published 2026-12-01); no binary assets are manually attached.
-- **Native Cargo package source version:** 6.25.0 (release candidate; not yet published).
-- **OCI image label:** 6.25.0 candidate; registry publication is separate.
+- **Latest published GitHub release:** [v6.25.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0) (published 2026-12-04); no binary assets are manually attached.
+- **Main-branch native Cargo package source version:** 6.25.0.
+- **Main-branch OCI image label:** 6.25.0; registry publication is separate.
+- **Immutable-tag caveat:** the v6.25.0 tag snapshot itself still contains Cargo/Cargo.lock version 6.24.0 and Docker label 6.24.0. Metadata synchronization to 6.25.0 merged into main after the tag was cut; the tag has not been rewritten.
 - **Rust toolchain pin:** 1.98.1.
 - **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor, and WASI guest remain independently versioned at 0.1.0.
@@ -14,7 +15,7 @@ The published v6.24.0 release adds the deadline-aware authenticated WASM handoff
 
 
 
-**Next candidate:** 6.25.0 adds explicit OS containment for supervised WASM workers. The latest published release remains v6.24.0 until native Linux/macOS/Windows worker tests, Rust formatting and Clippy, all-target tests, sandbox adversarial tests, packaging and paired cross-repository validation pass.
+**Latest published release:** v6.25.0 (2026-12-04). It adds NUMA-assisted bounded crawler admission, supervised Linux/Windows/macOS worker-launch paths, and the native TLS 1.3 handoff client paired with Overhauled's optional mTLS HTTPS ingress. The ordinary BRK1/BRK2 TCP transport remains separate and unauthenticated unless deployed behind its own trusted-network or proxy boundary. See the published release notes and the worker/mTLS documentation for remaining platform and deployment limitations.
 
 
 
@@ -43,9 +44,9 @@ The published 6.24.0 release is an additive API feature release:
 
 This is cooperative transport-level cancellation, not forcible preemption. The transport implementation must enforce socket-level deadlines and cancellation-aware I/O. The legacy synchronous transport cannot bound an indefinitely blocking implementation. The candidate does not change the independently versioned 0.1.0 browser/WASI workspace packages.
 
-### v6.25.0 candidate assessment
+### v6.25.0 published release assessment
 
-The proposed 6.25.0 release adds opt-in OS process containment for supervised WASM workers:
+The published v6.25.0 release adds NUMA-assisted crawler scheduling, supervised WASM worker containment and native TLS 1.3 handoff-client support:
 
 - Linux requires a dedicated non-root identity, pre-provisioned delegated cgroup-v2 with finite memory/CPU/PID controls, Landlock ABI v1+, and the supported seccomp syscall architecture. The worker is denied network syscalls and confined to a private workspace; missing prerequisites fail closed.
 - Windows launches the worker in a capability-free AppContainer with an explicit inherited-handle allowlist. A per-worker Job Object applies memory and hard CPU-rate limits, a one-process maximum and kill-on-close cleanup. The service supervisor remains outside AppContainer and retains crawler/control-plane networking.
@@ -72,7 +73,7 @@ The network-capable crawler/control-plane host is deliberately outside the worke
 
 ## Validation record and future release process
 
-The v6.24.0 Git tag and GitHub Release were published on 2026-12-01. The release has no manually attached binary assets. Do not infer that crates.io or GHCR publication occurred. For a future release, repeat the following checks on the exact proposed tag candidate:
+The v6.25.0 Git tag and GitHub Release were published on 2026-12-04. The release has no manually attached binary assets. Do not infer that crates.io or GHCR publication occurred. The immutable tag metadata caveat is recorded above. For future releases, repeat the following checks on the exact proposed tag candidate:
 
 1. Run `bash scripts/check-cargo-lockfiles.sh`, `cargo +1.98.1 metadata --format-version 1 --locked`, `cargo +1.98.1 fmt --all -- --check`, `cargo +1.98.1 test --all-targets --locked`, and strict Clippy on the exact candidate.
 2. Validate standalone crawler-WASM, browser-WASM, browser-runtime, and WASI guest manifests and lockfiles; build all supported native, browser, and WASI targets, and run native AppContainer/Job Object and macOS Seatbelt worker tests on their matching runners.
@@ -87,7 +88,7 @@ The v6.24.0 Git tag and GitHub Release were published on 2026-12-01. The release
 
 ## Published release history
 
-- v6.25.0 — release candidate only; opt-in Linux Landlock/seccomp/cgroup-v2, Windows AppContainer/Job Object and macOS Seatbelt containment. Not yet tagged or published.
+- v6.25.0 — published 2026-12-04; NUMA-assisted crawler admission, supervised Linux Landlock/seccomp/cgroup-v2, Windows AppContainer/Job Object and macOS Seatbelt worker launch, plus native TLS 1.3 mTLS handoff client. No manually attached binary assets.
 - v6.24.0 — published 2026-12-01; deadline-aware authenticated WASM handoff client contract. No manually attached binary assets.
 
 
