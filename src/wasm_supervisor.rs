@@ -454,7 +454,11 @@ async fn run_worker(
         let detail = String::from_utf8_lossy(&diagnostic);
         return Err(WasmWorkerError::Process(format!(
             "worker response failed: {error}; exit={status:?}; stderr={}",
-            if detail.trim().is_empty() { "<empty>" } else { detail.trim() }
+            if detail.trim().is_empty() {
+                "<empty>"
+            } else {
+                detail.trim()
+            }
         )));
     }
     let mut trailing = [0u8; 1];
