@@ -1289,6 +1289,23 @@ fn summarize_html_text(document: &[u8]) -> String {
     compact.chars().take(480).collect()
 }
 
+/// Merge worker-local reports from one shared crawl frontier.
+pub fn merge_crawl_reports(
+    reports: impl IntoIterator<Item = CrawlReport>,
+) -> CrawlReport {
+    let mut records = Vec::new();
+    for mut report in reports {
+        records.append(&mut report.records);
+    }
+    let metrics = summarize(&records);
+    CrawlReport {
+        schema_version: 1,
+        crawler_abi: crate::crawler_wasm::CRAWLER_WASM_ABI,
+        records,
+        metrics,
+    }
+}
+
 fn summarize(records: &[CrawledPage]) -> CrawlMetrics {
     let succeeded = records
         .iter()
