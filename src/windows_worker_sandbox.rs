@@ -191,6 +191,7 @@ unsafe extern "system" {
     fn TerminateProcess(process: Handle, code: u32) -> i32;
     fn WaitForSingleObject(handle: Handle, millis: u32) -> u32;
     fn GetExitCodeProcess(process: Handle, code: *mut u32) -> i32;
+    fn LocalFree(memory: *mut c_void) -> *mut c_void;
     fn DuplicateHandle(
         source_process: Handle,
         source: Handle,
@@ -212,6 +213,7 @@ unsafe extern "system" {
         returned: *mut u32,
     ) -> i32;
     fn FreeSid(sid: Sid) -> Sid;
+    fn ConvertSidToStringSidW(sid: Sid, string_sid: *mut *mut u16) -> i32;
 }
 #[link(name = "userenv")]
 unsafe extern "system" {
@@ -224,7 +226,7 @@ unsafe extern "system" {
         sid: *mut Sid,
     ) -> i32;
     fn DeriveAppContainerSidFromAppContainerName(name: *const u16, sid: *mut Sid) -> i32;
-    fn GetAppContainerFolderPath(sid: Sid, path: *mut *mut u16) -> i32;
+    fn GetAppContainerFolderPath(sid_string: *const u16, path: *mut *mut u16) -> i32;
 }
 #[link(name = "ole32")]
 unsafe extern "system" {
@@ -674,8 +676,16 @@ impl Drop for AppContainerWorkspace {
 }
 
 fn create_private_workspace(sid: Sid) -> Result<PathBuf, String> {
+    let mut sid_string = ptr::null_mut();
+    if unsafe { ConvertSidToStringSidW(sid, &mut sid_string) } == 0 || sid_string.is_null() {
+        return Err(format!(
+            "convert AppContainer SID to string failed: {}",
+            io::Error::last_os_error()
+        ));
+    }
     let mut raw = ptr::null_mut();
-    let hr = unsafe { GetAppContainerFolderPath(sid, &mut raw) };
+    let hr = unsafe { GetAppContainerFolderPath(sid_string, &mut raw) };
+    unsafe { LocalFree(sid_string as *mut c_void) };
     if hr != 0 || raw.is_null() {
         return Err(format!(
             "get AppContainer folder failed (HRESULT 0x{:08x})",
