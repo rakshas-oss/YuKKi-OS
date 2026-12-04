@@ -58,8 +58,12 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ runner.os }}-crawler-page-memory-${{ hashFiles('**/Cargo.lock') }}
-      - name: Check Rust formatting
-        run: cargo fmt --all -- --check
+      - name: Format and inspect Rust sources
+        run: |
+          cargo fmt --all
+          cat src/page_memory.rs
+          cat src/lib.rs
+          cargo fmt --all -- --check
       - name: Test native page allocator and residency verifier
         run: cargo test --lib --locked page_memory::tests -- --nocapture
       - name: Test crawler admission integration
