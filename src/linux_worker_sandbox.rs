@@ -84,7 +84,9 @@ impl LinuxWorkerSandboxLimits {
 /// Apply confinement after the worker has received and verified its one request,
 /// but before Wasmtime is initialized or untrusted module bytes are executed.
 pub fn apply_from_environment() -> Result<(), LinuxSandboxError> {
-    if env::var("YUKKI_WORKER_SANDBOX").as_deref() != Ok("linux-landlock-seccomp-v1") {
+    if env::var("YUKKI_WORKER_SANDBOX").ok().as_deref()
+        != Some("linux-landlock-seccomp-v1")
+    {
         return Err(LinuxSandboxError::InvalidPolicy(
             "sandbox mode was not explicitly enabled by the supervisor".into(),
         ));
@@ -197,7 +199,7 @@ fn set_resource_limits(limits: LinuxWorkerSandboxLimits) -> Result<(), LinuxSand
     Ok(())
 }
 
-fn set_limit(resource: libc::__rlimit_resource_t, value: u64) -> Result<(), LinuxSandboxError> {
+fn set_limit(resource: libc::c_int, value: u64) -> Result<(), LinuxSandboxError> {
     let limit = libc::rlimit {
         rlim_cur: value as libc::rlim_t,
         rlim_max: value as libc::rlim_t,
