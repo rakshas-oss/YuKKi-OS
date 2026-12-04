@@ -126,6 +126,8 @@ jobs:
         run: cargo check --lib --bin yukki_wasm_worker --locked
       - name: Run Windows policy validation tests
         run: cargo test --lib --locked windows_worker_sandbox::tests
+      - name: Exercise real Windows AppContainer and Job Object worker
+        run: cargo test --test windows_wasm_worker_sandbox --locked -- --nocapture
 
   # WASI guest compilation remains independent of native host containment.
   build-wasm:
