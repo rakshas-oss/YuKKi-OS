@@ -77,6 +77,7 @@ impl WasmWorkerConfig {
 }
 
 /// Explicit host limits required by the Linux fail-closed worker launcher.
+#[cfg(target_os = "linux")]
 /// The service must already be placed in a cgroup-v2 whose effective limits
 /// are at least as strict as these values.
 #[derive(Clone, Debug)]
@@ -90,6 +91,7 @@ pub struct LinuxWorkerSandboxConfig {
     pub pids_limit: u64,
 }
 
+#[cfg(target_os = "linux")]
 impl LinuxWorkerSandboxConfig {
     fn validate(&self) -> Result<(), WasmWorkerError> {
         if !self.cgroup_root.is_absolute()
