@@ -78,6 +78,8 @@ fn usage() {
            --coordinator-ca PEM        Overhauled server CA PEM\n\
            --tenant ID                 mTLS-bound tenant ID\n\
            --worker-id ID              mTLS-bound worker ID\n\
+           --frontier-seed-only        Seed the remote frontier without starting workers\n\
+           --frontier-worker-only      Work an already-seeded remote frontier\n\
            --max-page-bytes N          Maximum HTML bytes per page (default 1048576)\n\
            --max-total-bytes N         Crawl-wide downloaded byte ceiling (default 67108864)\n\
            --delay-ms N                Minimum delay between requests per host (default 500)\n\
@@ -107,6 +109,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut coordinator_ca = None;
     let mut tenant = None;
     let mut worker_id = None;
+    let mut frontier_seed_only = false;
+    let mut frontier_worker_only = false;
     let mut output = "crawl-report.json".to_string();
     let mut config = CrawlerConfig::default();
     let mut args = env::args().skip(1);
@@ -143,6 +147,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "--coordinator-ca" => coordinator_ca = Some(value(&mut args, "--coordinator-ca")?),
             "--tenant" => tenant = Some(value(&mut args, "--tenant")?),
             "--worker-id" => worker_id = Some(value(&mut args, "--worker-id")?),
+            "--frontier-seed-only" => frontier_seed_only = true,
+            "--frontier-worker-only" => frontier_worker_only = true,
             "--max-page-bytes" => {
                 config.max_page_bytes = value(&mut args, "--max-page-bytes")?.parse()?
             }
@@ -176,12 +182,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
 
     config.allowed_domains = domains;
-    if seeds.is_empty() {
-        return Err("at least one --seed URL is required".into());
-    }
-    let extractor_wasm = fs::read(&wasm_path)?;
-    let crawler = Crawler::new(config.clone(), &extractor_wasm)?;
-
     let remote_values = [
         coordinator_url.is_some(),
         coordinator_identity.is_some(),
@@ -193,6 +193,24 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if remote_requested && remote_values.iter().any(|value| !*value) {
         return Err("--coordinator-url, --coordinator-identity, --coordinator-ca, --tenant and --worker-id must be supplied together".into());
     }
+    if frontier_seed_only && frontier_worker_only {
+        return Err("--frontier-seed-only and --frontier-worker-only are mutually exclusive".into());
+    }
+    if (frontier_seed_only || frontier_worker_only) && !remote_requested {
+        return Err("frontier seed/worker phases require the Overhauled coordinator options".into());
+    }
+    if frontier_seed_only && fabric_workers.is_some() {
+        return Err("--frontier-seed-only does not start workers; omit --fabric-workers".into());
+    }
+    if seeds.is_empty() && !frontier_worker_only {
+        return Err("at least one --seed URL is required unless --frontier-worker-only is used".into());
+    }
+    let extractor_wasm = fs::read(&wasm_path)?;
+    let crawler = Crawler::new(config.clone(), &extractor_wasm)?;
+    let frontier_seeds = seeds
+        .iter()
+        .map(|seed| crawler.normalize_seed_url(seed))
+        .collect::<Result<Vec<_>, _>>()?;
     if let Some(workers) = fabric_workers {
         if !(1..=128).contains(&workers) {
             return Err("--fabric-workers must be in 1..=128".into());
@@ -200,6 +218,39 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     if (fabric_workers.is_some() || remote_requested) && execute_wasm_path.is_some() {
         return Err("frontier mode cannot yet be combined with --execute-wasm".into());
+    }
+
+    let remote_frontier = if remote_requested {
+        let identity = fs::read(coordinator_identity.as_ref().expect("validated remote config"))?;
+        let ca = fs::read(coordinator_ca.as_ref().expect("validated remote config"))?;
+        Some(Arc::new(OverhauledCrawlFrontierClient::new(
+            OverhauledCrawlFrontierConfig::new(
+                coordinator_url.clone().expect("validated remote config"),
+                worker_id.clone().expect("validated remote config"),
+                tenant.clone().expect("validated remote config"),
+                identity,
+                ca,
+                config.allowed_domains.clone(),
+                config.max_total_bytes,
+                config.max_depth,
+                config.max_links_per_page,
+            ),
+        )?))
+    } else {
+        None
+    };
+
+    if frontier_seed_only {
+        let frontier = remote_frontier.as_ref().expect("remote frontier was validated");
+        for seed in &frontier_seeds {
+            frontier.enqueue(seed, 0).await?;
+        }
+        println!(
+            "Frontier seeded: submitted={} coordinator={}",
+            frontier_seeds.len(),
+            coordinator_url.as_deref().unwrap_or_default()
+        );
+        return Ok(());
     }
 
     let report = if let Some(processor_path) = execute_wasm_path {
@@ -231,23 +282,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         report
     } else if remote_requested {
         let workers = fabric_workers.unwrap_or(config.max_concurrency);
-        let identity = fs::read(coordinator_identity.as_ref().expect("validated remote config"))?;
-        let ca = fs::read(coordinator_ca.as_ref().expect("validated remote config"))?;
-        let frontier = Arc::new(OverhauledCrawlFrontierClient::new(
-            OverhauledCrawlFrontierConfig::new(
-                coordinator_url.expect("validated remote config"),
-                worker_id.clone().expect("validated remote config"),
-                tenant.expect("validated remote config"),
-                identity,
-                ca,
-                config.allowed_domains.clone(),
-                config.max_total_bytes,
-                config.max_depth,
-                config.max_links_per_page,
-            ),
-        )?);
-        for seed in &frontier_seeds {
-            frontier.enqueue(seed, 0).await?;
+        let frontier = remote_frontier.as_ref().expect("remote frontier was validated").clone();
+        if !frontier_worker_only {
+            for seed in &frontier_seeds {
+                frontier.enqueue(seed, 0).await?;
+            }
         }
         let mut tasks = tokio::task::JoinSet::new();
         for _ in 0..workers {
