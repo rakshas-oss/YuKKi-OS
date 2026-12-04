@@ -371,9 +371,6 @@ fn create_or_derive_sid() -> Result<AppContainerSid, String> {
     if sid.is_null() { return Err("Windows returned a null AppContainer SID".into()); }
     Ok(AppContainerSid(sid))
 }
-struct AppContainerSid(Sid);
-impl Drop for AppContainerSid { fn drop(&mut self) { if !self.0.is_null() { unsafe { FreeSid(self.0) }; } } }
-
 struct AppContainerWorkspace(PathBuf);
 impl Drop for AppContainerWorkspace {
     fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
