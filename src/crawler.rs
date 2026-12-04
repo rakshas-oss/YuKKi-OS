@@ -1496,6 +1496,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn shared_page_attempt_reservation_enforces_process_limit() {
+        let budget = Arc::new(AtomicUsize::new(0));
+        let first = CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).unwrap();
+        let second = CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).unwrap();
+        assert!(CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).is_none());
+        assert_eq!(budget.load(Ordering::Acquire), 2);
+
+        drop(first);
+        assert_eq!(budget.load(Ordering::Acquire), 1);
+        let third = CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).unwrap();
+        drop(third);
+        assert_eq!(budget.load(Ordering::Acquire), 1);
+
+        // A committed page attempt is retained after the lease loop iteration
+        // ends, so sibling workers share a hard process-wide ceiling.
+        second.commit();
+        drop(second);
+        assert_eq!(budget.load(Ordering::Acquire), 1);
+        assert!(CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).is_some());
+    }
+
     #[tokio::test]
     async fn crawler_processor_path_persists_bounded_page_result() {
         let wasm = wat::parse_str(include_str!(
