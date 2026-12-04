@@ -1,8 +1,9 @@
 //! macOS Seatbelt confinement for one supervised WASM worker.
 //!
-//! The worker receives a private workspace, a hard address-space/CPU budget,
-//! and a deny-by-default Seatbelt profile. Network, process creation and access
-//! outside the runtime read paths and workspace are denied.
+//! The worker receives a private workspace, bounded guest memory, a CPU
+//! limit, an advisory resident-set ceiling, and a deny-by-default Seatbelt
+//! profile. Network, process creation and access outside runtime read paths
+//! and the workspace are denied.
 
 use std::{
     env, fs,
