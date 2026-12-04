@@ -55,7 +55,7 @@ jobs:
           cargo metadata --format-version 1 --locked
           cargo metadata --manifest-path crawler-wasm/Cargo.toml --format-version 1 --locked
       - name: Test crawler, WASM ABI and regression suite
-        run: cargo test --locked
+        run: cargo test --all-targets --locked
       - name: Provision delegated cgroup-v2 subtree and run Linux worker sandbox test
         shell: bash
         run: |
