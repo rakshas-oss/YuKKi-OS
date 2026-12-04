@@ -165,7 +165,7 @@ Before Wasmtime initialization, the worker requires Landlock ABI v1 or newer,
 sets `no_new_privs`, applies address-space/CPU/file-size/file-descriptor/core
 rlimits, restricts filesystem access to a private mode-0700 per-invocation
 workspace, and installs seccomp rules denying socket/network operations,
-io_uring, namespace/mount changes, BPF, ptrace and other sensitive syscalls.
+io_uring, namespace/mount changes, BPF, ptrace and other sensitive syscalls. The seccomp filter also pins the native audit architecture and rejects x32/alternate syscall ABIs before applying its deny list.
 Missing kernel facilities, cgroup controllers, finite limits, workspace
 ownership or permissions cause worker rejection; there is no fallback to the
 unsandboxed path. The worker workspace and cgroup are unique per execution.
