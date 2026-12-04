@@ -18,7 +18,7 @@
 - Require the platform-specific new_*_sandboxed constructor. The generic WasmWorkerSupervisor::new remains a bounded process runner without this OS containment guarantee.
 - Fail closed when controls are unavailable or cannot be installed. Linux requires pre-provisioned finite cgroup-v2 delegation and supported Landlock/seccomp; Windows must assign the suspended worker to its Job Object before resume; macOS refuses unsandboxed fallback if /usr/bin/sandbox-exec is unavailable.
 - Document actual resource semantics: Windows Job Object caps memory and CPU rate; Linux enforces cgroup/rlimit controls; macOS caps Wasmtime guest linear memory but not complete host/JIT RSS. sandbox-exec is deprecated by Apple and is a compatibility backend pending an XPC/App Sandbox migration.
-- Restore cargo test --all-targets --locked in both main Rust test workflows; this candidate does not narrow pre-existing all-target validation.
+- Restore `cargo test --all-targets --locked` in both main Rust test workflows; the published release does not narrow pre-existing all-target validation.
 
 ### Adversarial and compatibility boundary
 
