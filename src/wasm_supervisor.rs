@@ -3,12 +3,13 @@
 //! The supervisor never executes transferred bytes in the YuKKi-OS process.
 //! It starts a dedicated worker, sends one bounded digest-bound frame, and
 //! kills the worker if the wall-clock deadline expires. The default constructor
-//! is an unsandboxed development/test path. Linux production callers must use
-//! new_linux_sandboxed, which requires per-worker cgroups, Landlock and seccomp.
+//! is an unsandboxed development/test path. Production callers must use the
+//! platform-specific sandboxed constructor (Linux cgroups/Landlock/seccomp,
+//! Windows AppContainer/Job Object, or macOS Seatbelt).
 
 use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::os::unix::fs::PermissionsExt;
 
 use sha2::{Digest, Sha256};
@@ -108,10 +109,20 @@ impl LinuxWorkerSandboxConfig {
 /// Bounded worker-process pool. Each call starts a fresh process so a trap,
 /// panic, allocator failure or poisoned runtime cannot contaminate another
 /// deployment. No broker/crawler executor is used for this work.
+#[derive(Clone)]
+enum WorkerSandboxPolicy {
+    #[cfg(target_os = "linux")]
+    Linux(LinuxWorkerSandboxConfig),
+    #[cfg(target_os = "windows")]
+    Windows(crate::windows_worker_sandbox::WindowsWorkerSandboxConfig),
+    #[cfg(target_os = "macos")]
+    MacOs(crate::macos_worker_sandbox::MacOsWorkerSandboxLimits),
+}
+
 pub struct WasmWorkerSupervisor {
     config: WasmWorkerConfig,
     slots: Arc<Semaphore>,
-    linux_sandbox: Option<LinuxWorkerSandboxConfig>,
+    sandbox: Option<WorkerSandboxPolicy>,
 }
 
 impl WasmWorkerSupervisor {
@@ -120,7 +131,7 @@ impl WasmWorkerSupervisor {
         Ok(Self {
             slots: Arc::new(Semaphore::new(config.max_concurrent_workers)),
             config,
-            linux_sandbox: None,
+            sandbox: None,
         })
     }
 
@@ -137,7 +148,43 @@ impl WasmWorkerSupervisor {
         Ok(Self {
             slots: Arc::new(Semaphore::new(config.max_concurrent_workers)),
             config,
-            linux_sandbox: Some(sandbox),
+            sandbox: Some(WorkerSandboxPolicy::Linux(sandbox)),
+        })
+    }
+
+    /// Construct a supervisor that requires macOS Seatbelt confinement and
+    /// finite memory/CPU limits for each worker.
+    #[cfg(target_os = "macos")]
+    pub fn new_macos_sandboxed(
+        config: WasmWorkerConfig,
+        sandbox: crate::macos_worker_sandbox::MacOsWorkerSandboxLimits,
+    ) -> Result<Self, WasmWorkerError> {
+        config.validate()?;
+        sandbox
+            .validate()
+            .map_err(|error| WasmWorkerError::InvalidConfig(error.to_string()))?;
+        Ok(Self {
+            slots: Arc::new(Semaphore::new(config.max_concurrent_workers)),
+            config,
+            sandbox: Some(WorkerSandboxPolicy::MacOs(sandbox)),
+        })
+    }
+
+    /// Construct a supervisor under a capability-free Windows AppContainer.
+    /// The worker inherits that token and receives per-worker Job Object caps.
+    #[cfg(target_os = "windows")]
+    pub fn new_windows_sandboxed(
+        config: WasmWorkerConfig,
+        sandbox: crate::windows_worker_sandbox::WindowsWorkerSandboxConfig,
+    ) -> Result<Self, WasmWorkerError> {
+        config.validate()?;
+        sandbox
+            .validate()
+            .map_err(WasmWorkerError::InvalidConfig)?;
+        Ok(Self {
+            slots: Arc::new(Semaphore::new(config.max_concurrent_workers)),
+            config,
+            sandbox: Some(WorkerSandboxPolicy::Windows(sandbox)),
         })
     }
 
@@ -162,7 +209,7 @@ impl WasmWorkerSupervisor {
             .map_err(|_| WasmWorkerError::Saturated)?;
 
         let config = self.config.clone();
-        let sandbox = self.linux_sandbox.clone();
+        let sandbox = self.sandbox.clone();
         let bytes = wasm.to_vec();
         let operation = async move {
             let _permit: OwnedSemaphorePermit = permit;
@@ -175,10 +222,10 @@ impl WasmWorkerSupervisor {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 struct WorkerWorkspace(PathBuf);
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl WorkerWorkspace {
     fn create() -> Result<Self, WasmWorkerError> {
         let path = std::env::temp_dir().join(format!("yukki-wasm-{}", uuid::Uuid::new_v4()));
@@ -186,6 +233,7 @@ impl WorkerWorkspace {
             .map_err(|error| {
                 WasmWorkerError::Process(format!("create worker workspace: {error}"))
             })?;
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
             .map_err(|error| {
                 WasmWorkerError::Process(format!("secure worker workspace: {error}"))
@@ -199,7 +247,7 @@ impl WorkerWorkspace {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Drop for WorkerWorkspace {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -266,59 +314,98 @@ impl Drop for WorkerCgroup {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 async fn run_worker(
     config: WasmWorkerConfig,
     wasm: Vec<u8>,
-    sandbox: Option<LinuxWorkerSandboxConfig>,
+    sandbox: Option<WorkerSandboxPolicy>,
 ) -> Result<i32, WasmWorkerError> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let workspace = if sandbox.is_some() {
         Some(WorkerWorkspace::create()?)
     } else {
         None
     };
+
     #[cfg(target_os = "linux")]
     let cgroup = match sandbox.as_ref() {
-        Some(policy) => Some(WorkerCgroup::create(policy)?),
-        None => None,
+        Some(WorkerSandboxPolicy::Linux(policy)) => Some(WorkerCgroup::create(policy)?),
+        _ => None,
     };
-    #[cfg(not(target_os = "linux"))]
-    if sandbox.is_some() {
-        return Err(WasmWorkerError::InvalidConfig(
-            "Linux worker sandbox requested on a non-Linux host".into(),
-        ));
-    }
 
     let mut command = Command::new(&config.executable);
+    #[cfg(target_os = "macos")]
+    if let Some(WorkerSandboxPolicy::MacOs(_)) = sandbox.as_ref() {
+        let workspace = workspace.as_ref().expect("sandbox workspace created");
+        let executable = config
+            .executable
+            .canonicalize()
+            .map_err(|error| WasmWorkerError::InvalidConfig(format!(
+                "resolve macOS worker executable: {error}"
+            )))?;
+        let profile = crate::macos_worker_sandbox::seatbelt_profile(
+            &workspace.0,
+            &executable,
+        )
+        .map_err(|error| WasmWorkerError::InvalidConfig(error.to_string()))?;
+        let sandbox_exec = PathBuf::from("/usr/bin/sandbox-exec");
+        if !sandbox_exec.is_file() {
+            return Err(WasmWorkerError::InvalidConfig(
+                "macOS sandbox-exec is unavailable; refusing unsandboxed worker launch".into(),
+            ));
+        }
+        command = Command::new(sandbox_exec);
+        command
+            .arg("-p")
+            .arg(profile)
+            .arg(executable)
+            .current_dir(&workspace.0);
+    }
     command
         .env_clear()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    #[cfg(target_os = "linux")]
-    if let (Some(policy), Some(workspace)) = (sandbox.as_ref(), workspace.as_ref()) {
-        command
-            .env("YUKKI_WORKER_SANDBOX", "linux-landlock-seccomp-v1")
-            .env("YUKKI_WORKER_WORKSPACE", &workspace.0)
-            .env(
-                "YUKKI_WORKER_MEMORY_BYTES",
-                policy.memory_bytes.to_string(),
-            )
-            .env("YUKKI_WORKER_CPU_SECONDS", policy.cpu_seconds.to_string())
-            .env(
-                "YUKKI_WORKER_CPU_QUOTA_US",
-                policy.cpu_quota_micros.to_string(),
-            )
-            .env(
-                "YUKKI_WORKER_CPU_PERIOD_US",
-                policy.cpu_period_micros.to_string(),
-            )
-            .env("YUKKI_WORKER_PIDS_LIMIT", policy.pids_limit.to_string());
+
+    match sandbox.as_ref() {
+        #[cfg(target_os = "linux")]
+        Some(WorkerSandboxPolicy::Linux(policy)) => {
+            let workspace = workspace.as_ref().expect("sandbox workspace created");
+            command
+                .env("YUKKI_WORKER_SANDBOX", "linux-landlock-seccomp-v1")
+                .env("YUKKI_WORKER_WORKSPACE", &workspace.0)
+                .env("YUKKI_WORKER_MEMORY_BYTES", policy.memory_bytes.to_string())
+                .env("YUKKI_WORKER_CPU_SECONDS", policy.cpu_seconds.to_string())
+                .env("YUKKI_WORKER_CPU_QUOTA_US", policy.cpu_quota_micros.to_string())
+                .env("YUKKI_WORKER_CPU_PERIOD_US", policy.cpu_period_micros.to_string())
+                .env("YUKKI_WORKER_PIDS_LIMIT", policy.pids_limit.to_string());
+        }
+        #[cfg(target_os = "windows")]
+        Some(WorkerSandboxPolicy::Windows(policy)) => {
+            let workspace = workspace.as_ref().expect("sandbox workspace created");
+            command
+                .env("YUKKI_WORKER_SANDBOX", "windows-appcontainer-job-v1")
+                .env("YUKKI_WORKER_WORKSPACE", &workspace.0)
+                .env("YUKKI_WORKER_MEMORY_BYTES", policy.memory_bytes.to_string())
+                .env("YUKKI_WORKER_CPU_RATE_PERCENT", policy.cpu_rate_percent.to_string());
+        }
+        #[cfg(target_os = "macos")]
+        Some(WorkerSandboxPolicy::MacOs(policy)) => {
+            let workspace = workspace.as_ref().expect("sandbox workspace created");
+            command
+                .env("YUKKI_WORKER_SANDBOX", "macos-seatbelt-v1")
+                .env("YUKKI_WORKER_WORKSPACE", &workspace.0)
+                .env("YUKKI_WORKER_MEMORY_BYTES", policy.memory_bytes.to_string())
+                .env("YUKKI_WORKER_CPU_SECONDS", policy.cpu_seconds.to_string());
+        }
+        None => {}
     }
+
     let mut child = command
         .spawn()
         .map_err(|error| WasmWorkerError::Process(format!("spawn failed: {error}")))?;
+
     #[cfg(target_os = "linux")]
     if let Some(cgroup) = cgroup.as_ref() {
         let pid = child
@@ -385,6 +472,101 @@ async fn run_worker(
         )));
     }
     Ok(i32::from_be_bytes(response))
+}
+
+#[cfg(target_os = "windows")]
+async fn run_worker(
+    config: WasmWorkerConfig,
+    wasm: Vec<u8>,
+    sandbox: Option<WorkerSandboxPolicy>,
+) -> Result<i32, WasmWorkerError> {
+    match sandbox {
+        Some(WorkerSandboxPolicy::Windows(policy)) => {
+            let mut child = crate::windows_worker_sandbox::WindowsAppContainerWorker::spawn(
+                &config.executable,
+                &policy,
+            )
+            .map_err(WasmWorkerError::Process)?;
+            let mut stdin = child
+                .take_stdin()
+                .ok_or_else(|| WasmWorkerError::Process("AppContainer worker stdin missing".into()))?;
+            let mut stdout = child
+                .take_stdout()
+                .ok_or_else(|| WasmWorkerError::Process("AppContainer worker stdout missing".into()))?;
+            let header = worker_header(&config, &wasm);
+            stdin.write_all(&header).await
+                .map_err(|error| WasmWorkerError::Process(format!("write worker header: {error}")))?;
+            stdin.write_all(&wasm).await
+                .map_err(|error| WasmWorkerError::Process(format!("write worker module: {error}")))?;
+            drop(stdin);
+
+            let mut response = [0u8; 4];
+            stdout.read_exact(&mut response).await
+                .map_err(|error| WasmWorkerError::Process(format!("AppContainer worker response: {error}")))?;
+            let mut trailing = [0u8; 1];
+            if stdout.read(&mut trailing).await
+                .map_err(|error| WasmWorkerError::Process(format!("AppContainer worker output check: {error}")))? != 0 {
+                return Err(WasmWorkerError::InvalidResponse);
+            }
+            let exit_code = child.wait().await.map_err(WasmWorkerError::Process)?;
+            if exit_code != 0 {
+                return Err(WasmWorkerError::Process(format!("AppContainer worker exited with code {exit_code}")));
+            }
+            Ok(i32::from_be_bytes(response))
+        }
+        None => run_worker_unrestricted_windows(config, wasm).await,
+    }
+}
+
+#[cfg(target_os = "windows")]
+async fn run_worker_unrestricted_windows(
+    config: WasmWorkerConfig,
+    wasm: Vec<u8>,
+) -> Result<i32, WasmWorkerError> {
+    let mut child = Command::new(&config.executable)
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| WasmWorkerError::Process(format!("spawn failed: {error}")))?;
+    let mut stdin = child.stdin.take()
+        .ok_or_else(|| WasmWorkerError::Process("worker stdin missing".into()))?;
+    let mut stdout = child.stdout.take()
+        .ok_or_else(|| WasmWorkerError::Process("worker stdout missing".into()))?;
+    let header = worker_header(&config, &wasm);
+    stdin.write_all(&header).await
+        .map_err(|error| WasmWorkerError::Process(format!("write worker header: {error}")))?;
+    stdin.write_all(&wasm).await
+        .map_err(|error| WasmWorkerError::Process(format!("write worker module: {error}")))?;
+    drop(stdin);
+    let mut response = [0u8; 4];
+    stdout.read_exact(&mut response).await
+        .map_err(|error| WasmWorkerError::Process(format!("worker response failed: {error}")))?;
+    let mut trailing = [0u8; 1];
+    if stdout.read(&mut trailing).await
+        .map_err(|error| WasmWorkerError::Process(format!("worker output check failed: {error}")))? != 0 {
+        return Err(WasmWorkerError::InvalidResponse);
+    }
+    let status = child.wait().await
+        .map_err(|error| WasmWorkerError::Process(format!("worker wait failed: {error}")))?;
+    if !status.success() {
+        return Err(WasmWorkerError::Process(format!("worker exited with status {status}")));
+    }
+    Ok(i32::from_be_bytes(response))
+}
+
+#[cfg(target_os = "windows")]
+fn worker_header(config: &WasmWorkerConfig, wasm: &[u8]) -> [u8; FRAME_HEADER_BYTES] {
+    let digest = Sha256::digest(wasm);
+    let mut header = [0u8; FRAME_HEADER_BYTES];
+    header[..4].copy_from_slice(WORKER_PROTOCOL_MAGIC);
+    header[4] = WORKER_PROTOCOL_VERSION;
+    header[8..16].copy_from_slice(&config.max_fuel.to_be_bytes());
+    header[16..20].copy_from_slice(&(wasm.len() as u32).to_be_bytes());
+    header[20..52].copy_from_slice(&digest);
+    header
 }
 
 #[cfg(test)]

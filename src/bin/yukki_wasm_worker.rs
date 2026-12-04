@@ -41,13 +41,30 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err("module digest mismatch".into());
     }
 
-    // Apply host confinement only after the bounded frame and digest are
-    // verified, but before Wasmtime initializes or executes untrusted bytes.
-    if std::env::var_os("YUKKI_WORKER_SANDBOX").is_some() {
-        #[cfg(target_os = "linux")]
-        yukkios::linux_worker_sandbox::apply_from_environment()?;
-        #[cfg(not(target_os = "linux"))]
-        return Err("Linux sandbox requested on a non-Linux host".into());
+    // Apply native host confinement only after the bounded frame and digest
+    // are verified, but before Wasmtime initializes or executes untrusted bytes.
+    match std::env::var("YUKKI_WORKER_SANDBOX") {
+        Ok(policy) if policy == "linux-landlock-seccomp-v1" => {
+            #[cfg(target_os = "linux")]
+            yukkios::linux_worker_sandbox::apply_from_environment()?;
+            #[cfg(not(target_os = "linux"))]
+            return Err("Linux sandbox requested on a non-Linux host".into());
+        }
+        Ok(policy) if policy == "windows-appcontainer-job-v1" => {
+            #[cfg(target_os = "windows")]
+            yukkios::windows_worker_sandbox::apply_from_environment()?;
+            #[cfg(not(target_os = "windows"))]
+            return Err("Windows sandbox requested on a non-Windows host".into());
+        }
+        Ok(policy) if policy == "macos-seatbelt-v1" => {
+            #[cfg(target_os = "macos")]
+            yukkios::macos_worker_sandbox::apply_from_environment()?;
+            #[cfg(not(target_os = "macos"))]
+            return Err("macOS sandbox requested on a non-macOS host".into());
+        }
+        Ok(_) => return Err("unknown worker sandbox policy".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("read worker sandbox policy: {error}").into()),
     }
 
     let sandbox = RustasmSandbox::with_max_fuel(fuel)
