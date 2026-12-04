@@ -5,7 +5,7 @@
 
 use crate::{
     crawler_data_exec::CrawlerDataExecutor,
-    crawler_fabric::{CrawlFrontierApi, CrawlFabricError},
+    crawler_fabric::{CrawlFabricError, CrawlFrontierApi},
     crawler_wasm::{CrawlerWasmError, WasmHtmlExtractor, MAX_CRAWLER_INPUT_BYTES},
     page_memory::PageBuffer,
 };
@@ -318,7 +318,8 @@ impl Crawler {
         seeds: &[String],
         events: tokio::sync::mpsc::Sender<CrawlEvent>,
     ) -> Result<CrawlReport, CrawlerError> {
-        self.crawl_inner(seeds, None, Some(events), true, None, None).await
+        self.crawl_inner(seeds, None, Some(events), true, None, None)
+            .await
     }
 
     /// Crawl and explicitly run a caller-selected processor against each
@@ -337,9 +338,9 @@ impl Crawler {
             run_budget: Arc::new(AtomicUsize::new(0)),
             slots: Arc::new(Semaphore::new(MAX_CRAWLER_PROCESSOR_CONCURRENCY)),
         });
-        self.crawl_inner(seeds, Some(execution), None, true, None, None).await
+        self.crawl_inner(seeds, Some(execution), None, true, None, None)
+            .await
     }
-
 
     /// Run one worker against an opt-in shared crawl frontier.
     ///
@@ -358,12 +359,8 @@ impl Crawler {
         worker_id: &str,
         max_pages: usize,
     ) -> Result<CrawlReport, CrawlerError> {
-        self.crawl_with_fabric_budget(
-            fabric,
-            worker_id,
-            max_pages,
-            Arc::new(AtomicUsize::new(0)),
-        ).await
+        self.crawl_with_fabric_budget(fabric, worker_id, max_pages, Arc::new(AtomicUsize::new(0)))
+            .await
     }
 
     /// Run a frontier worker while sharing a process-wide page-attempt ceiling
@@ -395,9 +392,9 @@ impl Crawler {
         let shared_budget = fabric.download_budget();
         let mut records = Vec::new();
         loop {
-            let Some(mut claim_slot) = CrawlPageAttemptReservation::try_acquire(
-                process_page_budget.clone(), max_pages,
-            ) else {
+            let Some(mut claim_slot) =
+                CrawlPageAttemptReservation::try_acquire(process_page_budget.clone(), max_pages)
+            else {
                 break;
             };
             let lease = match fabric.claim(worker_id).await {
@@ -462,7 +459,9 @@ impl Crawler {
                     for batch in links.chunks(8) {
                         match fabric.enqueue_batch(batch, lease.depth + 1).await {
                             Ok(_) => {}
-                            Err(CrawlFabricError::UniqueUrlLimit | CrawlFabricError::QueueFull) => break,
+                            Err(CrawlFabricError::UniqueUrlLimit | CrawlFabricError::QueueFull) => {
+                                break
+                            }
                             Err(error) => {
                                 let _ = fabric.fail(&lease, false).await;
                                 return Err(error.into());
@@ -514,8 +513,7 @@ impl Crawler {
             }
         }
 
-        let crawl_byte_budget =
-            shared_byte_budget.unwrap_or_else(|| Arc::new(AtomicUsize::new(0)));
+        let crawl_byte_budget = shared_byte_budget.unwrap_or_else(|| Arc::new(AtomicUsize::new(0)));
         let max_total_bytes = shared_byte_limit.unwrap_or(self.inner.config.max_total_bytes);
         let mut tasks = JoinSet::new();
         let mut records = Vec::new();
@@ -657,7 +655,12 @@ impl Crawler {
         let numa_lane = self.inner.numa_advisor.acquire().await;
         let preferred_numa_node = numa_lane.placement_node_hint();
         let result = self
-            .fetch_payload(&url, &crawl_byte_budget, preferred_numa_node, max_total_bytes)
+            .fetch_payload(
+                &url,
+                &crawl_byte_budget,
+                preferred_numa_node,
+                max_total_bytes,
+            )
             .await;
         drop(permit);
         record.fetched_at_unix_ms = now_unix_ms();
@@ -786,12 +789,8 @@ impl Crawler {
                     CrawlerError::PageTooLarge.to_string(),
                 ));
             }
-            reserve_crawl_bytes(
-                crawl_byte_budget,
-                max_total_bytes,
-                chunk.len(),
-            )
-            .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
+            reserve_crawl_bytes(crawl_byte_budget, max_total_bytes, chunk.len())
+                .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
             body.append(&chunk)
                 .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
         }
@@ -984,7 +983,6 @@ impl RobotsPolicy {
         best.map(|(_, allow)| allow).unwrap_or(true)
     }
 }
-
 
 fn retryable_fabric_failure(page: &CrawledPage) -> bool {
     matches!(page.status_code, Some(429) | Some(500..=599))
@@ -1389,9 +1387,7 @@ fn summarize_html_text(document: &[u8]) -> String {
 }
 
 /// Merge worker-local reports from one shared crawl frontier.
-pub fn merge_crawl_reports(
-    reports: impl IntoIterator<Item = CrawlReport>,
-) -> CrawlReport {
+pub fn merge_crawl_reports(reports: impl IntoIterator<Item = CrawlReport>) -> CrawlReport {
     let mut records = Vec::new();
     for mut report in reports {
         records.append(&mut report.records);
