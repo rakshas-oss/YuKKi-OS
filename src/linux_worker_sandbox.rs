@@ -20,6 +20,25 @@ const LANDLOCK_RESTRICT_SELF: libc::c_long = 446;
 const LANDLOCK_CREATE_RULESET_VERSION: libc::c_uint = 1;
 const LANDLOCK_RULE_PATH_BENEATH: libc::c_uint = 1;
 
+#[cfg(target_arch = "x86_64")]
+const SECCOMP_AUDIT_ARCH: u32 = 0xc000_003e;
+#[cfg(target_arch = "aarch64")]
+const SECCOMP_AUDIT_ARCH: u32 = 0xc000_00b7;
+#[cfg(target_arch = "arm")]
+const SECCOMP_AUDIT_ARCH: u32 = 0x4000_0028;
+#[cfg(target_arch = "x86")]
+const SECCOMP_AUDIT_ARCH: u32 = 0x4000_0003;
+#[cfg(target_arch = "riscv64")]
+const SECCOMP_AUDIT_ARCH: u32 = 0xc000_00f3;
+#[cfg(not(any(
+    target_arch = "x86_64",
+    target_arch = "aarch64",
+    target_arch = "arm",
+    target_arch = "x86",
+    target_arch = "riscv64"
+)))]
+const SECCOMP_AUDIT_ARCH: u32 = 0;
+
 const ACCESS_EXECUTE: u64 = 1 << 0;
 const ACCESS_WRITE_FILE: u64 = 1 << 1;
 const ACCESS_READ_FILE: u64 = 1 << 2;
@@ -364,13 +383,53 @@ fn apply_seccomp() -> Result<(), LinuxSandboxError> {
     ];
     #[cfg(target_arch = "x86")]
     denied.push(libc::SYS_socketcall);
-    let mut filter = Vec::with_capacity(denied.len() * 2 + 2);
+    if SECCOMP_AUDIT_ARCH == 0 {
+        return Err(LinuxSandboxError::Unsupported(
+            "seccomp syscall architecture is not explicitly supported".into(),
+        ));
+    }
+    let mut filter = Vec::with_capacity(denied.len() * 2 + 8);
+    // Reject ABI changes and x32 syscalls before evaluating syscall numbers;
+    // otherwise an alternate syscall ABI could bypass the network deny list.
+    filter.push(libc::sock_filter {
+        code: (libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16,
+        jt: 0,
+        jf: 0,
+        k: 4,
+    });
+    filter.push(libc::sock_filter {
+        code: (libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16,
+        jt: 1,
+        jf: 0,
+        k: SECCOMP_AUDIT_ARCH,
+    });
+    filter.push(libc::sock_filter {
+        code: (libc::BPF_RET | libc::BPF_K) as u16,
+        jt: 0,
+        jf: 0,
+        k: libc::SECCOMP_RET_KILL_PROCESS,
+    });
     filter.push(libc::sock_filter {
         code: (libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16,
         jt: 0,
         jf: 0,
         k: 0,
     });
+    #[cfg(target_arch = "x86_64")]
+    {
+        filter.push(libc::sock_filter {
+            code: (libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K) as u16,
+            jt: 0,
+            jf: 1,
+            k: 0x4000_0000,
+        });
+        filter.push(libc::sock_filter {
+            code: (libc::BPF_RET | libc::BPF_K) as u16,
+            jt: 0,
+            jf: 0,
+            k: libc::SECCOMP_RET_KILL_PROCESS,
+        });
+    }
     for syscall in denied {
         filter.push(libc::sock_filter {
             code: (libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16,
