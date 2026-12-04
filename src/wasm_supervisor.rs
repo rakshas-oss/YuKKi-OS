@@ -153,10 +153,10 @@ async fn run_worker(config: WasmWorkerConfig, wasm: Vec<u8>) -> Result<i32, Wasm
         .write_all(&wasm)
         .await
         .map_err(|error| WasmWorkerError::Process(format!("write module failed: {error}")))?;
-    stdin
-        .shutdown()
-        .await
-        .map_err(|error| WasmWorkerError::Process(format!("close worker input failed: {error}")))?;
+    // The worker validates that the request has no trailing bytes by reading
+    // to EOF. Explicitly drop the pipe handle here; relying on AsyncWrite::shutdown
+    // for child-pipe EOF is not portable across Tokio/platform implementations.
+    drop(stdin);
 
     let mut response = [0u8; 4];
     stdout
