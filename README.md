@@ -1,12 +1,10 @@
-# YuKKi-OS v6.25.0 (release candidate)
+# YuKKi-OS v6.25.0
 
 > **Coordinate the system. Connect the workload. Keep execution flexible.**
 >
 > YuKKi-OS is a Rust platform for coordinating peers, streams, and sandboxed workloads. It supplies the control-plane and host-runtime pieces; compatible execution backends can be connected when a workload needs them.
 
-> **Latest published release:** [v6.24.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.24.0) · 2026-12-01. GitHub source archives are available; crates.io and OCI registry publication are separate.
->
-> **Next candidate:** 6.25.0 is untagged and unpublished. It adds explicit per-worker OS containment on Linux, Windows and macOS; see [worker containment](docs/WASM_WORKER_CONTAINMENT.md).
+> **Latest published release:** [v6.25.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0) · Published 2026-12-04 UTC. The release has a GitHub source archive but no manually attached binary assets; crates.io and OCI registry publication are separate.
 
 YuKKi-OS brings together authenticated peer networking, workload coordination, bounded stream processing, WebAssembly execution, spatial and multivariate data paths, and interoperability with the separate [Overhauled](https://github.com/rakshas-oss/overhauled) broker. It is a distributed systems platform—not just an MPMC microkernel.
 
@@ -30,7 +28,7 @@ The optional native desktop browser uses Wry/Tao with the operating-system WebVi
 - **Browses crawler discoveries:** the native browser has a dedicated Crawler utility tab with live result hyperlinks; selecting a result opens its extracted page summary in the main browsing tab, with a separate link to the original HTML.
 - **Adopts crawler metrics in browser WASM:** optionally publish bounded numeric observations through the node's existing authenticated gateway, then discover and validate them in the control-plane browser workspace.
 - **Hosts:** native Wasmtime composition and supported WebAssembly guest paths, with explicit resource limits and lifecycle boundaries.
-- **Interoperates:** authenticated WASM handoff uses a single monotonic deadline and cooperative cancellation across prepare, chunk transfer, and activation; BRK1/BRK2 broker requests connect YuKKi-OS policy to Overhauled execution and placement services.
+- **Interoperates:** the native handoff client uses domain-scoped TLS 1.3 mutual authentication, a pinned receiver CA and client identity, bounded HTTP frames, and monotonic deployment deadlines. The paired Overhauled listener maps the client certificate to a tenant and signed sender identity; envelope and publisher signatures remain independently verified. BRK1/BRK2 continue to connect workload policy to broker execution and placement.
 
 ## How YuKKi-OS and Overhauled fit together
 
@@ -49,25 +47,27 @@ YuKKi-OS owns the peer/control plane, workload meaning, stream and spatial seman
 The release tag is a source/version reference; it does not mean that prebuilt binaries or every workspace package are published to a registry. Check the relevant package metadata and [package distribution guide](docs/PACKAGING.md) before choosing an installation path. YuKKi-OS is intended for development, validation, and deployment work; obtain an independent security review appropriate to your threat model before production use.
 
 ## Current baseline
-- **Latest published release:** v6.24.0 (2026-12-01); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.24.0).
-- **Candidate source version:** yukkios 6.25.0; not tagged or published.
-- **Release assets:** no manually attached binary assets; the tag and GitHub-generated source archives are available.
-- **Native Cargo package:** yukkios source version 6.25.0 candidate; crates.io publication is separate and is not claimed.
-- **OCI image label:** 6.25.0 candidate; this does not imply that an image is published to GHCR.
+- **Latest published release:** v6.25.0 (2026-12-04 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0).
+- **Release assets:** no manually attached binary assets; GitHub source archives are available.
+- **Main-branch package metadata:** root Cargo package and Docker OCI label are 6.25.0; this does not imply crates.io or GHCR publication.
+- **Immutable-tag metadata caveat:** the v6.25.0 tag snapshot itself still contains Cargo/Cargo.lock version 6.24.0 and Docker label 6.24.0. The metadata synchronization to 6.25.0 merged into main after the tag was cut; the tag has not been rewritten.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
 - **Independent package versions:** browser runtime, browser-WASM, crawler extractor, and WASI guest packages remain separately versioned at 0.1.0.
 
-## What's new in v6.25.0 (release candidate; not yet published)
+## What's new in v6.25.0 (published 2026-12-04 UTC)
 
-- **Per-worker OS containment:** add explicit Linux Landlock/seccomp/cgroup-v2, Windows capability-free AppContainer/Job Object, and macOS Seatbelt launch paths for supervised WASM workers.
-- **Network separation:** crawler fetches and control-plane networking remain in the YuKKi-OS supervisor; worker processes do not receive network access. WASM transforms consume staged input and return bounded output over YKSW IPC.
-- **Fail-closed setup:** missing Linux cgroup/Landlock/seccomp prerequisites, missing macOS sandbox-exec, invalid workspace policy, or failed Windows Job Object assignment reject a sandboxed launch instead of silently running unsandboxed.
-- **Honest platform limits:** concurrency is capped at 64. Linux requires a pre-provisioned finite cgroup-v2 delegation and non-root identity. Windows applies per-worker memory/CPU/process Job Object limits. macOS limits Wasmtime guest linear memory, not complete host/JIT RSS; sandbox-exec is deprecated by Apple and is a compatibility backend pending XPC/App Sandbox migration.
-- **Compatibility:** YKSW framing and existing YKMC, BRK1/BRK2, NXR1 and WSM1 identities remain unchanged.
+- **Domain-scoped native mTLS handoff:** add MtlsHandoffTransport for TLS 1.3 HTTPS with an explicit server CA, client certificate, per-domain sender issuer/subject/key ID and audience pinning. The client rejects plaintext, redirects and environment proxies, bounds request/response frames, and propagates the deployment deadline. The paired Overhauled listener binds the verified certificate fingerprint to the configured domain and sender identity; signed deployment and publisher envelopes are still checked independently.
+- **NUMA-assisted crawler scheduling:** introduce topology-weighted, bounded per-node admission lanes. Global crawler concurrency remains the hard ceiling; per-domain pacing, robots, byte budgets and WASM fuel limits remain in force. Linux memory-headroom sampling scales new admission rather than cancelling in-flight work. This is advisory scheduling—not hard CPU affinity or NUMA-local allocation—and adds no broker hop or payload serialization.
+- **Supervised WASM worker containment:** provide explicit Linux Landlock/seccomp/cgroup-v2, Windows capability-free AppContainer/Job Object, and macOS Seatbelt launch paths. Sandboxing is opt-in through the matching platform constructor; the generic process supervisor is not an OS sandbox. macOS memory limits Wasmtime guest linear memory, not full host/JIT RSS, and the current sandbox-exec backend is deprecated by Apple.
+- **Bounded crawler history and failure handling:** shard bounded run-history lanes and retain panic/trap failure signals without letting hostile event production create an unbounded history queue.
+- **Native Windows browser qualification:** add MSVC/WebView2 build and runtime smoke coverage. The WebView2 Evergreen Runtime remains an operator prerequisite.
 
-Sandbox constructors are opt-in. WasmWorkerSupervisor::new is not an OS sandbox; callers must choose the matching new_*_sandboxed constructor and provision its host prerequisites. See the [containment guide](docs/WASM_WORKER_CONTAINMENT.md). This candidate is not tagged or published.
+**Compatibility and limits:** YKSW, YKMC, BRK1/BRK2, NXR1 and WSM1 wire identities remain unchanged. NUMA lane selection does not pin Tokio threads or bind memory. The worker network boundary is intentionally separate from host-side crawler fetching. See [mTLS transport](docs/WASM_MTLS_TRANSPORT.md), [worker containment](docs/WASM_WORKER_CONTAINMENT.md), [platform support](docs/PLATFORM_SUPPORT.md), and [WASM Crawler Fabric](docs/WASM_CRAWLER.md).
+
+[Release notes](docs/CHANGELOG.md) · [Versioning and compatibility](docs/VERSIONING.md) · [Package distribution](docs/PACKAGING.md).
+
 
 ## What's new in v6.24.0 (published 2026-12-01)
 
