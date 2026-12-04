@@ -243,9 +243,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 identity,
                 ca,
                 config.allowed_domains.clone(),
-                config.max_total_bytes,
-                config.max_depth,
-                config.max_links_per_page,
+                CrawlFrontierLimits {
+                    max_total_bytes: config.max_total_bytes,
+                    max_depth: config.max_depth,
+                    max_links_per_page: config.max_links_per_page,
+                },
             ),
         )?))
     } else {
