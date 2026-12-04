@@ -631,7 +631,7 @@ fn create_or_derive_sid() -> Result<AppContainerSid, String> {
     let name = wide(APP_CONTAINER_NAME);
     let display = wide("YuKKi-OS WASM Worker");
     let description = wide("No-capability worker for untrusted WebAssembly");
-    let mut sid = ptr::null_mut();
+    let mut created_sid = ptr::null_mut();
     let hr = unsafe {
         CreateAppContainerProfile(
             name.as_ptr(),
@@ -639,24 +639,30 @@ fn create_or_derive_sid() -> Result<AppContainerSid, String> {
             description.as_ptr(),
             ptr::null(),
             0,
-            &mut sid,
+            &mut created_sid,
         )
     };
-    if hr as u32 == HRESULT_ALREADY_EXISTS {
-        if unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid) } != 0 {
-            return Err(format!(
-                "derive AppContainer SID: {}",
-                io::Error::last_os_error()
-            ));
-        }
-    } else if hr != 0 {
+    if hr != 0 && hr as u32 != HRESULT_ALREADY_EXISTS {
         return Err(format!(
             "create AppContainer profile failed (HRESULT 0x{:08x})",
             hr as u32
         ));
     }
-    if sid.is_null() {
-        return Err("Windows returned a null AppContainer SID".into());
+
+    // Always derive the SID from the registered profile name. The SID output
+    // from CreateAppContainerProfile is only meaningful on the creation path;
+    // deriving it again gives both new and pre-existing profiles the same
+    // canonical SID representation for GetAppContainerFolderPath.
+    if !created_sid.is_null() {
+        unsafe { FreeSid(created_sid) };
+    }
+    let mut sid = ptr::null_mut();
+    let derive_hr = unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid) };
+    if derive_hr != 0 || sid.is_null() {
+        return Err(format!(
+            "derive registered AppContainer SID failed (HRESULT 0x{:08x})",
+            derive_hr as u32
+        ));
     }
     Ok(AppContainerSid(sid))
 }
