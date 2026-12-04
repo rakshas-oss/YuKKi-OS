@@ -182,3 +182,8 @@ Existing adversarial protocol tests remain enabled. Linux sandbox policy
 validation is unit-tested; CI must additionally exercise the actual Landlock,
 seccomp and cgroup path on a runner with a delegated cgroup-v2 subtree before
 the Linux mode is marked production-qualified.
+
+The Linux integration test is `tests/linux_wasm_worker_sandbox.rs`. The
+`WASM Crawler` workflow provisions the delegated subtree and sets
+`YUKKI_TEST_CGROUP_ROOT` so this test executes the real supervised worker;
+ordinary cross-platform test jobs leave that host-specific test inactive.
