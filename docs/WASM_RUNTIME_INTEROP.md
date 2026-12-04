@@ -46,15 +46,21 @@ The shared `wasm-handoff/1` contract now has client and receiver implementations
 
 ### Deliberate integration boundaries
 
-- `HandoffTransport` is an interface; YuKKi-OS does not ship a concrete mTLS adapter. The integrating application must supply mTLS 1.3 or an equivalent authenticated protected channel, bind the peer identity to the signed deployment sender, reject plaintext downgrade, enforce frame limits before allocation and decode the shared schema into the receiver's typed messages.
-- The receiver is not wired into Overhauled's ordinary BRK1/BRK2 listener and is not an HTTP endpoint. Do not send artifact handoff through the unauthenticated raw broker socket.
-- Replay guard, prepared artifact staging and active-release state are process-local/in-memory. Durable shared replay/staging and restart-safe multi-process activation require deployment-supplied services.
+- YuKKi-OS ships `MtlsHandoffTransport`, a TLS 1.3 HTTP client with an explicit server CA, client certificate, domain-scoped sender identity, bounded frames, no redirect/proxy inheritance and a monotonic deployment deadline. Callers provision the signing keys and receiver receipt verifier.
+- Overhauled v1.13.0 supplies an optional TLS 1.3 mTLS HTTPS listener for prepare/chunks/activate. It binds the client leaf-certificate fingerprint to a configured tenant and expected Ed25519 sender tuple; the receiver then independently checks signed deployment intent and publisher provenance.
+- The handoff HTTPS listener is separate from the ordinary BRK1/BRK2 TCP listener and WSM1 task/lifecycle payloads. BRK TCP remains unauthenticated unless deployed behind its own trusted network or mTLS sidecar. Do not send artifact handoff through the raw broker socket.
+- Replay guard, prepared artifact staging and active-release state are still process-local/in-memory except for the optional single-process nonce journal. The standalone Linux `wasm_handoff_httpd` bootstrap has no runtime activation callback. Durable shared staging, restart-safe multi-process activation and active-state persistence remain deployment work.
 - Handoff transfers portable core-Wasm bytes and signed metadata, not compiled module caches, native code, Wasmtime Stores/instances, linear memory, replica pools or either runtime's routing state.
 - Activation is local to the receiving runtime, not a distributed atomic transaction across YuKKi-OS and Overhauled.
 - The current shared-Store Wasmtime embedding is not a multi-tenant sandbox. Restrict it to trusted operator-authorized artifacts or an independent process-isolation boundary.
 - Untrusted NXR1/MED1/YKMC stream ingestion and consumption are outside this executable-artifact trust policy and do not require a WASM publisher key. Stream paths use separate size, retained-memory, request, connection, rate and backpressure limits.
 
 The two composition runtimes remain independent. A successful artifact activation through the handoff receiver is not equivalent to deploying or activating a YuKKi `CompositionRuntime` program graph and does not migrate its module-cache, replica or routing state.
+
+The handoff HTTP service is not a crawler fetch proxy and does not grant
+network access to YCR1/YCE1 guests. Crawler HTTP/HTTPS remains in the YuKKi
+native host under URL, DNS, robots, pacing and byte policies; the guests
+receive bounded page data without sockets, WASI or credentials.
 
 ## Cross-runtime conformance requirements
 
