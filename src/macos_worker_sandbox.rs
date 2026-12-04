@@ -208,6 +208,11 @@ mod tests {
 
         let executable = std::env::current_exe().unwrap();
         let profile = seatbelt_profile(&workspace, &executable).unwrap();
+        assert!(profile.contains("(allow file-read-metadata)"));
+        assert!(profile.contains("(allow file-read-data (literal \"/\"))"));
+        assert!(profile.contains("(subpath \"/usr/share\")"));
+        assert!(profile.contains("(subpath \"/private/var/folders\")"));
+        assert!(profile.contains("(literal \"/dev/null\")"));
         assert!(profile.contains("(deny network*)"));
         assert!(profile.contains("(deny process-fork)"));
         assert!(profile.contains("(allow process-exec"));
