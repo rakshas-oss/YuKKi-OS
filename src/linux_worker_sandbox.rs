@@ -119,10 +119,13 @@ fn apply(workspace: &Path, limits: LinuxWorkerSandboxLimits) -> Result<(), Linux
 
     let metadata = fs::symlink_metadata(workspace)
         .map_err(|error| LinuxSandboxError::Setup(format!("workspace metadata: {error}")))?;
+    let canonical_workspace = workspace
+        .canonicalize()
+        .map_err(|error| LinuxSandboxError::Setup(format!("canonicalize workspace: {error}")))?;
     if !metadata.is_dir()
         || metadata.uid() != unsafe { libc::geteuid() }
         || metadata.mode() & 0o077 != 0
-        || workspace.canonicalize().ok().as_deref() != Some(workspace)
+        || canonical_workspace != workspace
     {
         return Err(LinuxSandboxError::Setup(
             "workspace must be a canonical, private directory owned by the worker identity (mode 0700)"
@@ -269,8 +272,21 @@ fn apply_landlock(workspace: &Path) -> Result<(), LinuxSandboxError> {
             std::io::Error::last_os_error()
         )));
     }
+    let mut workspace_access = ACCESS_WRITE_FILE
+        | ACCESS_READ_FILE
+        | ACCESS_READ_DIR
+        | ACCESS_REMOVE_DIR
+        | ACCESS_REMOVE_FILE
+        | ACCESS_MAKE_DIR
+        | ACCESS_MAKE_REG;
+    if abi >= 2 {
+        workspace_access |= ACCESS_REFER;
+    }
+    if abi >= 3 {
+        workspace_access |= ACCESS_TRUNCATE;
+    }
     let rule = PathBeneathAttr {
-        allowed_access: handled,
+        allowed_access: workspace_access,
         parent_fd: path_fd,
         reserved: 0,
     };
