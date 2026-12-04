@@ -378,6 +378,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             snapshot.completed,
             snapshot.failed,
             snapshot.pending,
+            snapshot.inflight,
             snapshot.downloaded_bytes
         );
         merge_crawl_reports(reports)
