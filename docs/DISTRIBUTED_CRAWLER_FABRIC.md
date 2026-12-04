@@ -58,7 +58,48 @@ cargo run --release --bin yukki_crawl -- \
   --max-pages 1000
 ~~~
 
-Repeat the command on other YuKKi nodes with their own certificate and worker ID, using the same tenant/frontier and equivalent allowlist, depth, host-delay and page-size policies. The Overhauled service's configured max_unique_urls is the cluster-wide upper bound on distinct URLs. Set it to no more than the intended global page cap. Do not start several workers with the same TLS certificate on different hosts unless they are intentionally sharing one worker identity.
+For a multi-host run, load all root seeds before starting workers. Run
+one seeder command first:
+
+~~~sh
+cargo run --release --bin yukki_crawl -- \
+  --seed https://example.org/ \
+  --allow-domain example.org \
+  --wasm crawler-wasm/target/wasm32-unknown-unknown/release/yukkios_crawler_wasm.wasm \
+  --coordinator-url https://crawl-coordinator.internal:19444 \
+  --coordinator-identity /etc/yukki/crawl-client.pem \
+  --coordinator-ca /etc/yukki/overhauled-ca.pem \
+  --tenant tenant-a \
+  --worker-id yukki-seeder-01 \
+  --frontier-seed-only
+~~~
+
+Then start worker-only processes on each YuKKi node. They do not submit new
+seeds, so no worker can mistake a not-yet-started peer's roots for a finished
+crawl:
+
+~~~sh
+cargo run --release --bin yukki_crawl -- \
+  --allow-domain example.org \
+  --wasm crawler-wasm/target/wasm32-unknown-unknown/release/yukkios_crawler_wasm.wasm \
+  --coordinator-url https://crawl-coordinator.internal:19444 \
+  --coordinator-identity /etc/yukki/crawl-client.pem \
+  --coordinator-ca /etc/yukki/overhauled-ca.pem \
+  --tenant tenant-a \
+  --worker-id yukki-node-01 \
+  --frontier-worker-only \
+  --fabric-workers 8 \
+  --concurrency 8 \
+  --max-pages 10000
+~~~
+
+Repeat the worker-only command on other YuKKi nodes with their own client
+certificate and unique worker ID, using the same tenant/frontier and
+equivalent allowlist, depth, host-delay and page-size policies. The
+Overhauled service's configured max_unique_urls is the cluster-wide upper
+bound on distinct URLs. Set it to no more than the intended global page cap.
+Do not start several hosts with the same TLS certificate unless they
+intentionally share one worker identity.
 
 The Overhauled endpoint uses TLS 1.3 mutual authentication, a private server CA, and a SHA-256 fingerprint-to-tenant/worker binding. The HTTP header is checked against the certificate-derived tenant; it is not itself a credential. The API is separate from BRK1/BRK2 and the WASM artifact handoff endpoints. Do not expose the plaintext broker listener as the frontier transport.
 
