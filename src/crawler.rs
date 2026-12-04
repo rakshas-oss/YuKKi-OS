@@ -416,6 +416,7 @@ impl Crawler {
                 let retryable = retryable_fabric_failure(&page);
                 fabric.fail(&lease, retryable).await?;
             }
+            drop(heartbeat);
             records.push(page);
         }
 
