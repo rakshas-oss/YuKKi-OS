@@ -12,7 +12,8 @@ use uuid::Uuid;
 use yukkios::{
     crawler::{merge_crawl_reports, Crawler, CrawlerConfig, CrawlerExecutionOutputSink},
     crawler_data_exec::{CrawlerDataExecutor, DEFAULT_DATA_EXEC_FUEL},
-    CrawlFabricConfig, CrawlerFabric,
+    CrawlFabricApi, CrawlFabricConfig, CrawlerFabric,
+    OverhauledCrawlFrontierClient, OverhauledCrawlFrontierConfig,
 };
 
 struct DirectoryOutputSink {
@@ -95,6 +96,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut execution_fuel = DEFAULT_DATA_EXEC_FUEL;
     let mut execution_fuel_supplied = false;
     let mut fabric_workers = None;
+    let mut coordinator_url = None;
+    let mut coordinator_identity = None;
+    let mut coordinator_ca = None;
+    let mut tenant = None;
+    let mut worker_id = None;
     let mut output = "crawl-report.json".to_string();
     let mut config = CrawlerConfig::default();
     let mut args = env::args().skip(1);
@@ -126,6 +132,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "--fabric-workers" => {
                 fabric_workers = Some(value(&mut args, "--fabric-workers")?.parse::<usize>()?)
             }
+            "--coordinator-url" => coordinator_url = Some(value(&mut args, "--coordinator-url")?),
+            "--coordinator-identity" => coordinator_identity = Some(value(&mut args, "--coordinator-identity")?),
+            "--coordinator-ca" => coordinator_ca = Some(value(&mut args, "--coordinator-ca")?),
+            "--tenant" => tenant = Some(value(&mut args, "--tenant")?),
+            "--worker-id" => worker_id = Some(value(&mut args, "--worker-id")?),
             "--max-page-bytes" => {
                 config.max_page_bytes = value(&mut args, "--max-page-bytes")?.parse()?
             }
@@ -165,13 +176,24 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let extractor_wasm = fs::read(&wasm_path)?;
     let crawler = Crawler::new(config.clone(), &extractor_wasm)?;
 
+    let remote_values = [
+        coordinator_url.is_some(),
+        coordinator_identity.is_some(),
+        coordinator_ca.is_some(),
+        tenant.is_some(),
+        worker_id.is_some(),
+    ];
+    let remote_requested = remote_values.iter().any(|value| *value);
+    if remote_requested && remote_values.iter().any(|value| !*value) {
+        return Err("--coordinator-url, --coordinator-identity, --coordinator-ca, --tenant and --worker-id must be supplied together".into());
+    }
     if let Some(workers) = fabric_workers {
         if !(1..=128).contains(&workers) {
             return Err("--fabric-workers must be in 1..=128".into());
         }
-        if execute_wasm_path.is_some() {
-            return Err("--fabric-workers cannot yet be combined with --execute-wasm".into());
-        }
+    }
+    if (fabric_workers.is_some() || remote_requested) && execute_wasm_path.is_some() {
+        return Err("frontier mode cannot yet be combined with --execute-wasm".into());
     }
 
     let report = if let Some(processor_path) = execute_wasm_path {
@@ -201,6 +223,43 @@ async fn main() -> Result<(), Box<dyn Error>> {
             execution_output_dir
         );
         report
+    } else if remote_requested {
+        let workers = fabric_workers.unwrap_or(config.max_concurrency);
+        let identity = fs::read(coordinator_identity.as_ref().expect("validated remote config"))?;
+        let ca = fs::read(coordinator_ca.as_ref().expect("validated remote config"))?;
+        let frontier = Arc::new(OverhauledCrawlFrontierClient::new(
+            OverhauledCrawlFrontierConfig::new(
+                coordinator_url.expect("validated remote config"),
+                worker_id.clone().expect("validated remote config"),
+                tenant.expect("validated remote config"),
+                identity,
+                ca,
+                config.allowed_domains.clone(),
+                config.max_total_bytes,
+                config.max_depth,
+                config.max_links_per_page,
+            ),
+        )?);
+        for seed in &seeds {
+            frontier.enqueue(seed, 0).await?;
+        }
+        let mut tasks = tokio::task::JoinSet::new();
+        for _ in 0..workers {
+            let worker = crawler.clone();
+            let remote_frontier = frontier.clone();
+            let id = worker_id.clone().expect("validated remote config");
+            let per_worker_limit = config.max_pages;
+            tasks.spawn(async move {
+                worker
+                    .crawl_with_fabric(remote_frontier.as_ref(), &id, per_worker_limit)
+                    .await
+            });
+        }
+        let mut reports = Vec::with_capacity(workers);
+        while let Some(joined) = tasks.join_next().await {
+            reports.push(joined??);
+        }
+        merge_crawl_reports(reports)
     } else if let Some(workers) = fabric_workers {
         // The shared unique-URL ceiling is also the global page-attempt cap;
         // worker count cannot multiply the operator's --max-pages setting.
@@ -243,7 +302,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             snapshot.completed,
             snapshot.failed,
             snapshot.pending,
-            snapshot.inflight,
             snapshot.downloaded_bytes
         );
         merge_crawl_reports(reports)
