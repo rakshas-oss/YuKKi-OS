@@ -3,8 +3,8 @@
 ## Release state
 
 - **Latest published GitHub release:** [v6.25.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0) (published 2026-12-04); no binary assets are manually attached.
-- **Main-branch native Cargo package source version:** 6.25.0.
-- **Main-branch OCI image label:** 6.25.0; registry publication is separate.
+- **Main-branch native Cargo package source version:** 6.25.1 (unpublished metadata/documentation maintenance candidate).
+- **Main-branch OCI image label:** 6.25.1; registry publication is separate.
 - **Immutable-tag caveat:** the v6.25.0 tag snapshot itself still contains Cargo/Cargo.lock version 6.24.0 and Docker label 6.24.0. Metadata synchronization to 6.25.0 merged into main after the tag was cut; the tag has not been rewritten.
 - **Rust toolchain pin:** 1.98.1.
 - **Runtime binary:** `yukki_core_node`.
@@ -20,6 +20,10 @@ The published v6.24.0 release adds the deadline-aware authenticated WASM handoff
 
 
 
+
+## v6.25.1 maintenance candidate assessment
+
+The 6.25.1 candidate synchronizes the native package and OCI metadata after the v6.25.0 tag was created with 6.24.0 package metadata. It contains documentation alignment for the existing BRK2 field 14 / field 13 contract and Overhauled's newly merged Linux generic-compute payload arena. It does not add YuKKi runtime behavior or change the BRK2 wire format. The v6.25.0 immutable tag remains unchanged; validate the candidate on its exact branch head before creating a new tag.
 
 ## Version assessment
 
