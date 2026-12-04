@@ -277,6 +277,8 @@ impl OverhauledCrawlFrontierClient {
                 StatusCode::TOO_MANY_REQUESTS => CrawlFabricError::QueueFull,
                 StatusCode::CONFLICT => CrawlFabricError::InvalidLease,
                 StatusCode::FORBIDDEN => CrawlFabricError::InvalidWorker,
+                StatusCode::BAD_REQUEST if detail == "depth_limit" =>
+                    CrawlFabricError::DepthLimit,
                 StatusCode::BAD_REQUEST => CrawlFabricError::InvalidUrl(detail),
                 _ => CrawlFabricError::RemoteRejected(detail),
             });
