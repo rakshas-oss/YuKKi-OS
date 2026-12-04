@@ -190,6 +190,10 @@ mod tests {
         std::fs::create_dir(&workspace).unwrap();
         #[cfg(unix)]
         std::fs::set_permissions(&workspace, std::fs::Permissions::from_mode(0o700)).unwrap();
+        // temp_dir() can contain a symlinked prefix on hosted macOS runners.
+        // Pass the canonical path because production validation deliberately
+        // rejects non-canonical workspace paths.
+        let workspace = workspace.canonicalize().unwrap();
 
         let executable = std::env::current_exe().unwrap();
         let profile = seatbelt_profile(&workspace, &executable).unwrap();
