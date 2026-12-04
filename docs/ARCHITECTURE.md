@@ -13,7 +13,7 @@ Its architectural pillars are:
 - **Data and streaming:** bounded media chunk storage, stream registry, gateway, relay, and geospatial codecs.
 - **Hardware integration:** optional accelerator execution through an external broker such as [Overhauled](https://github.com/rakshas-oss/overhauled).
 
-YuKKi-OS does not implement a complete general-purpose kernel or physically pin the Overhauled broker's worker threads. YuKKi-OS owns workload semantics, stable worker-class selection, spatial-affinity keys, deadlines and advisory preferred-NUMA hints. Its topology discovery/resolver contributes hints; Overhauled independently discovers the CPUs and memory nodes allowed to its broker process. Overhauled applies best-effort Linux worker-thread affinity and verifies explicit BRK2 generic-compute payload placement through a bounded Linux arena backend. This is limited to the exact broker-owned payload allocation; it does not cover crawler buffers, WASM linear memory, caller-owned datasets, accelerator staging, VRAM, NPU memory, or non-Linux platforms. GPU/NPU placement and accelerator execution remain broker-owned.
+YuKKi-OS does not implement a complete general-purpose kernel or physically pin the Overhauled broker's worker threads. YuKKi-OS owns workload semantics, stable worker-class selection, spatial-affinity keys, deadlines and advisory preferred-NUMA hints. Its topology discovery/resolver contributes hints; Overhauled independently discovers the CPUs and memory nodes allowed to its broker process. Overhauled applies best-effort worker-thread affinity and verifies explicit BRK2 generic-compute payload placement through bounded Linux and Windows arenas; macOS verifies residency only, without claiming NUMA node placement. YuKKi-OS separately owns crawler page buffers: Windows verifies requested-node placement for touched pages, while macOS reports a resident-page snapshot. These two allocators have different owners and do not cover WASM linear memory, caller-owned datasets or accelerator memory. GPU/NPU placement and accelerator execution remain broker-owned.
 
 This document is synchronized to the published v6.25.0 baseline (2026-12-04) and the v6.25.1 metadata/documentation maintenance candidate. The release has no manually attached binary assets. It includes NUMA-assisted crawler admission, supervised platform worker launch paths, the native TLS 1.3 handoff client and the paired optional Overhauled mTLS HTTP ingress. These additions preserve the existing YKMC, BRK1/BRK2, NXR1 and WSM1 wire identities; the handoff HTTP API is separate from the BRK listener.
 
@@ -96,14 +96,7 @@ not a Kademlia DHT. Discovery records are not authorization; the BRK1/BRK2
 broker transport remains unauthenticated and must be protected by a trusted
 private network or independent mTLS proxy.
 
-The BRK2 locality codec encodes request field 14 intent and response field 13
-placement results. Overhauled's Linux backend applies explicit requests to a
-bounded generic-compute payload arena and reports `honored` only after it
-verifies every page in the exact lease. NXR1, MED1 and WSM1 typed paths, and
-Windows/macOS, remain explicit fallback/rejection. An absent result means
-unknown/not applied. This does not imply locality for WASM linear memory,
-crawler buffers, caller-owned datasets, accelerator staging, GPU VRAM or NPU
-memory.
+The BRK2 locality codec encodes request field 14 intent and response field 13 placement results. Overhauled applies explicit requests to bounded generic-compute payload arenas: Linux verifies pages with `move_pages`, Windows uses `VirtualAllocExNuma` plus `QueryWorkingSetEx`, and macOS uses `mmap`/`mincore` for residency only. A missing result means unknown/not applied. NXR1, MED1 and WSM1 typed payload consumers remain outside this arena. YuKKi's crawler page buffer is a separate native allocation domain and exposes its own optional `page_memory` evidence. Neither path implies placement of WASM linear memory, caller-owned datasets or accelerator memory.
 
 ### Full-colour system map
 
@@ -117,7 +110,7 @@ result). It also captures the load-aware composition scheduler
 (service-time EWMA + active-call load + logical locality) and adaptive,
 worker-local benchmark aggregation. YuKKi emits workload meaning and
 advisory placement intent; Overhauled owns broker queues, CPU affinity,
-verified Linux generic-compute payload placement, backend dispatch and
+verified Linux/Windows broker payload placement plus macOS residency reporting, backend dispatch and
 execution telemetry. This is not a claim of universal NUMA-local allocation,
 hard-real-time behavior, or that every library service is exposed through the
 node CLI or an HTTP endpoint.
