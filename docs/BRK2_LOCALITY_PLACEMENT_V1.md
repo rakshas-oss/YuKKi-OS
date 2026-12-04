@@ -81,3 +81,30 @@ Both Rust and C++ runners must share vectors for: optional prefer accepted by an
 ## Implementation boundary
 
 This specification is not allocator implementation or NUMA qualification. The first runtime implementation must wire the codec and explicit result reporting before enabling a platform allocator. Allocation backends must be separately tested for the broker payload copy and must report allocator-level success/failure. Other memory classes remain unsupported until their owning process implements and verifies them.
+
+
+## Platform behavior and qualification matrix
+
+The wire contract is portable, but the allocator implementation is not yet
+cross-platform. Implementations must preserve truthful result semantics on
+all targets:
+
+| Platform | Allocator enforcement | Required result behavior |
+|---|---|---|
+| Linux | Implemented for the generic compute payload using a bounded page-aligned arena, `MPOL_BIND`/`MPOL_INTERLEAVE`, and per-page `move_pages` verification | Report `honored` only after all pages verify against the requested receiver-local policy; otherwise fallback for `prefer` or reject mandatory modes. |
+| Windows / MSVC | Not implemented in the current broker backend; no verified allocator path is connected to the BRK2 payload consumer | Return `allocator_unavailable` fallback for `prefer`; reject `bind` and `interleave`. CPU affinity or topology discovery alone cannot produce `honored`. |
+| macOS | Not implemented in the current broker backend; no supported allocator-plus-residency verifier is connected to the payload consumer | Return `allocator_unavailable` fallback for `prefer`; reject `bind` and `interleave`. A preferred CPU or thread placement is not memory placement evidence. |
+
+The portable Windows/macOS behavior is deliberately conservative. A future
+backend on either platform must enforce the policy on the exact allocation
+used by the payload consumer, query the actual page residency (or provide an
+equivalent OS-backed proof), and add native adversarial tests for quota,
+unsupported-node, allocation, verification and cleanup failures. A successful
+policy-setting call alone is not enough to report `honored`.
+
+All platforms currently share the other scope limits: placement covers only
+the generic BRK2 compute payload, not NXR1/MED1/WSM1 payloads, caller-owned
+data, crawler allocations, WASM linear memory or accelerator memory. The
+first Linux arena leases the entire payload, so a smaller `max_bytes` value
+falls back/rejects instead of applying a partial-range policy. See the
+[Overhauled receiver implementation notes](https://github.com/rakshas-oss/overhauled/blob/main/docs/BRK2_LOCALITY_PLACEMENT_V1.md).
