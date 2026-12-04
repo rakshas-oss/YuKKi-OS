@@ -72,7 +72,7 @@ If the request contains no field 14, field 13 is absent. If a legacy peer ignore
 
 Overhauled PR #113 adds bounded, reusable, page-aligned Linux arenas for the generic BRK2 compute payload. Arenas are initialized lazily only when field 14 is present, default to 4 MiB per node and 16 MiB total, and use RAII leases so a slot is not recycled while the request is executing. The receiver applies `MPOL_BIND` or `MPOL_INTERLEAVE` before first touch and queries every touched page with `move_pages`; `honored` is emitted only when the requested placement is verified for the exact leased payload. Interleave requires at least two allowed nodes and observed residency across at least two distinct nodes.
 
-The first implementation copies the complete payload into one arena lease. A `max_bytes` value smaller than the full payload therefore returns `size_limit` fallback for `prefer` or rejection for mandatory modes; partial-range placement is not implemented. NXR1, MED1 and WSM1 typed handlers do not consume the arena buffer and report `unsupported_scope` fallback/rejection. Windows and macOS have no allocator-level verifier in this backend and also report explicit fallback/rejection. A successful result is point-in-time evidence, not a promise that the OS will never migrate the pages later. It does not place caller-owned data, WASM linear memory, accelerator staging, GPU VRAM or NPU memory. Requests without field 14 retain the original vector path and incur no arena setup or payload copy.
+The first implementation copies the complete payload into one arena lease. A `max_bytes` value smaller than the full payload therefore returns `size_limit` fallback for `prefer` or rejection for mandatory modes; partial-range placement is not implemented. NXR1, MED1 and WSM1 typed handlers do not consume the arena buffer and report `unsupported_scope` fallback/rejection. Windows now has a native backend: Overhauled uses `VirtualAllocExNuma` and verifies each page's actual NUMA node through `QueryWorkingSetEx`; interleave is implemented by verified page-aligned stripes across node-local arenas. macOS has a resident-page fallback backend using `mmap` and `mincore`, but no public node-selection/page-to-node API is used, so it returns `fallback/node_unavailable` for `prefer` and rejects mandatory `bind`/`interleave`. Residency is a point-in-time observation, not a pinning guarantee. Placement does not cover caller-owned data, WASM linear memory, accelerator staging, GPU VRAM or NPU memory. Requests without field 14 retain the original vector path and incur no arena setup or payload copy. The allocator is lazily constructed only for explicit generic-compute placement; WSM1 and Wasmtime compilation/composition/instantiation never enter this path.
 
 ## Required conformance cases
 
@@ -95,12 +95,7 @@ all targets:
 | Windows / MSVC | Not implemented in the current broker backend; no verified allocator path is connected to the BRK2 payload consumer | Return `allocator_unavailable` fallback for `prefer`; reject `bind` and `interleave`. CPU affinity or topology discovery alone cannot produce `honored`. |
 | macOS | Not implemented in the current broker backend; no supported allocator-plus-residency verifier is connected to the payload consumer | Return `allocator_unavailable` fallback for `prefer`; reject `bind` and `interleave`. A preferred CPU or thread placement is not memory placement evidence. |
 
-The portable Windows/macOS behavior is deliberately conservative. A future
-backend on either platform must enforce the policy on the exact allocation
-used by the payload consumer, query the actual page residency (or provide an
-equivalent OS-backed proof), and add native adversarial tests for quota,
-unsupported-node, allocation, verification and cleanup failures. A successful
-policy-setting call alone is not enough to report `honored`.
+Windows allocator success is verified per page; a successful `VirtualAllocExNuma` call alone is not enough because the OS can place pages on a different node when necessary. On macOS, `mincore` verifies only that the page is currently resident, not which memory node owns it, so this backend never reports NUMA placement as honored. The Windows/MSVC and macOS backends are compiled and tested by Overhauled's dedicated native CI matrix.
 
 All platforms currently share the other scope limits: placement covers only
 the generic BRK2 compute payload, not NXR1/MED1/WSM1 payloads, caller-owned
