@@ -10,6 +10,29 @@ This document describes the current cross-repository contract between the YuKKi-
 
 The generic `src/broker_client.rs` JSON protocol is not the Overhauled wire protocol. For the Overhauled endpoint, use the GPU adapter's BRK1/BRK2 client and WSM1 task/lifecycle payloads.
 
+## Distributed crawler frontier (separate from BRK)
+
+The opt-in Overhauled `crawl_frontierd` service coordinates multiple YuKKi
+crawler processes over TLS 1.3 mTLS. This is a separate HTTP control-plane
+contract (`crawl-fabric/1`), not a BRK1/BRK2 request kind. Its mTLS client
+certificate is bound to one tenant and worker ID. The coordinator leases
+normalized URLs, deduplicates them across workers, applies shared hostname
+spacing, and fences stale workers after lease expiry.
+
+YuKKi retains all URL and network authority: domain allowlists, DNS pinning,
+public-address rejection, robots policy, fetch pacing, byte/time ceilings,
+HTTP fetching and local WASM extraction. Overhauled does not fetch URLs or
+receive raw page HTML. The default single-node crawler path does not connect to
+the coordinator; distributed mode adds only bounded URL/lease control traffic.
+
+See [WASM_CRAWLER.md](WASM_CRAWLER.md#distributed-crawl-workers) for the
+YuKKi worker API/CLI and
+[Overhauled's frontier daemon documentation](https://github.com/rakshas-oss/overhauled/blob/main/docs/CRAWL_FRONTIER.md)
+for server construction, certificate bindings, endpoint limits and the
+in-memory durability boundary. The existing BRK scheduler and CPU/GPU/NPU
+execution path remain separate; page HTML is not automatically submitted to
+the broker.
+
 ## Wire stack
 
 ```text
