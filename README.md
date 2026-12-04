@@ -52,6 +52,7 @@ See [crawler fabric](docs/WASM_CRAWLER.md), [worker containment](docs/WASM_WORKE
 
 - **Build the runtime:** [Build and run](#build-and-run) and the [platform deployment notes](#platform-deployment).
 - **Add crawler processing:** [WASM Crawler Fabric](docs/WASM_CRAWLER.md).
+- **Scale crawler workers:** [Distributed crawler frontier](docs/DISTRIBUTED_CRAWLER_FABRIC.md) (opt-in; Overhauled mTLS coordinator).
 - **Compose WebAssembly programs:** [composition guide](docs/WASM_PROGRAM_COMPOSITION.md).
 - **Connect a broker:** [broker interoperability](docs/OVERHAULED_INTEROP.md) and [protocol documentation](#documentation).
 - **Understand the architecture:** [architecture diagram and component map](#architecture-map--full-colour-ansi-palette).
