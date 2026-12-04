@@ -10,8 +10,9 @@ use std::{
 use uuid::Uuid;
 
 use yukkios::{
-    crawler::{Crawler, CrawlerConfig, CrawlerExecutionOutputSink},
+    crawler::{merge_crawl_reports, Crawler, CrawlerConfig, CrawlerExecutionOutputSink},
     crawler_data_exec::{CrawlerDataExecutor, DEFAULT_DATA_EXEC_FUEL},
+    CrawlFabricConfig, CrawlerFabric,
 };
 
 struct DirectoryOutputSink {
@@ -93,6 +94,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut execution_output_dir_supplied = false;
     let mut execution_fuel = DEFAULT_DATA_EXEC_FUEL;
     let mut execution_fuel_supplied = false;
+    let mut fabric_workers = None;
     let mut output = "crawl-report.json".to_string();
     let mut config = CrawlerConfig::default();
     let mut args = env::args().skip(1);
@@ -120,6 +122,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "--depth" => config.max_depth = value(&mut args, "--depth")?.parse()?,
             "--concurrency" => {
                 config.max_concurrency = value(&mut args, "--concurrency")?.parse()?
+            }
+            "--fabric-workers" => {
+                fabric_workers = Some(value(&mut args, "--fabric-workers")?.parse::<usize>()?)
             }
             "--max-page-bytes" => {
                 config.max_page_bytes = value(&mut args, "--max-page-bytes")?.parse()?
@@ -157,6 +162,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let extractor_wasm = fs::read(&wasm_path)?;
     let crawler = Crawler::new(config, &extractor_wasm)?;
 
+    if let Some(workers) = fabric_workers {
+        if !(1..=128).contains(&workers) {
+            return Err("--fabric-workers must be in 1..=128".into());
+        }
+    }
+
     let report = if let Some(processor_path) = execute_wasm_path {
         let processor_wasm = fs::read(&processor_path)?;
         let processor = CrawlerDataExecutor::from_bytes(&processor_wasm, execution_fuel)?;
@@ -184,6 +195,50 @@ async fn main() -> Result<(), Box<dyn Error>> {
             execution_output_dir
         );
         report
+    } else if let Some(workers) = fabric_workers {
+        let max_unique_urls = config.max_pages.saturating_mul(8).clamp(1, 10_000);
+        let fabric = Arc::new(CrawlerFabric::new(CrawlFabricConfig {
+            allowed_domains: config.allowed_domains.clone(),
+            max_pending: 4096.min(max_unique_urls),
+            max_inflight: config.max_concurrency.min(128),
+            max_unique_urls,
+            max_depth: config.max_depth,
+            max_links_per_page: config.max_links_per_page,
+            per_domain_delay: config.per_domain_delay,
+            max_total_bytes: config.max_total_bytes,
+            ..CrawlFabricConfig::default()
+        })?);
+        for seed in &seeds {
+            fabric.enqueue(seed, 0).await?;
+        }
+
+        let mut tasks = tokio::task::JoinSet::new();
+        for index in 0..workers {
+            let worker = crawler.clone();
+            let frontier = fabric.clone();
+            let worker_id = format!("yukki-local-{index}");
+            let per_worker_limit = config.max_pages;
+            tasks.spawn(async move {
+                worker
+                    .crawl_with_fabric(&frontier, &worker_id, per_worker_limit)
+                    .await
+            });
+        }
+        let mut reports = Vec::with_capacity(workers);
+        while let Some(joined) = tasks.join_next().await {
+            reports.push(joined??);
+        }
+        let snapshot = fabric.snapshot().await;
+        eprintln!(
+            "Crawl frontier: tracked={} completed={} failed={} pending={} inflight={} bytes={}",
+            snapshot.tracked_urls,
+            snapshot.completed,
+            snapshot.failed,
+            snapshot.pending,
+            snapshot.inflight,
+            snapshot.downloaded_bytes
+        );
+        merge_crawl_reports(reports)
     } else {
         crawler.crawl(&seeds).await?
     };
