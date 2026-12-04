@@ -76,7 +76,7 @@ impl WasmWorkerConfig {
 /// are at least as strict as these values.
 #[derive(Clone, Copy, Debug)]
 pub struct LinuxWorkerSandboxConfig {
-    /// Pre-provisioned delegated cgroup-v2 directory, e.g. /sys/fs/cgroup/yukki-workers.
+    /// Pre-provisioned delegated cgroup-v2 directory, such as /sys/fs/cgroup/yukki-workers.
     pub cgroup_root: PathBuf,
     pub memory_bytes: u64,
     pub cpu_seconds: u64,
@@ -184,12 +184,18 @@ impl WorkerWorkspace {
     fn create() -> Result<Self, WasmWorkerError> {
         let path = std::env::temp_dir().join(format!("yukki-wasm-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&path)
-            .map_err(|error| WasmWorkerError::Process(format!("create worker workspace: {error}")))?;
+            .map_err(|error| {
+                WasmWorkerError::Process(format!("create worker workspace: {error}"))
+            })?;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
-            .map_err(|error| WasmWorkerError::Process(format!("secure worker workspace: {error}")))?;
+            .map_err(|error| {
+                WasmWorkerError::Process(format!("secure worker workspace: {error}"))
+            })?;
         let canonical = path
             .canonicalize()
-            .map_err(|error| WasmWorkerError::Process(format!("canonicalize worker workspace: {error}")))?;
+            .map_err(|error| {
+                WasmWorkerError::Process(format!("canonicalize worker workspace: {error}"))
+            })?;
         Ok(Self(canonical))
     }
 }
@@ -219,7 +225,9 @@ impl WorkerCgroup {
         }
         let path = root.join(format!("worker-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&path)
-            .map_err(|error| WasmWorkerError::Process(format!("create worker cgroup: {error}")))?;
+            .map_err(|error| {
+                WasmWorkerError::Process(format!("create worker cgroup: {error}"))
+            })?;
         let result = (|| {
             std::fs::write(path.join("memory.max"), policy.memory_bytes.to_string())?;
             std::fs::write(
@@ -243,7 +251,9 @@ impl WorkerCgroup {
 
     fn attach(&self, pid: u32) -> Result<(), WasmWorkerError> {
         std::fs::write(self.0.join("cgroup.procs"), pid.to_string())
-            .map_err(|error| WasmWorkerError::Process(format!("attach worker to bounded cgroup: {error}")))
+            .map_err(|error| {
+                WasmWorkerError::Process(format!("attach worker to bounded cgroup: {error}"))
+            })
     }
 }
 
@@ -292,10 +302,19 @@ async fn run_worker(
         command
             .env("YUKKI_WORKER_SANDBOX", "linux-landlock-seccomp-v1")
             .env("YUKKI_WORKER_WORKSPACE", &workspace.0)
-            .env("YUKKI_WORKER_MEMORY_BYTES", policy.memory_bytes.to_string())
+            .env(
+                "YUKKI_WORKER_MEMORY_BYTES",
+                policy.memory_bytes.to_string(),
+            )
             .env("YUKKI_WORKER_CPU_SECONDS", policy.cpu_seconds.to_string())
-            .env("YUKKI_WORKER_CPU_QUOTA_US", policy.cpu_quota_micros.to_string())
-            .env("YUKKI_WORKER_CPU_PERIOD_US", policy.cpu_period_micros.to_string())
+            .env(
+                "YUKKI_WORKER_CPU_QUOTA_US",
+                policy.cpu_quota_micros.to_string(),
+            )
+            .env(
+                "YUKKI_WORKER_CPU_PERIOD_US",
+                policy.cpu_period_micros.to_string(),
+            )
             .env("YUKKI_WORKER_PIDS_LIMIT", policy.pids_limit.to_string());
     }
     let mut child = command
