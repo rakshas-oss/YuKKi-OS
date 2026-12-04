@@ -6,7 +6,7 @@ The crawler frontier is an opt-in coordination layer. It is not in the default C
 
 - **YuKKi-OS owns fetch authority.** Only the native YuKKi host resolves and pins DNS, checks public destinations, evaluates robots policy, enforces per-domain request pacing, performs HTTP/HTTPS requests, applies byte and timeout limits, and passes bounded document bytes to YCR1/YCE1.
 - **Overhauled owns the shared lease coordinator when remote mode is used.** It holds the allowlisted frontier, deduplicates canonical URLs, grants short-lived fenced leases, applies coordinator-wide host assignment pacing, tracks retry attempts, and detects true frontier exhaustion.
-- **Overhauled worker pools are an optional compute tier.** Native, already prepared work may be submitted to CrawlWorkerDispatchAdapter, which uses Overhauled's existing class-aware NUMA worker queues and process-wide admission budget. That adapter does not fetch URLs or receive raw HTML unless an application explicitly prepares and submits a bounded payload.
+- **Overhauled's existing BRK worker pools remain a separate compute tier.** The current frontier implementation does not route page-fetch tasks into `ClassWorkerPool` and does not send HTML to the broker. Applications may separately submit bounded, prepared compute work through the existing BRK1/BRK2 contract; the broker retains its class-aware NUMA queues and process-wide admission budget.
 
 The crawl-fabric/1 lease record carries a canonical URL, depth, worker ID, attempt number and opaque lease token. Completion, failure and renewal require the current token and worker identity. Expired tokens are fenced and cannot complete work reassigned to another worker. Retry attempts and all pending, in-flight and unique-URL limits are bounded. This is at-least-once work leasing, not exactly-once execution: page processors with side effects must be idempotent and use the page/content digest as their deduplication key.
 
@@ -41,7 +41,7 @@ Workers share one local URL set, lease table and byte counter. The configured pa
 
 ### Multiple YuKKi hosts coordinated by Overhauled
 
-Enable Overhauled's optional frontier endpoint and configure its crawl_frontier_httpd service. Give every YuKKi worker a TLS client certificate mapped by SHA-256 fingerprint to a tenant and worker ID. The client certificate file must contain the client certificate and private key; the CA file must trust the Overhauled server certificate.
+Enable Overhauled's optional frontier service and configure the `crawl_frontierd` daemon. Give every YuKKi worker a TLS client certificate mapped by SHA-256 fingerprint to a tenant and worker ID. The client certificate file must contain the client certificate and private key; the CA file must trust the Overhauled server certificate.
 
 ~~~sh
 cargo run --release --bin yukki_crawl -- \
@@ -111,6 +111,7 @@ The Overhauled endpoint uses TLS 1.3 mutual authentication, a private server CA,
 - The Overhauled frontier enforces per-host spacing between lease assignments. Each YuKKi process also retains its own per-host request gate. Because DNS, robots checks and network scheduling occur after a lease is granted, actual cross-host request start times can vary; this is a bounded scheduling heuristic, not a hard real-time rate shaper.
 - Page and crawl byte limits are enforced on each YuKKi worker. The current remote API does not perform a network round-trip for every response chunk, so max_total_bytes is a per-worker-node budget, not an aggregate byte counter across all remote hosts. The coordinator's unique-URL and in-flight limits remain cluster-wide.
 - The remote coordinator is currently in-memory. A process restart loses its frontier and active leases; it does not provide durable checkpoints or restart-safe exactly-once completion.
+- When a worker reports a page, its links are submitted to the bounded frontier in batches of eight. If the coordinator returns queue-full or unique-URL-limit, that page's remaining link fan-out is stopped rather than allowing a crawler worker to block indefinitely on an unbounded queue. Monitor the coordinator's pending/unique limits and size them for the workload.
 - The current distributed frontier mode cannot be combined with --execute-wasm; processor provenance and result sinks remain separately controlled by YuKKi-OS. Normal crawl_with_processor is unchanged.
 
 ## Failure and retry semantics
@@ -122,11 +123,11 @@ Do not treat a successful lease claim as permission to fetch. The normal YuKKi U
 ## Overhauled integration
 
 Overhauled provides:
-- nvlink::crawler::CrawlFrontier and CrawlFrontierHttpServer for the shared, bounded coordinator;
-- the optional TLS 1.3 mTLS HTTP service for remote YuKKi workers;
-- CrawlWorkerDispatchAdapter to claim prepared work and submit it to the existing ClassWorkerPool, preserving worker classes, NUMA-local queue routing and WorkerAdmissionBudget.
+- `nvlink::broker::crawl::CrawlFrontierCoordinator` for the shared bounded lease state;
+- `nvlink::broker::crawl::CrawlFrontierHttpServer` for the TLS 1.3 mTLS endpoint;
+- the optional `crawl_frontierd` daemon for operating the coordinator separately from `broker_server`.
 
-The native adapter's callback is application-supplied. It must not fetch URLs or interpret a lease as permission to bypass YuKKi crawler policy. Use Throughput for ordinary bounded transformations, RealtimeSpatial for deadline-bearing spatial work, and Inference only for supported inference profiles. A preferred NUMA node remains a scheduling hint, not a guarantee of memory locality or accelerator residency.
+The current service coordinates URL leases; it does not fetch URLs or dispatch page-fetch jobs through `ClassWorkerPool`. The broker's existing Throughput, RealtimeSpatial and Inference worker classes remain available for separately submitted, bounded compute tasks. A preferred NUMA node remains a scheduling hint, not a guarantee of memory locality or accelerator residency.
 
 See Overhauled's distributed crawler frontier contract:
-https://github.com/rakshas-oss/overhauled/blob/main/docs/CRAWL_FABRIC_V1.md
+https://github.com/rakshas-oss/overhauled/blob/main/docs/CRAWL_FRONTIER.md
