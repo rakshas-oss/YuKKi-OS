@@ -89,13 +89,6 @@ pub struct OverhauledCrawlFrontierClient {
 }
 
 #[derive(Serialize)]
-struct EnqueueRequest<'a> {
-    contract: &'static str,
-    url: &'a str,
-    depth: usize,
-}
-
-#[derive(Serialize)]
 struct EnqueueBatchRequest<'a> {
     contract: &'static str,
     urls: &'a [String],
