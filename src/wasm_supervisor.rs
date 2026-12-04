@@ -348,7 +348,11 @@ async fn run_worker(
             ));
         }
         command = Command::new(sandbox_exec);
-        command.arg("-p").arg(profile).arg(&config.executable);
+        command
+            .arg("-p")
+            .arg(profile)
+            .arg(&config.executable)
+            .current_dir(&workspace.0);
     }
     command
         .env_clear()
