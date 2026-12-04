@@ -724,10 +724,7 @@ fn environment_block(workspace: &Path) -> Result<Vec<u16>, String> {
         .parent()
         .ok_or("AppContainer Temp directory has no profile root")?;
     let values = [
-        (
-            "LOCALAPPDATA",
-            profile_root.to_string_lossy().into_owned(),
-        ),
+        ("LOCALAPPDATA", profile_root.to_string_lossy().into_owned()),
         (
             "PATH",
             root_path.join("System32").to_string_lossy().into_owned(),
