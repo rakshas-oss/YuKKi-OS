@@ -5,6 +5,7 @@
 
 use crate::{
     crawler_data_exec::CrawlerDataExecutor,
+    crawler_fabric::{CrawlFabricError, CrawlerFabric},
     crawler_wasm::{CrawlerWasmError, WasmHtmlExtractor, MAX_CRAWLER_INPUT_BYTES},
     page_memory::PageBuffer,
 };
@@ -93,6 +94,8 @@ pub enum CrawlerError {
     TotalBytesExceeded,
     #[error("WASM extraction failed: {0}")]
     Wasm(#[from] CrawlerWasmError),
+    #[error("crawler frontier failed: {0}")]
+    Fabric(#[from] CrawlFabricError),
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -258,7 +261,7 @@ impl Crawler {
 
     /// Crawl allowlisted domains without executing the fetched documents.
     pub async fn crawl(&self, seeds: &[String]) -> Result<CrawlReport, CrawlerError> {
-        self.crawl_inner(seeds, None, None).await
+        self.crawl_inner(seeds, None, None, true, None, None).await
     }
 
     /// Crawl and publish page results as each fetch completes.
@@ -289,11 +292,111 @@ impl Crawler {
         self.crawl_inner(seeds, Some(execution), None).await
     }
 
+
+    /// Run one worker against an opt-in shared crawl frontier.
+    ///
+    /// This path is separate from `crawl()`: the ordinary single-worker
+    /// crawler does not acquire frontier locks, allocate lease records, or
+    /// change its fetch/extraction path. Multiple tasks can share one
+    /// `CrawlerFabric` to coordinate bounded URL leases, deduplication,
+    /// cross-worker per-host pacing, retries and a shared download-byte cap.
+    ///
+    /// The frontier is currently process-local. A future authenticated remote
+    /// coordinator can expose the same lease contract to workers on other
+    /// nodes; this method does not pretend an in-memory frontier is cross-host.
+    pub async fn crawl_with_fabric(
+        &self,
+        fabric: &CrawlerFabric,
+        worker_id: &str,
+        max_pages: usize,
+    ) -> Result<CrawlReport, CrawlerError> {
+        if max_pages == 0 || max_pages > 10_000 {
+            return Err(CrawlerError::InvalidConfig(
+                "fabric worker max_pages must be in 1..=10000".into(),
+            ));
+        }
+        if !fabric.has_same_allowlist(&self.inner.allowed_domains) {
+            return Err(CrawlerError::InvalidConfig(
+                "crawler and shared frontier must use the same domain allowlist".into(),
+            ));
+        }
+        if fabric.max_total_bytes() > self.inner.config.max_total_bytes {
+            return Err(CrawlerError::InvalidConfig(
+                "frontier byte budget cannot exceed the crawler byte budget".into(),
+            ));
+        }
+
+        let shared_budget = fabric.download_budget();
+        let mut records = Vec::new();
+        while records.len() < max_pages {
+            let Some(lease) = fabric.claim(worker_id).await? else {
+                break;
+            };
+
+            let report = self
+                .crawl_inner(
+                    std::slice::from_ref(&lease.url),
+                    None,
+                    None,
+                    false,
+                    Some(shared_budget.clone()),
+                    Some(fabric.max_total_bytes()),
+                )
+                .await;
+            let page = match report {
+                Ok(mut report) => match report.records.pop() {
+                    Some(page) => page,
+                    None => {
+                        let _ = fabric.fail(&lease, false).await;
+                        return Err(CrawlerError::InvalidConfig(
+                            "leased page produced no crawl record".into(),
+                        ));
+                    }
+                },
+                Err(error) => {
+                    let _ = fabric.fail(&lease, false).await;
+                    return Err(error);
+                }
+            };
+
+            if page.error.is_none() {
+                if lease.depth < fabric.max_depth() {
+                    for link in page.links.iter().take(fabric.max_links_per_page()) {
+                        match fabric.enqueue(link, lease.depth + 1).await {
+                            Ok(_) => {}
+                            Err(CrawlFabricError::UniqueUrlLimit) => break,
+                            Err(error) => {
+                                let _ = fabric.fail(&lease, false).await;
+                                return Err(error.into());
+                            }
+                        }
+                    }
+                }
+                fabric.complete(&lease).await?;
+            } else {
+                let retryable = retryable_fabric_failure(&page);
+                fabric.fail(&lease, retryable).await?;
+            }
+            records.push(page);
+        }
+
+        let metrics = summarize(&records);
+        Ok(CrawlReport {
+            schema_version: 1,
+            crawler_abi: crate::crawler_wasm::CRAWLER_WASM_ABI,
+            records,
+            metrics,
+        })
+    }
+
     async fn crawl_inner(
         &self,
         seeds: &[String],
         execution: Option<Arc<CrawlerExecution>>,
         events: Option<tokio::sync::mpsc::Sender<CrawlEvent>>,
+        expand_links: bool,
+        shared_byte_budget: Option<Arc<AtomicUsize>>,
+        shared_byte_limit: Option<usize>,
     ) -> Result<CrawlReport, CrawlerError> {
         if seeds.is_empty() {
             return Err(CrawlerError::InvalidConfig(
@@ -312,7 +415,9 @@ impl Crawler {
             }
         }
 
-        let crawl_byte_budget = Arc::new(AtomicUsize::new(0));
+        let crawl_byte_budget =
+            shared_byte_budget.unwrap_or_else(|| Arc::new(AtomicUsize::new(0)));
+        let max_total_bytes = shared_byte_limit.unwrap_or(self.inner.config.max_total_bytes);
         let mut tasks = JoinSet::new();
         let mut records = Vec::new();
         while records.len() < self.inner.config.max_pages
@@ -330,7 +435,7 @@ impl Crawler {
                 let execution = execution.clone();
                 tasks.spawn(async move {
                     let record = crawler
-                        .fetch_page(url, depth, crawl_byte_budget, execution)
+                        .fetch_page(url, depth, crawl_byte_budget, max_total_bytes, execution)
                         .await;
                     (depth, record)
                 });
@@ -351,7 +456,7 @@ impl Crawler {
                     .send(CrawlEvent::PageCompleted(Box::new(browser_record)))
                     .await;
             }
-            if depth < self.inner.config.max_depth && record.error.is_none() {
+            if expand_links && depth < self.inner.config.max_depth && record.error.is_none() {
                 for link in &record.links {
                     if seen.len() >= self.inner.config.max_pages.saturating_mul(8) {
                         break;
@@ -418,6 +523,7 @@ impl Crawler {
         url: Url,
         depth: usize,
         crawl_byte_budget: Arc<AtomicUsize>,
+        max_total_bytes: usize,
         execution: Option<Arc<CrawlerExecution>>,
     ) -> CrawledPage {
         // Reserve a topology-weighted NUMA lane before page work. The global
@@ -452,7 +558,7 @@ impl Crawler {
         let numa_lane = self.inner.numa_advisor.acquire().await;
         let preferred_numa_node = numa_lane.placement_node_hint();
         let result = self
-            .fetch_payload(&url, &crawl_byte_budget, preferred_numa_node)
+            .fetch_payload(&url, &crawl_byte_budget, preferred_numa_node, max_total_bytes)
             .await;
         drop(permit);
         record.fetched_at_unix_ms = now_unix_ms();
@@ -493,6 +599,7 @@ impl Crawler {
         url: &Url,
         crawl_byte_budget: &AtomicUsize,
         preferred_numa_node: Option<u32>,
+        max_total_bytes: usize,
     ) -> Result<FetchPayload, (Option<u16>, String)> {
         let host = url
             .host_str()
@@ -582,7 +689,7 @@ impl Crawler {
             }
             reserve_crawl_bytes(
                 crawl_byte_budget,
-                self.inner.config.max_total_bytes,
+                max_total_bytes,
                 chunk.len(),
             )
             .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
@@ -777,6 +884,17 @@ impl RobotsPolicy {
         }
         best.map(|(_, allow)| allow).unwrap_or(true)
     }
+}
+
+
+fn retryable_fabric_failure(page: &CrawledPage) -> bool {
+    matches!(page.status_code, Some(429) | Some(500..=599))
+        || page.status_code.is_none()
+            && page.error.as_deref().is_some_and(|error| {
+                error.contains("request failed:")
+                    || error.contains("DNS resolution failed")
+                    || error.contains("HTTP client construction failed")
+            })
 }
 
 fn parse_robots(text: &str, user_agent: &str) -> RobotsPolicy {
