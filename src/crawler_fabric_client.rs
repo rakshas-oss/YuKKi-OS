@@ -10,7 +10,7 @@ use reqwest::{Certificate, Client, Identity, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::AtomicUsize,
         Arc,
     },
     time::Duration,
@@ -275,9 +275,6 @@ impl OverhauledCrawlFrontierClient {
         Ok(())
     }
 
-    fn reset_download_budget(&self) {
-        self.downloaded_bytes.store(0, Ordering::Release);
-    }
 }
 
 impl CrawlFrontierApi for OverhauledCrawlFrontierClient {
@@ -301,7 +298,6 @@ impl CrawlFrontierApi for OverhauledCrawlFrontierClient {
         normalized == self.allowed_domains
     }
     fn download_budget(&self) -> Arc<AtomicUsize> {
-        self.reset_download_budget();
         self.downloaded_bytes.clone()
     }
 
