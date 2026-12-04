@@ -34,11 +34,17 @@ receiver's issuer, subject, key ID and audience and verify its Ed25519
 signature.
 
 `HandoffTransport` is intentionally an interface, not a plaintext TCP
-client. Its implementation must use mutually authenticated TLS 1.3 or an
-equivalent authenticated protected channel, bind the peer certificate
-identity to the signed envelope sender, reject plaintext downgrade, bound
-frames before allocation, and map signed prepare decisions/receipts to the
-shared schema. The native TLS 1.3 mTLS client adapter is implemented in `wasm_handoff_mtls`. The paired Overhauled HTTPS receiver listener and routes are not yet implemented; see `docs/WASM_MTLS_TRANSPORT.md` for the explicit boundary and API contract.
+client. YuKKi-OS ships the native TLS 1.3 `MtlsHandoffTransport` adapter in
+`wasm_handoff_mtls`; it pins a server CA and domain-scoped client identity,
+rejects plaintext downgrade, redirects and inherited proxies, and bounds
+frames and deployment deadlines. Overhauled v1.13.0 provides the optional
+matching mTLS HTTPS routes for prepare, chunks and activate. The listener
+binds the client leaf-certificate fingerprint to the configured tenant and
+expected Ed25519 sender identity before the receiver validates signed
+deployment and publisher claims. The service is separate from BRK1/BRK2 TCP
+and does not add TLS to the broker listener. See
+`docs/WASM_MTLS_TRANSPORT.md` and Overhauled's
+`docs/WASM_HANDOFF_MTLS_HTTP.md`.
 
 ## Authentication and replay
 
@@ -48,8 +54,11 @@ subject, audience, expiry, nonce uniqueness, request ID and transport peer
 identity. The receiver uses a separate publisher trust store; a deployment
 sender cannot authorize its own artifact publisher identity.
 
-The receiver's current replay guard is bounded but process-local. Multi-node
-or restart-safe deployments must provide shared durable replay storage.
+The receiver's current replay guard is bounded and process-local unless the
+optional Overhauled nonce journal is configured. That journal persists
+consumed nonces for a single broker process; it does not make staged artifacts,
+prepared sessions or active-release state durable. Multi-node/restart-safe
+deployments still require shared transactional replay and staging storage.
 The sender creates fresh UUID message IDs/nonces for each prepare, chunk and
 activation message. Capability offers are hints only; re-check capabilities
 during receiver prepare.
