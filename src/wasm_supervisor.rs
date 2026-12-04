@@ -11,6 +11,22 @@ use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 
 #[cfg(target_os = "windows")]
 pub use crate::windows_worker_sandbox::WindowsWorkerSandboxConfig;
+#[cfg(target_os = "macos")]
+pub use crate::macos_worker_sandbox::MacOsWorkerSandboxLimits;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use std::os::unix::fs::PermissionsExt;
+
+use sha2::{Digest, Sha256};
+use thiserror::Error;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    process::Command,
+    sync::{OwnedSemaphorePermit, Semaphore},
+    time::timeout,
+};
+#[cfg(target_os = "windows")]
+pub use crate::windows_worker_sandbox::WindowsWorkerSandboxConfig;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::os::unix::fs::PermissionsExt;
