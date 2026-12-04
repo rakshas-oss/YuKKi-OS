@@ -54,6 +54,7 @@ pub mod wasm_supervisor;
 pub mod windows_worker_sandbox;
 #[rustfmt::skip]
 pub mod wasm_sandbox;
+pub(crate) mod wasmtime_config;
 
 pub use brk2::{
     decode as decode_brk2_frame, encode as encode_brk2_frame,
