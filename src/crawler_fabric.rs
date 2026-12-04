@@ -272,7 +272,6 @@ impl CrawlerFabric {
             || config.max_inflight > MAX_INFLIGHT
             || config.max_unique_urls == 0
             || config.max_unique_urls > MAX_UNIQUE_URLS
-            || config.max_pending > config.max_unique_urls
             || config.max_depth > MAX_DEPTH
             || config.max_links_per_page == 0
             || config.max_links_per_page > MAX_LINKS_PER_PAGE
