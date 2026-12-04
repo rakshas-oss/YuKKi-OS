@@ -171,19 +171,80 @@ ownership or permissions cause worker rejection; there is no fallback to the
 unsandboxed path. The worker workspace and cgroup are unique per execution.
 The sandbox does not modify crawler, broker or NUMA worker pools.
 
-This Linux implementation is defense-in-depth, not a proof against kernel
-vulnerabilities or a substitute for host patching and service-account hygiene.
-The legacy unsandboxed constructor remains available for tests and local
-development only. Production activation of untrusted artifacts must use the
-sandboxed constructor. Windows Job Object/restricted-token and macOS sandbox
-profiles remain separate platform work.
+## Windows worker containment
+
+Windows uses `WasmWorkerSupervisor::new_windows_sandboxed` with
+`WindowsWorkerSandboxConfig`. The supervisor creates a dedicated AppContainer
+profile with an empty capability list, stages the worker executable in that
+profile's private data area, and launches the worker with the AppContainer
+security capability attribute. The supervisor itself remains outside the
+AppContainer, so the crawler and broker retain their normal network access.
+No internet, private-network or broker capability is granted to the worker.
+
+Before the worker's primary thread is resumed, it is assigned to a per-invocation
+Job Object with a hard process-memory limit, job-memory limit, one-process
+limit, CPU-rate hard cap and `KILL_ON_JOB_CLOSE`. The worker verifies that its
+token is an AppContainer with no capabilities and that it is in a Job Object.
+Closing the supervisor future or timing it out closes the Job Object and
+terminates the worker. Windows policy setup is fail-closed; profile creation,
+restricted process launch, Job Object setup or token verification failure
+rejects the execution.
+
+Example:
+
+```rust
+let supervisor = WasmWorkerSupervisor::new_windows_sandboxed(
+    worker_config,
+    WindowsWorkerSandboxConfig {
+        memory_bytes: 512 * 1024 * 1024,
+        cpu_rate_percent: 50,
+    },
+)?;
+```
+
+The worker executable is copied into the AppContainer's private workspace
+before launch. The AppContainer profile is persistent and reused for later
+invocations; each worker receives a fresh private execution directory. The
+Job Object's active-process limit prevents the worker from creating child
+processes.
+
+## macOS worker containment
+
+macOS uses `WasmWorkerSupervisor::new_macos_sandboxed` with
+`MacOsWorkerSandboxLimits`. Each worker receives a private mode-0700
+workspace, finite address-space and CPU-time limits, file-size/file-descriptor
+limits, and a deny-by-default Seatbelt profile before Wasmtime initialization.
+The profile allows the system runtime's read-only paths and the worker
+workspace, permits executable mappings needed by the Wasmtime JIT, and denies
+network access, process creation and executable launching. A missing Seatbelt
+facility, rejected profile, invalid workspace or resource-limit failure rejects
+the worker rather than falling back to the unsandboxed path.
+
+Example:
+
+```rust
+let supervisor = WasmWorkerSupervisor::new_macos_sandboxed(
+    worker_config,
+    MacOsWorkerSandboxLimits {
+        memory_bytes: 512 * 1024 * 1024,
+        cpu_seconds: 60,
+    },
+)?;
+```
+
+The Linux, Windows and macOS policies are independent opt-in constructors.
+The ordinary `WasmWorkerSupervisor::new` constructor remains an unsandboxed
+development/test path and must not be used for hostile multi-tenant artifacts.
+All three sandbox implementations are defense-in-depth, not a proof against
+kernel/OS vulnerabilities or a substitute for platform patching and secure
+service configuration. Production activation of untrusted artifacts must use
+the platform's sandboxed constructor and pass its real-host integration test.
 
 Existing adversarial protocol tests remain enabled. Linux sandbox policy
-validation is unit-tested; CI must additionally exercise the actual Landlock,
-seccomp and cgroup path on a runner with a delegated cgroup-v2 subtree before
-the Linux mode is marked production-qualified.
-
-The Linux integration test is `tests/linux_wasm_worker_sandbox.rs`. The
-`WASM Crawler` workflow provisions the delegated subtree and sets
-`YUKKI_TEST_CGROUP_ROOT` so this test executes the real supervised worker;
-ordinary cross-platform test jobs leave that host-specific test inactive.
+validation is unit-tested; the `WASM Crawler` workflow provisions a delegated
+cgroup-v2 subtree and exercises a real Linux worker. The multi-platform
+workflow compiles the Windows backend, runs the macOS Seatbelt integration test
+on a native macOS runner, and keeps existing browser/WASI checks intact. Windows
+runtime execution still requires a host capable of exercising AppContainer
+process creation; an ordinary Windows runner can compile and unit-test the
+backend without silently running the worker outside AppContainer.
