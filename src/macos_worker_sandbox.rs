@@ -6,7 +6,7 @@
 
 use std::{
     env, fs,
-    os::unix::fs::{MetadataExt, PermissionsExt},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -53,11 +53,11 @@ pub fn seatbelt_profile(workspace: &Path, executable: &Path) -> Result<String, M
     Ok(format!(
         r#"(version 1)
 (deny default)
-(allow file-read* (subpath "/System") (subpath "/usr/lib") (subpath "/Library/Apple/System/Library") (subpath "/private/var/db/dyld") (literal "/dev/urandom") (literal "{executable}") (subpath "{workspace}"))
-(allow file-write* (subpath "{workspace}"))
+(allow file-read* (subpath "/System") (subpath "/usr/lib") (subpath "/Library/Apple/System/Library") (subpath "/private/var/db/dyld") (literal "/dev/urandom") (literal "{executable_text}") (subpath "{workspace_text}"))
+(allow file-write* (subpath "{workspace_text}"))
 (allow file-map-executable)
 (allow sysctl-read)
-(allow process-exec (literal "{executable}"))
+(allow process-exec (literal "{executable_text}"))
 (deny network*)
 (deny process-fork)
 "#,
@@ -159,6 +159,7 @@ fn set_limit(resource: libc::c_int, value: u64) -> Result<(), MacOsSandboxError>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn macos_limits_reject_unbounded_values() {
