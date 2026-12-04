@@ -163,6 +163,7 @@ struct LeaseState {
 /// Transport-neutral lease API implemented by the local frontier and the
 /// authenticated Overhauled client. Implementations must preserve the same
 /// fencing, deduplication, retry and lease-expiry semantics.
+#[allow(async_fn_in_trait)]
 pub trait CrawlFrontierApi: Send + Sync {
     fn max_total_bytes(&self) -> usize;
     fn max_depth(&self) -> usize;
