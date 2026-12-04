@@ -28,7 +28,8 @@ pub struct MacOsWorkerSandboxLimits {
 
 impl MacOsWorkerSandboxLimits {
     pub fn validate(&self) -> Result<(), MacOsSandboxError> {
-        if self.memory_bytes < 64 * 1024 * 1024 || self.cpu_seconds == 0 || self.cpu_seconds > 3600 {
+        if self.memory_bytes < 64 * 1024 * 1024 || self.cpu_seconds == 0 || self.cpu_seconds > 3600
+        {
             return Err(MacOsSandboxError::InvalidPolicy(
                 "macOS sandbox requires >=64 MiB memory and a finite 1..=3600 second CPU limit"
                     .into(),
