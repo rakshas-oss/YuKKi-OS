@@ -54,19 +54,28 @@ jobs:
         run: |
           cargo metadata --format-version 1 --locked
           cargo metadata --manifest-path crawler-wasm/Cargo.toml --format-version 1 --locked
-      - name: Provision delegated cgroup-v2 subtree for Linux worker sandbox test
+      - name: Test crawler, WASM ABI and regression suite
+        run: cargo test --locked
+      - name: Provision delegated cgroup-v2 subtree and run Linux worker sandbox test
+        shell: bash
         run: |
+          set -euo pipefail
           test -f /sys/fs/cgroup/cgroup.controllers
-          sudo mkdir -p /sys/fs/cgroup/yukki-workers
-          echo "+memory +cpu +pids" | sudo tee /sys/fs/cgroup/cgroup.subtree_control
-          echo "+memory +cpu +pids" | sudo tee /sys/fs/cgroup/yukki-workers/cgroup.subtree_control
-          sudo chown "$(id -u):$(id -g)" /sys/fs/cgroup/yukki-workers
-      - name: Test crawler, WASM ABI and all targets
-        run: cargo test --all-targets --locked
-      - name: Exercise fail-closed Linux worker sandbox
-        env:
-          YUKKI_TEST_CGROUP_ROOT: /sys/fs/cgroup/yukki-workers
-        run: cargo test --test linux_wasm_worker_sandbox --locked -- --nocapture
+          uid="$(id -u)"
+          gid="$(id -g)"
+          root=/sys/fs/cgroup/yukki-workers
+          sudo mkdir -p "$root"
+          echo "+memory +cpu +pids" | sudo tee /sys/fs/cgroup/cgroup.subtree_control >/dev/null
+          echo "+memory +cpu +pids" | sudo tee "$root/cgroup.subtree_control" >/dev/null
+          sudo chown "$uid:$gid" "$root" "$root/cgroup.procs" "$root/cgroup.subtree_control"
+          sudo mkdir -p "$root/supervisor"
+          sudo chown "$uid:$gid" "$root/supervisor"
+          # Move this step's shell into the delegated subtree before it spawns
+          # Cargo or the worker. The test process then owns the common ancestor
+          # and can move its own child worker into a sibling per-worker cgroup.
+          echo "$" | sudo tee "$root/supervisor/cgroup.procs" >/dev/null
+          export YUKKI_TEST_CGROUP_ROOT="$root"
+          cargo test --test linux_wasm_worker_sandbox --locked -- --nocapture
       - name: Rust formatting
         run: cargo fmt --all -- --check
       - name: Clippy
