@@ -85,6 +85,7 @@ unsafe extern "system" {
     ) -> i32;
 }
 
+#[derive(Clone, Debug)]
 pub struct WindowsWorkerSandboxConfig {
     pub memory_bytes: u64,
     /// Hard CPU cap as a percentage of one logical processor, 1 through 100.
