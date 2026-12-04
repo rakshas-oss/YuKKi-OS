@@ -20,7 +20,7 @@ pub mod crawler_numa;
 pub mod crawler_wasm;
 #[cfg(not(target_arch = "wasm32"))]
 pub use crawler_fabric::{
-    CrawlFabricApi, CrawlFabricConfig, CrawlFabricError, CrawlFabricSnapshot, CrawlLease,
+    CrawlFrontierApi, CrawlFabricConfig, CrawlFabricError, CrawlFabricSnapshot, CrawlLease,
     CrawlerFabric,
 };
 #[cfg(not(target_arch = "wasm32"))]
