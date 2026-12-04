@@ -36,6 +36,10 @@ pub mod temporal_spatial_scheduler;
 pub mod worker_policy;
 #[rustfmt::skip]
 pub mod stream_gateway;
+#[cfg(target_os = "linux")]
+pub mod linux_worker_sandbox;
+#[cfg(target_os = "macos")]
+pub mod macos_worker_sandbox;
 pub mod stream_observation;
 pub mod stream_registry;
 pub mod stream_relay;
@@ -44,14 +48,10 @@ pub mod wasm_handoff;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod wasm_handoff_mtls;
 pub mod wasm_ingest;
-#[cfg(target_os = "linux")]
-pub mod linux_worker_sandbox;
-#[cfg(target_os = "windows")]
-pub mod windows_worker_sandbox;
-#[cfg(target_os = "macos")]
-pub mod macos_worker_sandbox;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod wasm_supervisor;
+#[cfg(target_os = "windows")]
+pub mod windows_worker_sandbox;
 #[rustfmt::skip]
 pub mod wasm_sandbox;
 
