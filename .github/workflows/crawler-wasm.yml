@@ -73,7 +73,7 @@ jobs:
           # Move this step's shell into the delegated subtree before it spawns
           # Cargo or the worker. The test process then owns the common ancestor
           # and can move its own child worker into a sibling per-worker cgroup.
-          echo "$" | sudo tee "$root/supervisor/cgroup.procs" >/dev/null
+          printf '%s\n' "$BASHPID" | sudo tee "$root/supervisor/cgroup.procs" >/dev/null
           export YUKKI_TEST_CGROUP_ROOT="$root"
           cargo test --test linux_wasm_worker_sandbox --locked -- --nocapture
       - name: Rust formatting
