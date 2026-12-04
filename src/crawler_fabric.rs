@@ -7,6 +7,7 @@
 //! a broker hop or scheduler lock on ordinary single-worker crawls.
 
 use serde::{Deserialize, Serialize};
+use std::future::Future;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     net::IpAddr,
@@ -161,9 +162,8 @@ struct LeaseState {
 
 
 /// Transport-neutral lease API implemented by the local frontier and the
-/// authenticated Overhauled client. Implementations must preserve the same
+/// authenticated Overhauled client. Implementations preserve the same
 /// fencing, deduplication, retry and lease-expiry semantics.
-#[allow(async_fn_in_trait)]
 pub trait CrawlFrontierApi: Send + Sync {
     fn max_total_bytes(&self) -> usize;
     fn max_depth(&self) -> usize;
@@ -172,12 +172,38 @@ pub trait CrawlFrontierApi: Send + Sync {
     fn has_same_allowlist(&self, domains: &[String]) -> bool;
     fn download_budget(&self) -> Arc<AtomicUsize>;
 
-    async fn enqueue(&self, url: &str, depth: usize) -> Result<bool, CrawlFabricError>;
-    async fn enqueue_batch(&self, urls: &[String], depth: usize) -> Result<usize, CrawlFabricError>;
-    async fn claim(&self, worker_id: &str) -> Result<Option<CrawlLease>, CrawlFabricError>;
-    async fn complete(&self, lease: &CrawlLease) -> Result<(), CrawlFabricError>;
-    async fn fail(&self, lease: &CrawlLease, retryable: bool) -> Result<(), CrawlFabricError>;
-    async fn renew(&self, lease: &CrawlLease) -> Result<(), CrawlFabricError>;
+    fn enqueue<'a>(
+        &'a self,
+        url: &'a str,
+        depth: usize,
+    ) -> impl Future<Output = Result<bool, CrawlFabricError>> + Send + 'a;
+
+    fn enqueue_batch<'a>(
+        &'a self,
+        urls: &'a [String],
+        depth: usize,
+    ) -> impl Future<Output = Result<usize, CrawlFabricError>> + Send + 'a;
+
+    fn claim<'a>(
+        &'a self,
+        worker_id: &'a str,
+    ) -> impl Future<Output = Result<Option<CrawlLease>, CrawlFabricError>> + Send + 'a;
+
+    fn complete<'a>(
+        &'a self,
+        lease: &'a CrawlLease,
+    ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a;
+
+    fn fail<'a>(
+        &'a self,
+        lease: &'a CrawlLease,
+        retryable: bool,
+    ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a;
+
+    fn renew<'a>(
+        &'a self,
+        lease: &'a CrawlLease,
+    ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a;
 }
 
 impl CrawlFrontierApi for CrawlerFabric {
@@ -190,23 +216,40 @@ impl CrawlFrontierApi for CrawlerFabric {
     }
     fn download_budget(&self) -> Arc<AtomicUsize> { CrawlerFabric::download_budget(self) }
 
-    async fn enqueue(&self, url: &str, depth: usize) -> Result<bool, CrawlFabricError> {
-        CrawlerFabric::enqueue(self, url, depth).await
+    fn enqueue<'a>(
+        &'a self, url: &'a str, depth: usize,
+    ) -> impl Future<Output = Result<bool, CrawlFabricError>> + Send + 'a {
+        async move { CrawlerFabric::enqueue(self, url, depth).await }
     }
-    async fn enqueue_batch(&self, urls: &[String], depth: usize) -> Result<usize, CrawlFabricError> {
-        CrawlerFabric::enqueue_batch(self, urls, depth).await
+
+    fn enqueue_batch<'a>(
+        &'a self, urls: &'a [String], depth: usize,
+    ) -> impl Future<Output = Result<usize, CrawlFabricError>> + Send + 'a {
+        async move { CrawlerFabric::enqueue_batch(self, urls, depth).await }
     }
-    async fn claim(&self, worker_id: &str) -> Result<Option<CrawlLease>, CrawlFabricError> {
-        CrawlerFabric::claim(self, worker_id).await
+
+    fn claim<'a>(
+        &'a self, worker_id: &'a str,
+    ) -> impl Future<Output = Result<Option<CrawlLease>, CrawlFabricError>> + Send + 'a {
+        async move { CrawlerFabric::claim(self, worker_id).await }
     }
-    async fn complete(&self, lease: &CrawlLease) -> Result<(), CrawlFabricError> {
-        CrawlerFabric::complete(self, lease).await
+
+    fn complete<'a>(
+        &'a self, lease: &'a CrawlLease,
+    ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a {
+        async move { CrawlerFabric::complete(self, lease).await }
     }
-    async fn fail(&self, lease: &CrawlLease, retryable: bool) -> Result<(), CrawlFabricError> {
-        CrawlerFabric::fail(self, lease, retryable).await
+
+    fn fail<'a>(
+        &'a self, lease: &'a CrawlLease, retryable: bool,
+    ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a {
+        async move { CrawlerFabric::fail(self, lease, retryable).await }
     }
-    async fn renew(&self, lease: &CrawlLease) -> Result<(), CrawlFabricError> {
-        CrawlerFabric::renew(self, lease).await
+
+    fn renew<'a>(
+        &'a self, lease: &'a CrawlLease,
+    ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a {
+        async move { CrawlerFabric::renew(self, lease).await }
     }
 }
 
