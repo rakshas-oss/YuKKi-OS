@@ -76,6 +76,8 @@ impl WasmWorkerConfig {
 /// are at least as strict as these values.
 #[derive(Clone, Copy, Debug)]
 pub struct LinuxWorkerSandboxConfig {
+    /// Pre-provisioned delegated cgroup-v2 directory, e.g. /sys/fs/cgroup/yukki-workers.
+    pub cgroup_root: PathBuf,
     pub memory_bytes: u64,
     pub cpu_seconds: u64,
     pub cpu_quota_micros: u64,
@@ -85,7 +87,8 @@ pub struct LinuxWorkerSandboxConfig {
 
 impl LinuxWorkerSandboxConfig {
     fn validate(&self) -> Result<(), WasmWorkerError> {
-        if self.memory_bytes < 64 * 1024 * 1024
+        if !self.cgroup_root.is_absolute()
+            || self.memory_bytes < 64 * 1024 * 1024
             || self.cpu_seconds == 0
             || self.cpu_seconds > 3600
             || self.cpu_quota_micros == 0
@@ -198,6 +201,62 @@ impl Drop for WorkerWorkspace {
     }
 }
 
+#[cfg(target_os = "linux")]
+struct WorkerCgroup(PathBuf);
+
+#[cfg(target_os = "linux")]
+impl WorkerCgroup {
+    fn create(policy: LinuxWorkerSandboxConfig) -> Result<Self, WasmWorkerError> {
+        let root = policy.cgroup_root.canonicalize().map_err(|error| {
+            WasmWorkerError::Process(format!("resolve delegated cgroup root: {error}"))
+        })?;
+        if !root.starts_with("/sys/fs/cgroup")
+            || !root.join("cgroup.controllers").is_file()
+        {
+            return Err(WasmWorkerError::InvalidConfig(
+                "cgroup_root must be a delegated cgroup-v2 directory under /sys/fs/cgroup".into(),
+            ));
+        }
+        let path = root.join(format!("worker-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&path)
+            .map_err(|error| WasmWorkerError::Process(format!("create worker cgroup: {error}")))?;
+        let result = (|| {
+            std::fs::write(path.join("memory.max"), policy.memory_bytes.to_string())?;
+            std::fs::write(
+                path.join("cpu.max"),
+                format!("{} {}", policy.cpu_quota_micros, policy.cpu_period_micros),
+            )?;
+            std::fs::write(path.join("pids.max"), policy.pids_limit.to_string())?;
+            if path.join("memory.swap.max").exists() {
+                std::fs::write(path.join("memory.swap.max"), "0")?;
+            }
+            Ok::<(), std::io::Error>(())
+        })();
+        if let Err(error) = result {
+            let _ = std::fs::remove_dir(&path);
+            return Err(WasmWorkerError::Process(format!(
+                "configure worker cgroup (enable memory, cpu and pids controllers in the delegated subtree): {error}"
+            )));
+        }
+        Ok(Self(path))
+    }
+
+    fn attach(&self, pid: u32) -> Result<(), WasmWorkerError> {
+        std::fs::write(self.0.join("cgroup.procs"), pid.to_string())
+            .map_err(|error| WasmWorkerError::Process(format!("attach worker to bounded cgroup: {error}")))
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for WorkerCgroup {
+    fn drop(&mut self) {
+        if self.0.join("cgroup.kill").exists() {
+            let _ = std::fs::write(self.0.join("cgroup.kill"), "1");
+        }
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
 async fn run_worker(
     config: WasmWorkerConfig,
     wasm: Vec<u8>,
@@ -208,6 +267,11 @@ async fn run_worker(
         Some(WorkerWorkspace::create()?)
     } else {
         None
+    };
+    #[cfg(target_os = "linux")]
+    let cgroup = match sandbox {
+        Some(policy) => Some(WorkerCgroup::create(policy)?),
+        None => None,
     };
     #[cfg(not(target_os = "linux"))]
     if sandbox.is_some() {
@@ -237,6 +301,16 @@ async fn run_worker(
     let mut child = command
         .spawn()
         .map_err(|error| WasmWorkerError::Process(format!("spawn failed: {error}")))?;
+    #[cfg(target_os = "linux")]
+    if let Some(cgroup) = cgroup.as_ref() {
+        let pid = child
+            .id()
+            .ok_or_else(|| WasmWorkerError::Process("worker PID is unavailable".into()))?;
+        if let Err(error) = cgroup.attach(pid) {
+            let _ = child.kill().await;
+            return Err(error);
+        }
+    }
 
     let mut stdin = child
         .stdin
