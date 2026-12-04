@@ -224,6 +224,14 @@ struct CrawlerExecution {
     slots: Arc<Semaphore>,
 }
 
+struct AbortTaskOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortTaskOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 impl Crawler {
     pub fn new(config: CrawlerConfig, wasm_plugin: &[u8]) -> Result<Self, CrawlerError> {
         validate_config(&config)?;
@@ -345,14 +353,14 @@ impl Crawler {
             let heartbeat_fabric = fabric.clone();
             let heartbeat_lease = lease.clone();
             let heartbeat_interval = fabric.lease_renew_interval();
-            let heartbeat = tokio::spawn(async move {
+            let heartbeat = AbortTaskOnDrop(tokio::spawn(async move {
                 loop {
                     tokio::time::sleep(heartbeat_interval).await;
                     if heartbeat_fabric.renew(&heartbeat_lease).await.is_err() {
                         break;
                     }
                 }
-            });
+            }));
 
             let report = self
                 .crawl_inner(
@@ -364,7 +372,6 @@ impl Crawler {
                     Some(fabric.max_total_bytes()),
                 )
                 .await;
-            heartbeat.abort();
             let mut page = match report {
                 Ok(mut report) => match report.records.pop() {
                     Some(page) => page,
@@ -384,10 +391,19 @@ impl Crawler {
             page.depth = lease.depth;
             if page.error.is_none() {
                 if lease.depth < fabric.max_depth() {
-                    for link in page.links.iter().take(fabric.max_links_per_page()) {
-                        match fabric.enqueue(link, lease.depth + 1).await {
+                    let links = page
+                        .links
+                        .iter()
+                        .take(fabric.max_links_per_page())
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    // Send at most eight URLs per coordinator operation. A
+                    // saturated bounded frontier stops further fan-out for
+                    // this page rather than stalling all active workers.
+                    for batch in links.chunks(8) {
+                        match fabric.enqueue_batch(batch, lease.depth + 1).await {
                             Ok(_) => {}
-                            Err(CrawlFabricError::UniqueUrlLimit) => break,
+                            Err(CrawlFabricError::UniqueUrlLimit | CrawlFabricError::QueueFull) => break,
                             Err(error) => {
                                 let _ = fabric.fail(&lease, false).await;
                                 return Err(error.into());
