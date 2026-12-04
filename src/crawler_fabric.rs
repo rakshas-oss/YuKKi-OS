@@ -229,7 +229,7 @@ impl CrawlFrontierApi for CrawlerFabric {
         url: &'a str,
         depth: usize,
     ) -> impl Future<Output = Result<bool, CrawlFabricError>> + Send + 'a {
-        async move { CrawlerFabric::enqueue(self, url, depth).await }
+        CrawlerFabric::enqueue(self, url, depth)
     }
 
     fn enqueue_batch<'a>(
@@ -237,21 +237,21 @@ impl CrawlFrontierApi for CrawlerFabric {
         urls: &'a [String],
         depth: usize,
     ) -> impl Future<Output = Result<usize, CrawlFabricError>> + Send + 'a {
-        async move { CrawlerFabric::enqueue_batch(self, urls, depth).await }
+        CrawlerFabric::enqueue_batch(self, urls, depth)
     }
 
     fn claim<'a>(
         &'a self,
         worker_id: &'a str,
     ) -> impl Future<Output = Result<Option<CrawlLease>, CrawlFabricError>> + Send + 'a {
-        async move { CrawlerFabric::claim(self, worker_id).await }
+        CrawlerFabric::claim(self, worker_id)
     }
 
     fn complete<'a>(
         &'a self,
         lease: &'a CrawlLease,
     ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a {
-        async move { CrawlerFabric::complete(self, lease).await }
+        CrawlerFabric::complete(self, lease)
     }
 
     fn fail<'a>(
@@ -259,14 +259,14 @@ impl CrawlFrontierApi for CrawlerFabric {
         lease: &'a CrawlLease,
         retryable: bool,
     ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a {
-        async move { CrawlerFabric::fail(self, lease, retryable).await }
+        CrawlerFabric::fail(self, lease, retryable)
     }
 
     fn renew<'a>(
         &'a self,
         lease: &'a CrawlLease,
     ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a {
-        async move { CrawlerFabric::renew(self, lease).await }
+        CrawlerFabric::renew(self, lease)
     }
 }
 
@@ -412,32 +412,20 @@ impl CrawlerFabric {
             // race between the state check and the wait.
             notified.as_mut().enable();
             let now = Instant::now();
-            let decision = {
+            let lease = {
                 let mut state = self.inner.state.lock().await;
                 reap_expired(&self.inner.config, &mut state, now);
 
                 if state.leases.len() < self.inner.config.max_inflight {
-                    if let Some(lease) =
-                        take_eligible(&self.inner.config, &mut state, worker_id, now)
-                    {
-                        Some(Ok(Some(lease)))
-                    } else if state.pending.is_empty() && state.leases.is_empty() {
-                        Some(Ok(None))
-                    } else {
-                        Some(Ok(None))
-                    }
-                } else if state.pending.is_empty() && state.leases.is_empty() {
-                    Some(Ok(None))
+                    take_eligible(&self.inner.config, &mut state, worker_id, now)
                 } else {
-                    Some(Ok(None))
+                    None
                 }
             };
 
-            if let Some(result) = decision {
-                if let Some(lease) = result? {
-                    self.inner.changed.notify_one();
-                    return Ok(Some(lease));
-                }
+            if let Some(lease) = lease {
+                self.inner.changed.notify_one();
+                return Ok(Some(lease));
             }
 
             let wake_at = {
