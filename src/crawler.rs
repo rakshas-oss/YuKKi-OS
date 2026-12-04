@@ -259,6 +259,15 @@ impl Crawler {
         })
     }
 
+    /// Return the crawler's canonical, allowlisted representation of a seed.
+    /// This is useful when submitting seeds to an external lease coordinator:
+    /// the coordinator receives a canonical URL, while DNS and fetch authority
+    /// remain with this native YuKKi crawler.
+    pub fn normalize_seed_url(&self, seed: &str) -> Result<String, CrawlerError> {
+        let url = Url::parse(seed).map_err(|_| CrawlerError::InvalidSeed(seed.to_string()))?;
+        self.normalize_url(url).map(|url| url.to_string())
+    }
+
     /// Crawl allowlisted domains without executing the fetched documents.
     pub async fn crawl(&self, seeds: &[String]) -> Result<CrawlReport, CrawlerError> {
         self.crawl_inner(seeds, None, None, true, None, None).await
