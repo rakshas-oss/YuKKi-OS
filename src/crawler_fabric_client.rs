@@ -20,6 +20,23 @@ const MAX_REQUEST_BYTES: usize = 64 * 1024;
 const MAX_RESPONSE_BYTES: usize = 16 * 1024;
 const MAX_ENQUEUE_BATCH: usize = 8;
 
+#[derive(Clone, Copy, Debug)]
+pub struct CrawlFrontierLimits {
+    pub max_total_bytes: usize,
+    pub max_depth: usize,
+    pub max_links_per_page: usize,
+}
+
+impl Default for CrawlFrontierLimits {
+    fn default() -> Self {
+        Self {
+            max_total_bytes: 64 * 1024 * 1024,
+            max_depth: 2,
+            max_links_per_page: 128,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct OverhauledCrawlFrontierConfig {
     /// HTTPS origin of the Overhauled mTLS crawl-frontier listener, without a path.
@@ -52,9 +69,7 @@ impl OverhauledCrawlFrontierConfig {
         client_identity_pem: Vec<u8>,
         coordinator_ca_pem: Vec<u8>,
         allowed_domains: Vec<String>,
-        max_total_bytes: usize,
-        max_depth: usize,
-        max_links_per_page: usize,
+        limits: CrawlFrontierLimits,
     ) -> Self {
         Self {
             coordinator_url: coordinator_url.into(),
@@ -63,9 +78,9 @@ impl OverhauledCrawlFrontierConfig {
             client_identity_pem,
             coordinator_ca_pem,
             allowed_domains,
-            max_total_bytes,
-            max_depth,
-            max_links_per_page,
+            max_total_bytes: limits.max_total_bytes,
+            max_depth: limits.max_depth,
+            max_links_per_page: limits.max_links_per_page,
             claim_wait_ms: 250,
             lease_renew_interval: Duration::from_secs(10),
         }
@@ -116,7 +131,6 @@ struct FailRequest<'a> {
 #[derive(Deserialize)]
 struct EnqueueResponse {
     accepted: usize,
-    duplicates: usize,
 }
 
 #[derive(Deserialize)]
@@ -254,7 +268,7 @@ impl OverhauledCrawlFrontierClient {
         let status = response.status();
         if response
             .content_length()
-            .map_or(true, |length| length > MAX_RESPONSE_BYTES as u64)
+            .is_none_or(|length| length > MAX_RESPONSE_BYTES as u64)
         {
             return Err(CrawlFabricError::Transport(
                 "coordinator response is missing Content-Length or exceeds 16 KiB".into(),
