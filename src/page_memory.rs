@@ -367,6 +367,7 @@ mod macos {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
 fn classify_windows_pages(
     preferred_node: Option<u32>,
     observed_nodes: &[Option<u32>],
