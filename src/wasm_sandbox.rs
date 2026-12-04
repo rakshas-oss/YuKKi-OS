@@ -94,15 +94,7 @@ impl RustasmSandbox {
         let mut config = Config::new();
         config.consume_fuel(true);
         config.max_wasm_stack(512 * 1024);
-        #[cfg(target_os = "macos")]
-        {
-            // Seatbelt's deny-by-default profile intentionally grants no Mach
-            // service access. Wasmtime's default macOS fault handling installs
-            // Mach exception ports, which requires Mach IPC and can abort under
-            // this confinement. Unix signal-based trap handling stays inside
-            // the worker and avoids granting additional Mach capabilities.
-            config.macos_use_mach_ports(false);
-        }
+        crate::wasmtime_config::configure(&mut config);
         Ok(Self {
             engine: Engine::new(&config).expect("valid Wasmtime configuration"),
             execution_buffer: Mutex::new(Vec::with_capacity(960)),
