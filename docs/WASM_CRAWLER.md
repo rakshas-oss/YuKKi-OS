@@ -402,12 +402,13 @@ bytes, link count, fetch time and extraction time. The report aggregates pages
 attempted/succeeded/failed, total bytes and links, and mean document/fetch/
 extraction measurements.
 
-This report is an initial in-memory crawl result written to one JSON file. It
-is not a durable distributed crawl frontier, historical time-series database,
-or claim of production-grade scheduler throughput. Persistent storage,
-resumable checkpoints, cross-node frontier leasing, full HTML5 parsing,
-content-type discovery, canonicalization rules, and signed crawler plugins are
-follow-up work.
+This report is an initial in-memory crawl result written to one JSON file.
+It is not a durable distributed crawl history or historical time-series
+database, and it makes no claim of production-grade scheduler throughput.
+Overhauled provides an opt-in in-memory cross-node lease frontier; durable
+coordinator persistence, resumable checkpoints, full HTML5 parsing, richer
+content-type discovery, canonicalization rules, and signed crawler plugins
+remain follow-up work.
 
 ## Overhauled relationship
 
