@@ -321,7 +321,7 @@ impl Crawler {
     /// The frontier is currently process-local. A future authenticated remote
     /// coordinator can expose the same lease contract to workers on other
     /// nodes; this method does not pretend an in-memory frontier is cross-host.
-    pub async fn crawl_with_fabric<F: CrawlFrontierApi>(
+    pub async fn crawl_with_fabric<F: CrawlFrontierApi + Clone + 'static>(
         &self,
         fabric: &F,
         worker_id: &str,
@@ -350,7 +350,7 @@ impl Crawler {
                 break;
             };
 
-            let heartbeat_fabric = fabric.clone();
+            let heartbeat_fabric = (*fabric).clone();
             let heartbeat_lease = lease.clone();
             let heartbeat_interval = fabric.lease_renew_interval();
             let heartbeat = AbortTaskOnDrop(tokio::spawn(async move {
