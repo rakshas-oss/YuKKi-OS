@@ -61,27 +61,3 @@ does not bind allocations, and does not give browser WASM guests host NUMA
 handles or direct host memory access. See [WORKER_CLASS_POLICY.md](WORKER_CLASS_POLICY.md)
 for the YuKKi side of the boundary.
 
-
-## Allocator-level placement boundary
-
-YuKKi-OS remains the placement-policy owner and does not claim that its
-crawler admission lanes allocate memory on their associated nodes. The
-Windows `NumaTopology` API is a topology snapshot; it does not prove where a
-payload page was allocated. macOS currently uses the explicit portable
-fallback and does not advertise a NUMA node.
-
-For BRK2 payload placement, YuKKi-OS sends intent only. Overhauled is the
-allocator owner and returns the placement result after checking the actual
-allocation. Its Windows backend allocates node-specific pages and verifies
-each page's node with the Windows working-set API. Its macOS backend can
-verify current residency with `mincore`, but has no node-selection or
-page-to-node proof, so it returns fallback for `prefer` and rejects mandatory
-node placement. YuKKi-OS must treat fallback/rejection/absent results
-literally; CPU affinity and topology snapshots do not convert them to
-`honored`.
-
-This boundary is intentionally outside the Wasmtime runtime path. Crawler
-module compilation, composition, instance creation and execution do not
-construct or call the broker payload arena. Only an explicitly placed generic
-BRK2 compute request can initialize that backend. Ordinary crawler and
-Wasmtime requests retain their existing memory and execution paths.
