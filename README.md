@@ -1,4 +1,4 @@
-# YuKKi-OS v6.25.1
+# YuKKi-OS v6.26.0
 
 > **Coordinate the system. Connect the workload. Keep execution flexible.**
 >
@@ -8,7 +8,7 @@
 >
 > **Paired broker release:** [Overhauled v1.14.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.14.0) · Published 2026-12-04 UTC. It includes allocator-verified Linux NUMA placement for generic BRK2 compute payloads; Windows/MSVC and macOS retain explicit fallback/rejection.
 >
-> **Unreleased YuKKi-OS main-branch metadata candidate:** 6.25.1 synchronizes Cargo/OCI metadata and corrects interoperability documentation only. No `v6.25.1` tag or GitHub Release is currently published; this candidate adds no YuKKi runtime behavior.
+> **v6.26.0 tag preparation:** root Cargo/Cargo.lock and OCI metadata are synchronized to 6.26.0 for the merged Windows/macOS crawler page-memory backend and cross-platform Overhauled interoperability documentation. The v6.25.0 tag remains the latest published release until the v6.26.0 tag and GitHub Release are created.
 
 YuKKi-OS brings together authenticated peer networking, workload coordination, bounded stream processing, WebAssembly execution, spatial and multivariate data paths, and interoperability with the separate [Overhauled](https://github.com/rakshas-oss/overhauled) broker. It is a distributed systems platform—not just an MPMC microkernel.
 
@@ -63,8 +63,8 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 ## Current baseline
 - **Latest published YuKKi-OS release:** v6.25.0 (2026-12-04 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0). The paired broker release is [Overhauled v1.14.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.14.0).
 - **Release assets:** no manually attached binary assets; GitHub source archives are available.
-- **Main-branch package metadata:** root Cargo package and Docker OCI label are 6.25.1 maintenance-candidate metadata; this does not imply crates.io or GHCR publication.
-- **Immutable-tag metadata caveat:** the v6.25.0 tag snapshot still contains Cargo/Cargo.lock version 6.24.0 and Docker label 6.24.0; the 6.25.0 metadata sync merged after the tag was cut and the tag was not rewritten. The 6.25.1 main-branch metadata is not yet tagged or released.
+- **Tag-preparation package metadata:** root Cargo package, Cargo.lock package entry and Docker OCI label are 6.26.0; this does not imply crates.io or GHCR publication.
+- **Immutable-tag metadata caveat:** the v6.25.0 tag snapshot still contains Cargo/Cargo.lock version 6.24.0 and Docker label 6.24.0; the metadata sync landed after the tag was cut and the tag was not rewritten. The 6.26.0 tag-preparation metadata is for the next tag.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
@@ -73,6 +73,16 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 
 
 **NUMA placement portability:** [Overhauled v1.14.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.14.0) ships the first BRK2 payload-memory verifier. It is Linux-only and covers generic compute payloads; Windows/MSVC and macOS return explicit fallback for `prefer` and reject mandatory `bind`/`interleave`. CPU affinity or topology discovery is not proof of memory placement. See [platform support](docs/PLATFORM_SUPPORT.md) and [BRK2 locality placement](docs/BRK2_LOCALITY_PLACEMENT_V1.md).
+
+## What's new in v6.26.0 (tag preparation; tag/release publication pending)
+
+- **Windows/macOS crawler page-memory backend:** add bounded native page buffers for large documents. Windows uses a crawler-lane node hint with `VirtualAllocExNuma` and `QueryWorkingSetEx` page verification; macOS uses anonymous `mmap` and `mincore` residency snapshots only.
+- **Promotion heuristic:** keep documents below 64 KiB on the ordinary `Vec` path; allocate known-large responses directly into the mapping and promote unknown-length responses once after crossing the threshold. Enforce the configured per-page byte ceiling and verify only after the response body completes.
+- **Visible evidence:** successful crawler records expose optional `page_memory` evidence (`portable_buffer`, `resident_snapshot`, `node_verified`, or `unverified`). An allocation preference alone never counts as proof.
+- **Broker interoperability docs:** reflect merged Overhauled Windows and macOS BRK2 payload backends while preserving the ownership distinction between broker payload arenas and YuKKi crawler buffers.
+- **Compatibility:** no YKMC, BRK1/BRK2, NXR1 or WSM1 wire identity changes. Wasmtime guest memory and execution remain outside the native page-buffer allocator.
+
+This change prepares the 6.26.0 tag after the implementation PRs [YuKKi-OS #250](https://github.com/rakshas-oss/YuKKi-OS/pull/250) and [Overhauled #115](https://github.com/rakshas-oss/overhauled/pull/115) were merged. It does not create the tag or GitHub Release.
 
 ## What's new in v6.25.0 (published 2026-12-04 UTC)
 
