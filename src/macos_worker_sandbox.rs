@@ -54,7 +54,11 @@ pub fn seatbelt_profile(workspace: &Path, executable: &Path) -> Result<String, M
     Ok(format!(
         r#"(version 1)
 (deny default)
-(allow file-read* (subpath "/System") (subpath "/usr/lib") (subpath "/Library/Apple/System/Library") (subpath "/private/var/db/dyld") (literal "/dev/urandom") (literal "{executable_text}") (subpath "{workspace_text}"))
+; Path lookup needs metadata on ancestor directories. This exposes metadata
+; only; file contents remain limited to the explicit read-only roots below.
+(allow file-read-metadata)
+(allow file-read-data (literal "/"))
+(allow file-read* (subpath "/System") (subpath "/System/Volumes/Preboot/Cryptexes/OS") (subpath "/System/Volumes/Preboot/Cryptexes/App") (subpath "/usr/lib") (subpath "/usr/libexec") (subpath "/usr/share") (subpath "/Library/Apple/System/Library") (subpath "/private/etc") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/private/var/folders") (literal "/dev/null") (literal "/dev/zero") (literal "/dev/urandom") (literal "{executable_text}") (subpath "{workspace_text}"))
 (allow file-write* (subpath "{workspace_text}"))
 (allow file-map-executable)
 (allow sysctl-read)
