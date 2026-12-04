@@ -24,7 +24,9 @@ pub use crawler_fabric::{
     CrawlerFabric,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use crawler_fabric_client::{OverhauledCrawlFrontierClient, OverhauledCrawlFrontierConfig};
+pub use crawler_fabric_client::{
+    CrawlFrontierLimits, OverhauledCrawlFrontierClient, OverhauledCrawlFrontierConfig,
+};
 pub mod symmetric_eigen;
 #[rustfmt::skip]
 pub mod brk2;
