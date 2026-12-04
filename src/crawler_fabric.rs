@@ -140,7 +140,6 @@ struct FabricState {
 }
 
 struct FrontierEntry {
-    url: String,
     host: String,
     depth: usize,
     attempts: u8,
@@ -383,7 +382,6 @@ impl CrawlerFabric {
             state.entries.insert(
                 url.clone(),
                 FrontierEntry {
-                    url: url.clone(),
                     host,
                     depth,
                     attempts: 0,
