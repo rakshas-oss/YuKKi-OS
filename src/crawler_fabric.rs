@@ -6,6 +6,9 @@
 //! coordinator transport can implement the same lease contract without putting
 //! a broker hop or scheduler lock on ordinary single-worker crawls.
 
+// The explicit Send future contract is required for spawned worker and heartbeat tasks.
+#![allow(clippy::manual_async_fn)]
+
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
