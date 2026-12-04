@@ -12,7 +12,7 @@ use uuid::Uuid;
 use yukkios::{
     crawler::{merge_crawl_reports, Crawler, CrawlerConfig, CrawlerExecutionOutputSink},
     crawler_data_exec::{CrawlerDataExecutor, DEFAULT_DATA_EXEC_FUEL},
-    CrawlFabricApi, CrawlFabricConfig, CrawlerFabric,
+    CrawlFrontierApi, CrawlFabricConfig, CrawlerFabric,
     OverhauledCrawlFrontierClient, OverhauledCrawlFrontierConfig,
 };
 
