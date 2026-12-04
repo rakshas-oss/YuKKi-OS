@@ -235,12 +235,20 @@ impl OverhauledCrawlFrontierClient {
         path: &str,
         body: &T,
     ) -> Result<R, CrawlFabricError> {
+        let encoded = serde_json::to_vec(body)
+            .map_err(|error| CrawlFabricError::Transport(error.to_string()))?;
+        if encoded.len() > MAX_RESPONSE_BYTES {
+            return Err(CrawlFabricError::Transport(
+                "crawl-frontier request exceeded 16 KiB".into(),
+            ));
+        }
         let response = self
             .http
             .post(self.endpoint(path))
             .header("X-Yukki-Domain", &self.tenant)
             .header("X-Crawl-Fabric-Contract", CONTRACT)
-            .json(body)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(encoded)
             .send()
             .await
             .map_err(|error| CrawlFabricError::Transport(error.to_string()))?;
