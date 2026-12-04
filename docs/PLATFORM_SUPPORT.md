@@ -114,16 +114,21 @@ outcome. A missing result means unknown/not applied.
 | Platform | Current Overhauled payload-memory behavior | Operational interpretation |
 |---|---|---|
 | Linux | Bounded page-aligned arenas for the generic BRK2 compute payload; policy applied before first touch and every page checked with `move_pages` | `honored` is reported only after the exact leased payload's residency is verified. Requires supported `get_mempolicy`, `mbind`, and `move_pages` syscalls and policy permission. |
-| Windows / MSVC | No allocator-level placement and page-residency verifier is implemented in this backend | `prefer` must report fallback (`allocator_unavailable`); mandatory `bind`/`interleave` must reject. Windows NUMA topology or CPU-group affinity alone is not proof that payload pages reside on the requested node. |
-| macOS | No allocator-level placement and page-residency verifier is implemented in this backend | `prefer` must report fallback (`allocator_unavailable`); mandatory `bind`/`interleave` must reject. Thread affinity or a preferred CPU set is not proof of physical memory placement; do not advertise a macOS local-memory guarantee. |
+| Windows / MSVC | `VirtualAllocExNuma` node-specific broker arenas with `QueryWorkingSetEx` verification of every touched page; segmented 64 KiB stripes implement interleave when multiple process-visible memory nodes exist | `honored` is returned only when every page/stripe verifies against the requested node policy. Any allocation/query mismatch falls back for `prefer` or rejects mandatory modes. |
+| macOS | Bounded anonymous `mmap` broker arena with `mincore` point-in-time residency snapshot | Does not expose a node-selection/page-to-node proof in this backend. `prefer` falls back with `node_unavailable`; mandatory `bind`/`interleave` reject. Residency is not NUMA locality or pinning. |
 
-The Windows and macOS behavior is an explicit unsupported/fallback path, not
-an attempt to emulate Linux `mbind` semantics. Portable CI should verify that
-unsupported requests are reported honestly and that mandatory placement never
-silently degrades to ordinary allocation. A future native backend may report
-`honored` only after the operating system allocator applies the policy to the
-exact allocation and a supported residency query verifies the pages. The
-current Linux implementation is limited to generic compute; NXR1, MED1 and
-WSM1 typed payloads, crawler buffers, WASM linear memory, caller datasets and
-accelerator memory are outside its scope. See
+The Windows and macOS backends now have native allocator/residency verification and dedicated CI. They do not emulate Linux `mbind`: Windows reports verified node placement only after per-page checks, while macOS reports residency only and cannot claim node locality. The broker placement scope remains the generic BRK2 compute payload; NXR1, MED1 and WSM1 typed payloads, crawler buffers, WASM linear memory, caller datasets and accelerator memory are outside the broker arena. See
 [BRK2 locality placement](https://github.com/rakshas-oss/overhauled/blob/main/docs/BRK2_LOCALITY_PLACEMENT_V1.md).
+
+
+## Crawler page-memory backends
+
+YuKKi-OS owns the crawler document buffer; this is distinct from the Overhauled broker's BRK2 request-payload arena.
+
+| Platform | Crawler allocation | Evidence and limits |
+|---|---|---|
+| Windows / MSVC | Large documents use a bounded native mapping and the active crawler lane's advisory node hint with `VirtualAllocExNuma` | `QueryWorkingSetEx` checks each touched page. `node_verified` is emitted only when every page is valid and reports the requested node. Mismatch or query failure yields residency-only or unverified evidence; the buffer remains usable. |
+| macOS | Large documents use bounded anonymous `mmap` | `mincore` snapshots page residency after the completed body. The outcome is `resident_snapshot`, never `node_verified`; it is not a pinning guarantee. |
+| Linux and other portable targets | Existing `Vec` storage | This change does not claim NUMA-local crawler-buffer allocation on these targets. |
+
+The crawler keeps documents below 64 KiB on `Vec`. Known-large responses allocate into the mapping at the start; unknown-length responses promote once after crossing 64 KiB, copying the already received prefix once. The page mapping is capped by `max_page_bytes`, and verification runs once after the complete response body—not on each network chunk. Successful crawler records expose optional `page_memory` evidence. Small-page behavior, the global crawl byte budget, concurrency semaphore, Wasmtime guest boundary and wire identities remain unchanged. See [crawler platform page memory](CRAWLER_PLATFORM_PAGE_MEMORY.md).
