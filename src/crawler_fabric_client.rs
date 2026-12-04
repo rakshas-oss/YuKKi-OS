@@ -17,7 +17,9 @@ use std::{
 };
 
 const CONTRACT: &str = "crawl-fabric/1";
+const MAX_REQUEST_BYTES: usize = 64 * 1024;
 const MAX_RESPONSE_BYTES: usize = 16 * 1024;
+const MAX_ENQUEUE_BATCH: usize = 8;
 
 #[derive(Clone)]
 pub struct OverhauledCrawlFrontierConfig {
@@ -94,6 +96,13 @@ struct EnqueueRequest<'a> {
 }
 
 #[derive(Serialize)]
+struct EnqueueBatchRequest<'a> {
+    contract: &'static str,
+    urls: &'a [String],
+    depth: usize,
+}
+
+#[derive(Serialize)]
 struct ClaimRequest {
     contract: &'static str,
     wait_ms: u64,
@@ -114,8 +123,8 @@ struct FailRequest<'a> {
 
 #[derive(Deserialize)]
 struct EnqueueResponse {
-    accepted: bool,
-    duplicate: bool,
+    accepted: usize,
+    duplicates: usize,
 }
 
 #[derive(Deserialize)]
@@ -237,9 +246,9 @@ impl OverhauledCrawlFrontierClient {
     ) -> Result<R, CrawlFabricError> {
         let encoded = serde_json::to_vec(body)
             .map_err(|error| CrawlFabricError::Transport(error.to_string()))?;
-        if encoded.len() > MAX_RESPONSE_BYTES {
+        if encoded.len() > MAX_REQUEST_BYTES {
             return Err(CrawlFabricError::Transport(
-                "crawl-frontier request exceeded 16 KiB".into(),
+                "crawl-frontier request exceeded 64 KiB".into(),
             ));
         }
         let response = self
@@ -321,11 +330,21 @@ impl CrawlFrontierApi for OverhauledCrawlFrontierClient {
     }
 
     async fn enqueue(&self, url: &str, depth: usize) -> Result<bool, CrawlFabricError> {
-        let response: EnqueueResponse = self.post(
-            "/v1/crawl-frontier/enqueue",
-            &EnqueueRequest { contract: CONTRACT, url, depth },
-        ).await?;
-        Ok(response.accepted && !response.duplicate)
+        let urls = [url.to_string()];
+        Ok(self.enqueue_batch(&urls, depth).await? != 0)
+    }
+
+    async fn enqueue_batch(&self, urls: &[String], depth: usize) -> Result<usize, CrawlFabricError> {
+        let mut accepted = 0usize;
+        for batch in urls.chunks(MAX_ENQUEUE_BATCH) {
+            let response: EnqueueResponse = self.post(
+                "/v1/crawl-frontier/enqueue-batch",
+                &EnqueueBatchRequest { contract: CONTRACT, urls: batch, depth },
+            ).await?;
+            accepted = accepted.saturating_add(response.accepted);
+            let _duplicates = response.duplicates;
+        }
+        Ok(accepted)
     }
 
     async fn claim(&self, worker_id: &str) -> Result<Option<CrawlLease>, CrawlFabricError> {
