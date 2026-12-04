@@ -4,7 +4,7 @@ use std::{
     fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{atomic::AtomicUsize, Arc},
 };
 
 use uuid::Uuid;
@@ -284,15 +284,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
         if !frontier_worker_only {
             frontier.enqueue_batch(&frontier_seeds, 0).await?;
         }
+        let process_page_budget = Arc::new(AtomicUsize::new(0));
         let mut tasks = tokio::task::JoinSet::new();
         for _ in 0..workers {
             let worker = crawler.clone();
             let remote_frontier = frontier.clone();
+            let page_budget = process_page_budget.clone();
             let id = worker_id.clone().expect("validated remote config");
-            let per_worker_limit = config.max_pages;
+            let process_page_limit = config.max_pages;
             tasks.spawn(async move {
                 worker
-                    .crawl_with_fabric(remote_frontier.as_ref(), &id, per_worker_limit)
+                    .crawl_with_fabric_budget(
+                        remote_frontier.as_ref(),
+                        &id,
+                        process_page_limit,
+                        page_budget,
+                    )
                     .await
             });
         }
@@ -318,15 +325,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
         })?;
         fabric.enqueue_batch(&frontier_seeds, 0).await?;
 
+        let process_page_budget = Arc::new(AtomicUsize::new(0));
         let mut tasks = tokio::task::JoinSet::new();
         for index in 0..workers {
             let worker = crawler.clone();
             let frontier = fabric.clone();
+            let page_budget = process_page_budget.clone();
             let worker_id = format!("yukki-local-{index}");
-            let per_worker_limit = config.max_pages;
+            let process_page_limit = config.max_pages;
             tasks.spawn(async move {
                 worker
-                    .crawl_with_fabric(&frontier, &worker_id, per_worker_limit)
+                    .crawl_with_fabric_budget(
+                        &frontier,
+                        &worker_id,
+                        process_page_limit,
+                        page_budget,
+                    )
                     .await
             });
         }
