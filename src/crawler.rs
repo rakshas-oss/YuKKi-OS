@@ -1496,7 +1496,7 @@ mod tests {
     fn shared_page_attempt_reservation_enforces_process_limit() {
         let budget = Arc::new(AtomicUsize::new(0));
         let first = CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).unwrap();
-        let second = CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).unwrap();
+        let mut second = CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).unwrap();
         assert!(CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).is_none());
         assert_eq!(budget.load(Ordering::Acquire), 2);
 
