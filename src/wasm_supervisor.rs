@@ -9,6 +9,9 @@
 
 use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 
+#[cfg(target_os = "windows")]
+pub use crate::windows_worker_sandbox::WindowsWorkerSandboxConfig;
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::os::unix::fs::PermissionsExt;
 
