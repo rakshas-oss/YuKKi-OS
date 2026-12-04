@@ -319,7 +319,7 @@ async fn run_worker(
     wasm: Vec<u8>,
     sandbox: Option<WorkerSandboxPolicy>,
 ) -> Result<i32, WasmWorkerError> {
-    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let workspace = if sandbox.is_some() {
         Some(WorkerWorkspace::create()?)
     } else {
@@ -333,6 +333,23 @@ async fn run_worker(
     };
 
     let mut command = Command::new(&config.executable);
+    #[cfg(target_os = "macos")]
+    if let Some(WorkerSandboxPolicy::MacOs(_)) = sandbox.as_ref() {
+        let workspace = workspace.as_ref().expect("sandbox workspace created");
+        let profile = crate::macos_worker_sandbox::seatbelt_profile(
+            &workspace.0,
+            &config.executable,
+        )
+        .map_err(|error| WasmWorkerError::InvalidConfig(error.to_string()))?;
+        let sandbox_exec = PathBuf::from("/usr/bin/sandbox-exec");
+        if !sandbox_exec.is_file() {
+            return Err(WasmWorkerError::InvalidConfig(
+                "macOS sandbox-exec is unavailable; refusing unsandboxed worker launch".into(),
+            ));
+        }
+        command = Command::new(sandbox_exec);
+        command.arg("-p").arg(profile).arg(&config.executable);
+    }
     command
         .env_clear()
         .stdin(Stdio::piped())
