@@ -166,6 +166,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         if !(1..=128).contains(&workers) {
             return Err("--fabric-workers must be in 1..=128".into());
         }
+        if execute_wasm_path.is_some() {
+            return Err("--fabric-workers cannot yet be combined with --execute-wasm".into());
+        }
     }
 
     let report = if let Some(processor_path) = execute_wasm_path {
@@ -196,7 +199,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         );
         report
     } else if let Some(workers) = fabric_workers {
-        let max_unique_urls = config.max_pages.saturating_mul(8).clamp(1, 10_000);
+        // The shared unique-URL ceiling is also the global page-attempt cap;
+        // worker count cannot multiply the operator's --max-pages setting.
+        let max_unique_urls = config.max_pages.clamp(1, 10_000);
         let fabric = Arc::new(CrawlerFabric::new(CrawlFabricConfig {
             allowed_domains: config.allowed_domains.clone(),
             max_pending: 4096.min(max_unique_urls),
