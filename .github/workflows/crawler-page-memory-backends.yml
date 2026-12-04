@@ -25,12 +25,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: crawler-page-memory-\${{ github.event.pull_request.number || github.ref }}
+  group: crawler-page-memory-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   native-page-memory:
-    name: \${{ matrix.platform }} crawler page-memory verifier
+    name: ${{ matrix.platform }} crawler page-memory verifier
     strategy:
       fail-fast: false
       matrix:
@@ -39,7 +39,7 @@ jobs:
             os: windows-latest
           - platform: macOS
             os: macos-latest
-    runs-on: \${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -57,7 +57,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: \${{ runner.os }}-crawler-page-memory-\${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-crawler-page-memory-${{ hashFiles('**/Cargo.lock') }}
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
       - name: Test native page allocator and residency verifier
