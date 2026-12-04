@@ -419,7 +419,7 @@ mod windows {
                 (flags & 1 != 0).then_some(((flags >> 16) & 0x3f) as u32)
             })
             .collect::<Vec<_>>();
-        classify_windows_pages(preferred_node, &observed_nodes, page_size)
+        super::classify_windows_pages(preferred_node, &observed_nodes, page_size)
     }
 
     pub(super) unsafe fn virtual_free(pointer: *mut u8) -> i32 {
