@@ -1,10 +1,12 @@
-# YuKKi-OS v6.24.0
+# YuKKi-OS v6.25.0 (release candidate)
 
 > **Coordinate the system. Connect the workload. Keep execution flexible.**
 >
 > YuKKi-OS is a Rust platform for coordinating peers, streams, and sandboxed workloads. It supplies the control-plane and host-runtime pieces; compatible execution backends can be connected when a workload needs them.
 
-> **Latest release:** [v6.24.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.24.0) · Published 2026-12-01. The Git tag and GitHub source archives are available; this does not imply crates.io or OCI registry publication.
+> **Latest published release:** [v6.24.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.24.0) · 2026-12-01. GitHub source archives are available; crates.io and OCI registry publication are separate.
+>
+> **Next candidate:** 6.25.0 is untagged and unpublished. It adds explicit per-worker OS containment on Linux, Windows and macOS; see [worker containment](docs/WASM_WORKER_CONTAINMENT.md).
 
 YuKKi-OS brings together authenticated peer networking, workload coordination, bounded stream processing, WebAssembly execution, spatial and multivariate data paths, and interoperability with the separate [Overhauled](https://github.com/rakshas-oss/overhauled) broker. It is a distributed systems platform—not just an MPMC microkernel.
 
@@ -47,14 +49,25 @@ YuKKi-OS owns the peer/control plane, workload meaning, stream and spatial seman
 The release tag is a source/version reference; it does not mean that prebuilt binaries or every workspace package are published to a registry. Check the relevant package metadata and [package distribution guide](docs/PACKAGING.md) before choosing an installation path. YuKKi-OS is intended for development, validation, and deployment work; obtain an independent security review appropriate to your threat model before production use.
 
 ## Current baseline
-- **Latest release:** v6.24.0 (published 2026-12-01); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.24.0).
+- **Latest published release:** v6.24.0 (2026-12-01); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.24.0).
+- **Candidate source version:** yukkios 6.25.0; not tagged or published.
 - **Release assets:** no manually attached binary assets; the tag and GitHub-generated source archives are available.
-- **Native Cargo package:** `yukkios` source version 6.24.0; crates.io publication is separate and is not claimed.
-- **OCI image label:** 6.24.0; this does not imply that an image is published to GHCR.
+- **Native Cargo package:** yukkios source version 6.25.0 candidate; crates.io publication is separate and is not claimed.
+- **OCI image label:** 6.25.0 candidate; this does not imply that an image is published to GHCR.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
 - **Independent package versions:** browser runtime, browser-WASM, crawler extractor, and WASI guest packages remain separately versioned at 0.1.0.
+
+## What's new in v6.25.0 (release candidate; not yet published)
+
+- **Per-worker OS containment:** add explicit Linux Landlock/seccomp/cgroup-v2, Windows capability-free AppContainer/Job Object, and macOS Seatbelt launch paths for supervised WASM workers.
+- **Network separation:** crawler fetches and control-plane networking remain in the YuKKi-OS supervisor; worker processes do not receive network access. WASM transforms consume staged input and return bounded output over YKSW IPC.
+- **Fail-closed setup:** missing Linux cgroup/Landlock/seccomp prerequisites, missing macOS sandbox-exec, invalid workspace policy, or failed Windows Job Object assignment reject a sandboxed launch instead of silently running unsandboxed.
+- **Honest platform limits:** concurrency is capped at 64. Linux requires a pre-provisioned finite cgroup-v2 delegation and non-root identity. Windows applies per-worker memory/CPU/process Job Object limits. macOS limits Wasmtime guest linear memory, not complete host/JIT RSS; sandbox-exec is deprecated by Apple and is a compatibility backend pending XPC/App Sandbox migration.
+- **Compatibility:** YKSW framing and existing YKMC, BRK1/BRK2, NXR1 and WSM1 identities remain unchanged.
+
+Sandbox constructors are opt-in. WasmWorkerSupervisor::new is not an OS sandbox; callers must choose the matching new_*_sandboxed constructor and provision its host prerequisites. See the [containment guide](docs/WASM_WORKER_CONTAINMENT.md). This candidate is not tagged or published.
 
 ## What's new in v6.24.0 (published 2026-12-01)
 
@@ -152,7 +165,7 @@ PR #168 merged to main at 2869a8baf9f1dd878b492b9c78fd1ca2562d2a0d as part of th
 
 ## Package distribution
 
-The published GitHub source release is [v6.23.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.23.0). It has no manually attached binary assets; clone the tag or use GitHub's source archive. GitHub Release publication is separate from crates.io publication. The root Cargo package is version 6.24.0 in this source tree, but do not use a crates.io dependency until that exact version is visible in the registry. See [package distribution and publishing](docs/PACKAGING.md) for source installation, package validation, and publisher setup.
+The latest published GitHub source release is [v6.24.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.24.0). The root Cargo package in this untagged candidate source tree is 6.25.0; this does not publish it to crates.io. Use a crates.io dependency only after that exact version is visible in the registry. See [package distribution and publishing](docs/PACKAGING.md) for source installation, package validation, and publisher setup.
 
 ## Security and hardening notes
 
