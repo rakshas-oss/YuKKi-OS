@@ -6,7 +6,7 @@
 
 > **Latest published YuKKi-OS release:** [v6.25.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0) · Published 2026-12-04 UTC. The immutable tag contains 6.24.0 package metadata; it has no manually attached binary assets. crates.io and OCI registry publication are separate.
 >
-> **Paired broker release:** [Overhauled v1.14.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.14.0) · Published 2026-12-04 UTC. It includes allocator-verified Linux NUMA placement for generic BRK2 compute payloads; Windows/MSVC and macOS retain explicit fallback/rejection.
+> **Paired broker release:** [Overhauled v1.14.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.14.0) · Published 2026-12-04 UTC. The merged follow-up [PR #115](https://github.com/rakshas-oss/overhauled/pull/115) adds Windows/MSVC verified node placement and macOS residency-only checks for generic BRK2 payloads. v1.15.0 repository metadata is being prepared for the next tag.
 >
 > **v6.26.0 tag preparation:** root Cargo/Cargo.lock and OCI metadata are synchronized to 6.26.0 for the merged Windows/macOS crawler page-memory backend and cross-platform Overhauled interoperability documentation. The v6.25.0 tag remains the latest published release until the v6.26.0 tag and GitHub Release are created.
 
@@ -72,7 +72,7 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 
 
 
-**NUMA placement portability:** [Overhauled v1.14.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.14.0) ships the first BRK2 payload-memory verifier. It is Linux-only and covers generic compute payloads; Windows/MSVC and macOS return explicit fallback for `prefer` and reject mandatory `bind`/`interleave`. CPU affinity or topology discovery is not proof of memory placement. See [platform support](docs/PLATFORM_SUPPORT.md) and [BRK2 locality placement](docs/BRK2_LOCALITY_PLACEMENT_V1.md).
+**Allocator-level memory verification:** Overhauled's generic BRK2 payload arena verifies placement on Linux (`move_pages`) and Windows/MSVC (`QueryWorkingSetEx`); macOS uses `mmap`/`mincore` for residency snapshots only and never claims NUMA locality. YuKKi-OS crawler buffers are separate: Windows verifies each touched page against its advisory node hint, while macOS reports resident-page evidence. Neither allocator places Wasmtime guest memory or caller-owned datasets. See [platform support](docs/PLATFORM_SUPPORT.md), [crawler page memory](docs/CRAWLER_PLATFORM_PAGE_MEMORY.md), and [BRK2 locality placement](docs/BRK2_LOCALITY_PLACEMENT_V1.md).
 
 ## What's new in v6.26.0 (tag preparation; tag/release publication pending)
 
@@ -193,7 +193,7 @@ PR #168 merged to main at 2869a8baf9f1dd878b492b9c78fd1ca2562d2a0d as part of th
 
 ## Package distribution
 
-The latest published GitHub source release is [v6.25.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0). The root Cargo package on this branch is 6.25.1 candidate metadata; this does not publish it to crates.io. Use a crates.io dependency only after that exact version is visible in the registry. See [package distribution and publishing](docs/PACKAGING.md) for source installation, package validation, and publisher setup.
+The latest published GitHub source release is [v6.25.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0). Root Cargo/Cargo.lock and OCI metadata are prepared at 6.26.0 for the next tag; this does not publish the crate to crates.io or an image to GHCR. Use a crates.io dependency only after that exact version is visible in the registry. See [package distribution and publishing](docs/PACKAGING.md) for source installation, package validation, and publisher setup.
 
 ## Security and hardening notes
 
@@ -318,7 +318,7 @@ uses the adapter boundary; the optional browser benchmark instead executes
 spatial WASM locally in Node and sends host-prepared numeric records as direct
 BRK2 inference requests.
 
-The diagram includes the worker-directive contract and BRK2 v1 locality-placement extension. YuKKi-OS owns workload classification and emits optional deadline, worker-class, logical-affinity, advisory preferred-NUMA and bounded nested placement intent (request field 14). The response may carry a structured placement outcome (field 13); an absent result means unknown/not applied. Overhauled main now applies explicit placement to its bounded Linux generic-compute payload arena and reports `honored` only after page residency is verified for the exact leased allocation. The first backend does not cover NXR1/MED1/WSM1 typed payloads, Windows/macOS allocators, WASM linear memory, caller-owned datasets, or accelerator staging/VRAM. YuKKi-OS's crawler NUMA admission remains a separate scheduling policy. The browser module is not the native daemon, and accelerator use remains optional and broker-reported. For a terminal-
+The diagram includes the worker-directive contract and BRK2 v1 locality-placement extension. YuKKi-OS owns workload classification and emits optional deadline, worker-class, logical-affinity, advisory preferred-NUMA and bounded nested placement intent (request field 14). The response may carry a structured placement outcome (field 13); an absent result means unknown/not applied. Overhauled verifies generic compute payload placement on Linux and Windows/MSVC; its macOS backend reports residency only. NXR1/MED1/WSM1 typed payloads remain outside the broker arena. Separately, YuKKi-OS crawler page buffers verify Windows node placement or report macOS residency snapshots. Neither backend covers WASM linear memory, caller-owned datasets or accelerator staging/VRAM. The browser module is not the native daemon, and accelerator use remains optional and broker-reported. For a terminal-
 rendered 24-bit ANSI version, run `bash docs/diagrams/print-ansi.sh`.
 
 
