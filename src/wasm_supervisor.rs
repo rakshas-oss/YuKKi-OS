@@ -426,6 +426,23 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
+    fn sandboxed_supervisor_accepts_bounded_host_limits() {
+        let sandbox = LinuxWorkerSandboxConfig {
+            cgroup_root: PathBuf::from("/sys/fs/cgroup/yukki-workers"),
+            memory_bytes: 512 * 1024 * 1024,
+            cpu_seconds: 60,
+            cpu_quota_micros: 100_000,
+            cpu_period_micros: 100_000,
+            pids_limit: 16,
+        };
+        let cloned = sandbox.clone();
+        let supervisor =
+            WasmWorkerSupervisor::new_linux_sandboxed(valid_config(), cloned).unwrap();
+        assert_eq!(supervisor.available_slots(), 2);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
     fn sandboxed_supervisor_rejects_unbounded_host_limits() {
         let invalid = LinuxWorkerSandboxConfig {
             cgroup_root: PathBuf::from("/sys/fs/cgroup/yukki-workers"),
