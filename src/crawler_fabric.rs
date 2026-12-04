@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     net::IpAddr,
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -173,6 +173,7 @@ pub trait CrawlFrontierApi: Send + Sync {
     fn download_budget(&self) -> Arc<AtomicUsize>;
 
     async fn enqueue(&self, url: &str, depth: usize) -> Result<bool, CrawlFabricError>;
+    async fn enqueue_batch(&self, urls: &[String], depth: usize) -> Result<usize, CrawlFabricError>;
     async fn claim(&self, worker_id: &str) -> Result<Option<CrawlLease>, CrawlFabricError>;
     async fn complete(&self, lease: &CrawlLease) -> Result<(), CrawlFabricError>;
     async fn fail(&self, lease: &CrawlLease, retryable: bool) -> Result<(), CrawlFabricError>;
@@ -191,6 +192,9 @@ impl CrawlFrontierApi for CrawlerFabric {
 
     async fn enqueue(&self, url: &str, depth: usize) -> Result<bool, CrawlFabricError> {
         CrawlerFabric::enqueue(self, url, depth).await
+    }
+    async fn enqueue_batch(&self, urls: &[String], depth: usize) -> Result<usize, CrawlFabricError> {
+        CrawlerFabric::enqueue_batch(self, urls, depth).await
     }
     async fn claim(&self, worker_id: &str) -> Result<Option<CrawlLease>, CrawlFabricError> {
         CrawlerFabric::claim(self, worker_id).await
@@ -274,34 +278,69 @@ impl CrawlerFabric {
     /// Add a seed or discovered URL. Returns false for a URL already known to
     /// this crawl, making cross-worker deduplication atomic at admission.
     pub async fn enqueue(&self, value: &str, depth: usize) -> Result<bool, CrawlFabricError> {
+        let count = self.enqueue_batch(&[value.to_string()], depth).await?;
+        Ok(count != 0)
+    }
+
+    /// Atomically enqueue a batch. Capacity checks happen before any frontier
+    /// mutation so a queue-full response can be retried without partial URL
+    /// loss. Duplicate entries are harmless and do not consume queue capacity.
+    pub async fn enqueue_batch(
+        &self,
+        values: &[String],
+        depth: usize,
+    ) -> Result<usize, CrawlFabricError> {
+        if values.is_empty() {
+            return Ok(0);
+        }
         if depth > self.inner.config.max_depth {
             return Err(CrawlFabricError::DepthLimit);
         }
-        let (url, host) = self.normalize_url(value)?;
-        let mut state = self.inner.state.lock().await;
-        if state.entries.contains_key(&url) {
-            return Ok(false);
+
+        let mut normalized = Vec::with_capacity(values.len());
+        let mut batch_seen = HashSet::with_capacity(values.len());
+        for value in values {
+            let (url, host) = self.normalize_url(value)?;
+            if batch_seen.insert(url.clone()) {
+                normalized.push((url, host));
+            }
         }
-        if state.entries.len() >= self.inner.config.max_unique_urls {
+
+        let mut state = self.inner.state.lock().await;
+        let pending = normalized
+            .into_iter()
+            .filter(|(url, _)| !state.entries.contains_key(url))
+            .collect::<Vec<_>>();
+        if state.entries.len().saturating_add(pending.len())
+            > self.inner.config.max_unique_urls
+        {
             return Err(CrawlFabricError::UniqueUrlLimit);
         }
-        if state.pending.len() >= self.inner.config.max_pending {
+        if state.pending.len().saturating_add(pending.len())
+            > self.inner.config.max_pending
+        {
             return Err(CrawlFabricError::QueueFull);
         }
-        state.entries.insert(
-            url.clone(),
-            FrontierEntry {
-                url: url.clone(),
-                host,
-                depth,
-                attempts: 0,
-                status: EntryStatus::Pending,
-            },
-        );
-        state.pending.push_back(url);
+
+        let accepted = pending.len();
+        for (url, host) in pending {
+            state.entries.insert(
+                url.clone(),
+                FrontierEntry {
+                    url: url.clone(),
+                    host,
+                    depth,
+                    attempts: 0,
+                    status: EntryStatus::Pending,
+                },
+            );
+            state.pending.push_back(url);
+        }
         drop(state);
-        self.inner.changed.notify_one();
-        Ok(true)
+        if accepted > 0 {
+            self.inner.changed.notify_waiters();
+        }
+        Ok(accepted)
     }
 
     /// Wait for an eligible lease. Returns None only when the frontier has no
