@@ -40,7 +40,7 @@ documented in [MULTIVARIATE_STREAM_INGEST.md](MULTIVARIATE_STREAM_INGEST.md).
 
 ## Bounded WASM crawler API
 
-For opt-in multi-worker operation, see [Distributed crawler frontier](DISTRIBUTED_CRAWLER_FABRIC.md). The normal Crawler::crawl() path remains local and unchanged; remote workers use the separately authenticated Overhauled lease API.
+For opt-in multi-worker operation, see [Distributed crawler frontier](DISTRIBUTED_CRAWLER_FABRIC.md). The normal `Crawler::crawl()` path remains local and unchanged; remote workers use the separately authenticated Overhauled lease API. The frontier is coordinated in memory and is not a durable/restart-safe distributed job store.
 
 The optional `yukkios::crawler` module exposes the native crawler library,
 and the `yukki_crawl` binary provides the operator-facing CLI. A standalone
@@ -49,8 +49,8 @@ ABI. Native networking and policy remain in the host; the guest has no
 WASI/imports or direct network/filesystem access. See
 [WASM_CRAWLER.md](WASM_CRAWLER.md) for the complete configuration, limits,
 JSON report fields and security boundary. This API does not provide JavaScript
-execution, general browser rendering, a persistent distributed frontier, or
-automatic transfer of page data to Overhauled.
+execution, general browser rendering, a durable/restart-safe distributed
+frontier, or automatic transfer of page data to Overhauled.
 
 The `CrawledPage` record includes a bounded `summary` text excerpt (up to
 480 characters) derived from visible HTML text. This is not an AI-generated
