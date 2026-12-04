@@ -14,6 +14,30 @@ access controls. It fetches only HTML and XHTML responses and does not follow
 HTTP redirects. JavaScript-rendered websites need an explicitly designed
 browser integration rather than an implicit sandbox privilege.
 
+## Network authority and worker boundary
+
+Network access belongs to the native crawler host, not the YCR1 or YCE1 guest.
+The host performs HTTP/HTTPS requests after applying the URL/domain allowlist,
+DNS resolution and pinning, public-address checks, robots policy, redirect
+refusal, per-host pacing, timeout and byte limits. YCR1 receives one bounded
+HTML/XHTML document for extraction. YCE1 receives one bounded input buffer
+selected by the operator. Both guest ABIs reject module imports and provide no
+WASI, sockets, filesystem access, credentials or implicit HTTP client.
+
+There is no general-purpose guest network request API in this crawler slice.
+If a processor needs additional remote data, an application must fetch that
+data in the host under an explicit policy and pass a bounded result to the
+processor. Do not grant the worker unrestricted network access to make a
+processor appear self-contained. The supervised OS worker paths add a second
+containment layer; see [WASM worker containment](WASM_WORKER_CONTAINMENT.md).
+
+The `CrawlerNumaAdvisor` controls admission locality only: it selects among
+bounded logical per-node lanes while the global crawler semaphore remains the
+hard concurrency ceiling. Linux memory-headroom sampling throttles new page
+admission; it does not cancel in-flight work, pin Tokio threads, or bind
+allocations to NUMA-local memory. This avoids adding a broker round-trip or
+payload serialization to the crawler's local page path.
+
 ## Build the extraction guest
 
 The guest is a separate standalone crate and is not linked into the native
@@ -283,9 +307,10 @@ a failed request cannot be used to reclaim budget during the same crawl.
   provided.
 
 The crawler's DNS and URL controls reduce SSRF risk but are not a replacement
-for network egress controls. Run it in a restricted network namespace or
-container with outbound firewall policy, and keep metadata services and private
-service networks unreachable from the crawler process.
+for network egress controls. Apply outbound firewall policy to the native host
+so it can reach approved public HTTP/HTTPS destinations while metadata services
+and private service networks remain unreachable. The WASM worker itself
+continues to have no network permission.
 
 Untrusted page text remains data. A page cannot install a WASM plugin or gain
 artifact-publisher privileges by being crawled. Public stream ingestion and
@@ -308,7 +333,7 @@ follow-up work.
 
 ## Overhauled relationship
 
-Overhauled v1.10.0 provides the optional C++17
+Overhauled v1.13.0 provides the optional C++17
 `Overhauled::crawler_metrics` library (public header `crawler_metrics.h`).
 It accepts normalized `PageObservation` values containing document bytes,
 link count, fetch/extraction durations and HTTP status. Each worker or NUMA
@@ -320,9 +345,12 @@ approximate P50/P95/P99 upper bounds from fixed 64-bucket base-2 histograms.
 This is a separate CPU-side aggregation API. YuKKi-OS does not automatically
 send page records or raw HTML to the broker; the caller must explicitly map
 numeric observations into the library. It adds no BRK1/BRK2 operation and
-does not dispatch reductions to GPU/NPU. The percentile values are bucket
-upper bounds, not exact quantiles. See Overhauled
-[CRAWLER_METRICS.md](https://github.com/rakshas-oss/overhauled/blob/main/docs/CRAWLER_METRICS.md).
+does not dispatch reductions to GPU/NPU. The optional Overhauled mTLS HTTP
+service is for signed artifact handoff, not crawler fetching or a general
+guest-network proxy. The percentile values are bucket upper bounds, not exact
+quantiles. See Overhauled
+[CRAWLER_METRICS.md](https://github.com/rakshas-oss/overhauled/blob/main/docs/CRAWLER_METRICS.md)
+and [WASM handoff ingress](https://github.com/rakshas-oss/overhauled/blob/main/docs/WASM_HANDOFF_MTLS_HTTP.md).
 
 ## Tests and qualification
 
