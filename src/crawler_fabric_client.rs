@@ -3,9 +3,7 @@
 //! This adapter is opt-in. Ordinary Crawler::crawl() never creates it and
 //! never adds a coordinator round-trip to the normal page-fetch path.
 
-use crate::crawler_fabric::{
-    CrawlFrontierApi, CrawlFabricError, CrawlLease,
-};
+use crate::crawler_fabric::{CrawlFabricError, CrawlFrontierApi, CrawlLease};
 use reqwest::{Certificate, Client, Identity, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
@@ -139,9 +137,9 @@ impl OverhauledCrawlFrontierClient {
         let valid_principal = |value: &str| {
             !value.is_empty()
                 && value.len() <= 128
-                && value.bytes().all(|byte| {
-                    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
-                })
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
         };
         if !valid_principal(&config.worker_id)
             || !valid_principal(&config.tenant)
@@ -176,14 +174,12 @@ impl OverhauledCrawlFrontierClient {
             ));
         }
 
-        let identity = Identity::from_pem(&config.client_identity_pem)
-            .map_err(|error| CrawlFabricError::InvalidConfig(format!(
-                "invalid client identity PEM: {error}"
-            )))?;
-        let root = Certificate::from_pem(&config.coordinator_ca_pem)
-            .map_err(|error| CrawlFabricError::InvalidConfig(format!(
-                "invalid coordinator CA PEM: {error}"
-            )))?;
+        let identity = Identity::from_pem(&config.client_identity_pem).map_err(|error| {
+            CrawlFabricError::InvalidConfig(format!("invalid client identity PEM: {error}"))
+        })?;
+        let root = Certificate::from_pem(&config.coordinator_ca_pem).map_err(|error| {
+            CrawlFabricError::InvalidConfig(format!("invalid coordinator CA PEM: {error}"))
+        })?;
         let http = Client::builder()
             .identity(identity)
             .add_root_certificate(root)
@@ -253,7 +249,10 @@ impl OverhauledCrawlFrontierClient {
             .await
             .map_err(|error| CrawlFabricError::Transport(error.to_string()))?;
         let status = response.status();
-        if response.content_length().map_or(true, |length| length > MAX_RESPONSE_BYTES as u64) {
+        if response
+            .content_length()
+            .map_or(true, |length| length > MAX_RESPONSE_BYTES as u64)
+        {
             return Err(CrawlFabricError::Transport(
                 "coordinator response is missing Content-Length or exceeds 16 KiB".into(),
             ));
@@ -272,21 +271,20 @@ impl OverhauledCrawlFrontierClient {
                 .map(|error| error.error)
                 .unwrap_or_else(|_| format!("HTTP {status}"));
             return Err(match status {
-                StatusCode::TOO_MANY_REQUESTS if detail == "unique_url_limit" =>
-                    CrawlFabricError::UniqueUrlLimit,
+                StatusCode::TOO_MANY_REQUESTS if detail == "unique_url_limit" => {
+                    CrawlFabricError::UniqueUrlLimit
+                }
                 StatusCode::TOO_MANY_REQUESTS => CrawlFabricError::QueueFull,
                 StatusCode::CONFLICT => CrawlFabricError::InvalidLease,
                 StatusCode::FORBIDDEN => CrawlFabricError::InvalidWorker,
-                StatusCode::BAD_REQUEST if detail == "depth_limit" =>
-                    CrawlFabricError::DepthLimit,
+                StatusCode::BAD_REQUEST if detail == "depth_limit" => CrawlFabricError::DepthLimit,
                 StatusCode::BAD_REQUEST => CrawlFabricError::InvalidUrl(detail),
                 _ => CrawlFabricError::RemoteRejected(detail),
             });
         }
-        serde_json::from_slice(&bytes)
-            .map_err(|error| CrawlFabricError::Transport(format!(
-                "invalid coordinator response: {error}"
-            )))
+        serde_json::from_slice(&bytes).map_err(|error| {
+            CrawlFabricError::Transport(format!("invalid coordinator response: {error}"))
+        })
     }
 
     fn check_worker(&self, worker_id: &str) -> Result<(), CrawlFabricError> {
@@ -299,10 +297,18 @@ impl OverhauledCrawlFrontierClient {
 }
 
 impl CrawlFrontierApi for OverhauledCrawlFrontierClient {
-    fn max_total_bytes(&self) -> usize { self.max_total_bytes }
-    fn max_depth(&self) -> usize { self.max_depth }
-    fn max_links_per_page(&self) -> usize { self.max_links_per_page }
-    fn lease_renew_interval(&self) -> Duration { self.lease_renew_interval }
+    fn max_total_bytes(&self) -> usize {
+        self.max_total_bytes
+    }
+    fn max_depth(&self) -> usize {
+        self.max_depth
+    }
+    fn max_links_per_page(&self) -> usize {
+        self.max_links_per_page
+    }
+    fn lease_renew_interval(&self) -> Duration {
+        self.lease_renew_interval
+    }
 
     fn has_same_allowlist(&self, domains: &[String]) -> bool {
         let mut normalized = domains
@@ -343,10 +349,16 @@ impl CrawlFrontierApi for OverhauledCrawlFrontierClient {
         async move {
             let mut accepted = 0usize;
             for batch in urls.chunks(MAX_ENQUEUE_BATCH) {
-                let response: EnqueueResponse = self.post(
-                    "/v1/crawl-frontier/enqueue-batch",
-                    &EnqueueBatchRequest { contract: CONTRACT, urls: batch, depth },
-                ).await?;
+                let response: EnqueueResponse = self
+                    .post(
+                        "/v1/crawl-frontier/enqueue-batch",
+                        &EnqueueBatchRequest {
+                            contract: CONTRACT,
+                            urls: batch,
+                            depth,
+                        },
+                    )
+                    .await?;
                 accepted = accepted.saturating_add(response.accepted);
             }
             Ok(accepted)
@@ -360,11 +372,20 @@ impl CrawlFrontierApi for OverhauledCrawlFrontierClient {
         async move {
             self.check_worker(worker_id)?;
             loop {
-                let response: ClaimResponse = self.post(
-                    "/v1/crawl-frontier/claim",
-                    &ClaimRequest { contract: CONTRACT, wait_ms: self.claim_wait_ms },
-                ).await?;
-                if response.lease.as_ref().is_some_and(|lease| lease.worker_id != self.worker_id) {
+                let response: ClaimResponse = self
+                    .post(
+                        "/v1/crawl-frontier/claim",
+                        &ClaimRequest {
+                            contract: CONTRACT,
+                            wait_ms: self.claim_wait_ms,
+                        },
+                    )
+                    .await?;
+                if response
+                    .lease
+                    .as_ref()
+                    .is_some_and(|lease| lease.worker_id != self.worker_id)
+                {
                     return Err(CrawlFabricError::InvalidWorker);
                 }
                 if response.lease.is_some() || response.done {
@@ -381,12 +402,21 @@ impl CrawlFrontierApi for OverhauledCrawlFrontierClient {
         lease: &'a CrawlLease,
     ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a {
         async move {
-            let response: AcceptedResponse = self.post(
-                "/v1/crawl-frontier/complete",
-                &LeaseRequest { contract: CONTRACT, lease },
-            ).await?;
-            if response.accepted { Ok(()) } else {
-                Err(CrawlFabricError::RemoteRejected("completion was not accepted".into()))
+            let response: AcceptedResponse = self
+                .post(
+                    "/v1/crawl-frontier/complete",
+                    &LeaseRequest {
+                        contract: CONTRACT,
+                        lease,
+                    },
+                )
+                .await?;
+            if response.accepted {
+                Ok(())
+            } else {
+                Err(CrawlFabricError::RemoteRejected(
+                    "completion was not accepted".into(),
+                ))
             }
         }
     }
@@ -397,12 +427,22 @@ impl CrawlFrontierApi for OverhauledCrawlFrontierClient {
         retryable: bool,
     ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a {
         async move {
-            let response: AcceptedResponse = self.post(
-                "/v1/crawl-frontier/fail",
-                &FailRequest { contract: CONTRACT, lease, retryable },
-            ).await?;
-            if response.accepted { Ok(()) } else {
-                Err(CrawlFabricError::RemoteRejected("failure transition was not accepted".into()))
+            let response: AcceptedResponse = self
+                .post(
+                    "/v1/crawl-frontier/fail",
+                    &FailRequest {
+                        contract: CONTRACT,
+                        lease,
+                        retryable,
+                    },
+                )
+                .await?;
+            if response.accepted {
+                Ok(())
+            } else {
+                Err(CrawlFabricError::RemoteRejected(
+                    "failure transition was not accepted".into(),
+                ))
             }
         }
     }
@@ -412,11 +452,18 @@ impl CrawlFrontierApi for OverhauledCrawlFrontierClient {
         lease: &'a CrawlLease,
     ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a {
         async move {
-            let response: AcceptedResponse = self.post(
-                "/v1/crawl-frontier/renew",
-                &LeaseRequest { contract: CONTRACT, lease },
-            ).await?;
-            if response.accepted { Ok(()) } else {
+            let response: AcceptedResponse = self
+                .post(
+                    "/v1/crawl-frontier/renew",
+                    &LeaseRequest {
+                        contract: CONTRACT,
+                        lease,
+                    },
+                )
+                .await?;
+            if response.accepted {
+                Ok(())
+            } else {
                 Err(CrawlFabricError::InvalidLease)
             }
         }
