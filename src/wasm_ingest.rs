@@ -78,6 +78,7 @@ fn make_engine() -> Engine {
     config.consume_fuel(true);
     config.epoch_interruption(true);
     config.max_wasm_stack(512 * 1024);
+    crate::wasmtime_config::configure(&mut config);
     Engine::new(&config).expect("valid Wasmtime configuration")
 }
 
