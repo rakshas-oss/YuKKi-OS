@@ -3323,6 +3323,7 @@ impl ModuleLifecycleManager {
         // Validate wasm bytecode
         let mut config = wasmtime::Config::new();
         config.consume_fuel(true);
+        crate::wasmtime_config::configure(&mut config);
         let engine = wasmtime::Engine::new(&config)
             .map_err(|e| GpuAdapterError::WasmValidation(e.to_string()))?;
         wasmtime::Module::new(&engine, wasm_bytes)
