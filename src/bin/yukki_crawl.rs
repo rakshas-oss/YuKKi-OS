@@ -249,6 +249,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 identity,
                 ca,
                 config.allowed_domains.clone(),
+            )
+            .with_limits(
                 config.max_total_bytes,
                 config.max_depth,
                 config.max_links_per_page,
