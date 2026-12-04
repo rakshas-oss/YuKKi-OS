@@ -1,3 +1,48 @@
+## Unreleased — distributed crawler frontier (feature branch)
+
+### Multi-worker scheduling
+
+- Add an opt-in bounded `CrawlerFabric` frontier for multiple crawler tasks on
+  one YuKKi host, with canonical URL deduplication, worker leases, expiry
+  fencing, bounded retries, per-host assignment pacing and a shared local byte
+  budget.
+- Add `CrawlFrontierApi` and an HTTPS mTLS client for the Overhauled-owned
+  `crawl-fabric/1` coordinator. The coordinator binds each client
+  certificate fingerprint to a tenant and worker ID; stale or foreign lease
+  tokens cannot complete reassigned work.
+- Add CLI modes for local multi-worker operation, remote multi-node operation,
+  seed-only submission and worker-only execution. A shared per-process page
+  attempt reservation prevents local worker count from multiplying
+  `--max-pages`; Overhauled's `--max-unique` is the cluster-wide URL ceiling.
+- Keep URL/DNS/robots policy, HTTP fetching, byte/time enforcement, NUMA
+  admission, page-memory handling and YCR1 WASM extraction in the YuKKi host.
+  Only URL metadata and lease lifecycle messages cross the coordinator link;
+  page HTML is never uploaded to Overhauled by this feature.
+- Preserve the default `Crawler::crawl()` path: it does not create a frontier
+  client, open coordinator connections, add scheduler-lock contention, or
+  insert a broker hop. Distributed mode is opt-in and adds bounded mTLS
+  control-plane exchanges for lease claim/completion, link batches and renewal.
+- Keep BRK1/BRK2, NXR1, MED1, YKMC and WSM1 wire identities unchanged.
+
+### Current limits
+
+- The Overhauled coordinator is in-memory and loses frontier state on restart;
+  this is not a durable job queue or exactly-once execution service.
+- Download-byte limits remain per YuKKi worker process/node, not a single
+  aggregate byte budget across all nodes. The coordinator does bound
+  cluster-wide pending, in-flight and unique URL counts.
+- Saturated pending/unique limits stop further discovered-link fan-out for
+  that page rather than bypassing bounded admission.
+- Remote frontier mode is not yet combined with `--execute-wasm`.
+- The current Overhauled service coordinates URL leases; it does not route
+  page-fetch jobs through `ClassWorkerPool` or transfer page HTML. Existing
+  BRK worker queues remain a separate compute path for explicitly submitted
+  bounded workloads.
+- This section describes unreleased feature-branch work; it does not change
+  the published v6.26.0 release or claim CI qualification.
+
+---
+
 ## v6.26.0 (tag preparation; tag/release publication pending)
 
 ### Crawler page memory and broker interoperability
