@@ -9,10 +9,8 @@ use crate::crawler_fabric::{
 use reqwest::{Certificate, Client, Identity, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
-    sync::{
-        atomic::AtomicUsize,
-        Arc,
-    },
+    future::Future,
+    sync::{atomic::AtomicUsize, Arc},
     time::Duration,
 };
 
@@ -303,6 +301,7 @@ impl CrawlFrontierApi for OverhauledCrawlFrontierClient {
     fn max_depth(&self) -> usize { self.max_depth }
     fn max_links_per_page(&self) -> usize { self.max_links_per_page }
     fn lease_renew_interval(&self) -> Duration { self.lease_renew_interval }
+
     fn has_same_allowlist(&self, domains: &[String]) -> bool {
         let mut normalized = domains
             .iter()
@@ -318,74 +317,106 @@ impl CrawlFrontierApi for OverhauledCrawlFrontierClient {
         normalized.dedup();
         normalized == self.allowed_domains
     }
+
     fn download_budget(&self) -> Arc<AtomicUsize> {
         self.downloaded_bytes.clone()
     }
 
-    async fn enqueue(&self, url: &str, depth: usize) -> Result<bool, CrawlFabricError> {
-        let urls = [url.to_string()];
-        Ok(self.enqueue_batch(&urls, depth).await? != 0)
-    }
-
-    async fn enqueue_batch(&self, urls: &[String], depth: usize) -> Result<usize, CrawlFabricError> {
-        let mut accepted = 0usize;
-        for batch in urls.chunks(MAX_ENQUEUE_BATCH) {
-            let response: EnqueueResponse = self.post(
-                "/v1/crawl-frontier/enqueue-batch",
-                &EnqueueBatchRequest { contract: CONTRACT, urls: batch, depth },
-            ).await?;
-            accepted = accepted.saturating_add(response.accepted);
-            let _duplicates = response.duplicates;
+    fn enqueue<'a>(
+        &'a self,
+        url: &'a str,
+        depth: usize,
+    ) -> impl Future<Output = Result<bool, CrawlFabricError>> + Send + 'a {
+        async move {
+            let urls = [url.to_string()];
+            Ok(self.enqueue_batch(&urls, depth).await? != 0)
         }
-        Ok(accepted)
     }
 
-    async fn claim(&self, worker_id: &str) -> Result<Option<CrawlLease>, CrawlFabricError> {
-        self.check_worker(worker_id)?;
-        loop {
-            let response: ClaimResponse = self.post(
-                "/v1/crawl-frontier/claim",
-                &ClaimRequest { contract: CONTRACT, wait_ms: self.claim_wait_ms },
-            ).await?;
-            if response.lease.as_ref().is_some_and(|lease| lease.worker_id != self.worker_id) {
-                return Err(CrawlFabricError::InvalidWorker);
+    fn enqueue_batch<'a>(
+        &'a self,
+        urls: &'a [String],
+        depth: usize,
+    ) -> impl Future<Output = Result<usize, CrawlFabricError>> + Send + 'a {
+        async move {
+            let mut accepted = 0usize;
+            for batch in urls.chunks(MAX_ENQUEUE_BATCH) {
+                let response: EnqueueResponse = self.post(
+                    "/v1/crawl-frontier/enqueue-batch",
+                    &EnqueueBatchRequest { contract: CONTRACT, urls: batch, depth },
+                ).await?;
+                accepted = accepted.saturating_add(response.accepted);
             }
-            if response.lease.is_some() || response.done {
-                return Ok(response.lease);
+            Ok(accepted)
+        }
+    }
+
+    fn claim<'a>(
+        &'a self,
+        worker_id: &'a str,
+    ) -> impl Future<Output = Result<Option<CrawlLease>, CrawlFabricError>> + Send + 'a {
+        async move {
+            self.check_worker(worker_id)?;
+            loop {
+                let response: ClaimResponse = self.post(
+                    "/v1/crawl-frontier/claim",
+                    &ClaimRequest { contract: CONTRACT, wait_ms: self.claim_wait_ms },
+                ).await?;
+                if response.lease.as_ref().is_some_and(|lease| lease.worker_id != self.worker_id) {
+                    return Err(CrawlFabricError::InvalidWorker);
+                }
+                if response.lease.is_some() || response.done {
+                    return Ok(response.lease);
+                }
+                // Temporary idleness is not frontier exhaustion: another
+                // active lease may still discover and enqueue child URLs.
             }
-            // The frontier may be temporarily empty while other workers are
-            // fetching pages. Stay attached until those leases either complete
-            // and enqueue children, or the frontier is truly exhausted.
         }
     }
 
-    async fn complete(&self, lease: &CrawlLease) -> Result<(), CrawlFabricError> {
-        let response: AcceptedResponse = self.post(
-            "/v1/crawl-frontier/complete",
-            &LeaseRequest { contract: CONTRACT, lease },
-        ).await?;
-        if response.accepted { Ok(()) } else {
-            Err(CrawlFabricError::RemoteRejected("completion was not accepted".into()))
+    fn complete<'a>(
+        &'a self,
+        lease: &'a CrawlLease,
+    ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a {
+        async move {
+            let response: AcceptedResponse = self.post(
+                "/v1/crawl-frontier/complete",
+                &LeaseRequest { contract: CONTRACT, lease },
+            ).await?;
+            if response.accepted { Ok(()) } else {
+                Err(CrawlFabricError::RemoteRejected("completion was not accepted".into()))
+            }
         }
     }
 
-    async fn fail(&self, lease: &CrawlLease, retryable: bool) -> Result<(), CrawlFabricError> {
-        let response: AcceptedResponse = self.post(
-            "/v1/crawl-frontier/fail",
-            &FailRequest { contract: CONTRACT, lease, retryable },
-        ).await?;
-        if response.accepted { Ok(()) } else {
-            Err(CrawlFabricError::RemoteRejected("failure transition was not accepted".into()))
+    fn fail<'a>(
+        &'a self,
+        lease: &'a CrawlLease,
+        retryable: bool,
+    ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a {
+        async move {
+            let response: AcceptedResponse = self.post(
+                "/v1/crawl-frontier/fail",
+                &FailRequest { contract: CONTRACT, lease, retryable },
+            ).await?;
+            if response.accepted { Ok(()) } else {
+                Err(CrawlFabricError::RemoteRejected("failure transition was not accepted".into()))
+            }
         }
     }
 
-    async fn renew(&self, lease: &CrawlLease) -> Result<(), CrawlFabricError> {
-        let response: AcceptedResponse = self.post(
-            "/v1/crawl-frontier/renew",
-            &LeaseRequest { contract: CONTRACT, lease },
-        ).await?;
-        if response.accepted { Ok(()) } else {
-            Err(CrawlFabricError::InvalidLease)
+    fn renew<'a>(
+        &'a self,
+        lease: &'a CrawlLease,
+    ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a {
+        async move {
+            let response: AcceptedResponse = self.post(
+                "/v1/crawl-frontier/renew",
+                &LeaseRequest { contract: CONTRACT, lease },
+            ).await?;
+            if response.accepted { Ok(()) } else {
+                Err(CrawlFabricError::InvalidLease)
+            }
         }
     }
 }
