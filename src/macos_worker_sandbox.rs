@@ -4,7 +4,11 @@
 //! and a deny-by-default Seatbelt profile. Network, process creation and access
 //! outside the runtime read paths and workspace are denied.
 
-use std::{env, fs, os::unix::fs::{MetadataExt, PermissionsExt}, path::{Path, PathBuf}};
+use std::{
+    env, fs,
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::{Path, PathBuf},
+};
 
 use thiserror::Error;
 
@@ -24,10 +28,7 @@ pub struct MacOsWorkerSandboxLimits {
 
 impl MacOsWorkerSandboxLimits {
     pub fn validate(&self) -> Result<(), MacOsSandboxError> {
-        if self.memory_bytes < 64 * 1024 * 1024
-            || self.cpu_seconds == 0
-            || self.cpu_seconds > 3600
-        {
+        if self.memory_bytes < 64 * 1024 * 1024 || self.cpu_seconds == 0 || self.cpu_seconds > 3600 {
             return Err(MacOsSandboxError::InvalidPolicy(
                 "macOS sandbox requires >=64 MiB memory and a finite 1..=3600 second CPU limit"
                     .into(),
@@ -40,18 +41,11 @@ impl MacOsWorkerSandboxLimits {
 /// Return a deny-by-default Seatbelt profile for the specified worker.
 /// The supervisor runs the worker through /usr/bin/sandbox-exec; this wrapper
 /// applies the profile before the worker process begins executing.
-pub fn seatbelt_profile(
-    workspace: &Path,
-    executable: &Path,
-) -> Result<String, MacOsSandboxError> {
+pub fn seatbelt_profile(workspace: &Path, executable: &Path) -> Result<String, MacOsSandboxError> {
     let workspace = validate_private_workspace(workspace)?;
-    let executable = executable
-        .canonicalize()
-        .map_err(|error| {
-            MacOsSandboxError::Setup(format!(
-                "canonicalize worker executable: {error}"
-            ))
-        })?;
+    let executable = executable.canonicalize().map_err(|error| {
+        MacOsSandboxError::Setup(format!("canonicalize worker executable: {error}"))
+    })?;
     let workspace_text = safe_profile_path(&workspace)?;
     let executable_text = safe_profile_path(&executable)?;
 
@@ -83,7 +77,13 @@ pub fn apply_from_environment() -> Result<(), MacOsSandboxError> {
         .ok_or_else(|| MacOsSandboxError::InvalidPolicy("worker workspace is missing".into()))?;
     let memory_bytes = env_u64("YUKKI_WORKER_MEMORY_BYTES")?;
     let cpu_seconds = env_u64("YUKKI_WORKER_CPU_SECONDS")?;
-    apply_resource_limits(&workspace, MacOsWorkerSandboxLimits { memory_bytes, cpu_seconds })
+    apply_resource_limits(
+        &workspace,
+        MacOsWorkerSandboxLimits {
+            memory_bytes,
+            cpu_seconds,
+        },
+    )
 }
 
 fn env_u64(name: &str) -> Result<u64, MacOsSandboxError> {
@@ -105,8 +105,7 @@ fn validate_private_workspace(workspace: &Path) -> Result<PathBuf, MacOsSandboxE
         || canonical != workspace
     {
         return Err(MacOsSandboxError::InvalidPolicy(
-            "workspace must be a canonical mode-0700 directory owned by the worker identity"
-                .into(),
+            "workspace must be a canonical mode-0700 directory owned by the worker identity".into(),
         ));
     }
     Ok(canonical)
@@ -184,17 +183,11 @@ mod tests {
 
     #[test]
     fn seatbelt_profile_denies_network_and_process_creation() {
-        let workspace = std::env::temp_dir().join(format!(
-            "yukki-seatbelt-test-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let workspace =
+            std::env::temp_dir().join(format!("yukki-seatbelt-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&workspace).unwrap();
         #[cfg(unix)]
-        std::fs::set_permissions(
-            &workspace,
-            std::fs::Permissions::from_mode(0o700),
-        )
-        .unwrap();
+        std::fs::set_permissions(&workspace, std::fs::Permissions::from_mode(0o700)).unwrap();
 
         let executable = std::env::current_exe().unwrap();
         let profile = seatbelt_profile(&workspace, &executable).unwrap();
