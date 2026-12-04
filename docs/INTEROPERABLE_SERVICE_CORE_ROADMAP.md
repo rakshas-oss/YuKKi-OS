@@ -1,6 +1,6 @@
 # Interoperable Service Core — YuKKi-OS implementation roadmap
 
-**Status:** implementation roadmap synchronized to the published v6.25.0 baseline. The dedicated WASM artifact-handoff path now has a native TLS 1.3 client and an opt-in Overhauled mTLS HTTPS listener. This does not add TLS to the ordinary BRK1/BRK2 TCP listener or imply HELLO capability negotiation.
+**Status:** implementation roadmap synchronized to the published v6.25.0 baseline and v6.25.1 metadata/documentation maintenance candidate. Overhauled main now includes allocator-verified Linux BRK2 generic-compute payload placement. This does not add TLS to the ordinary BRK1/BRK2 TCP listener or imply HELLO capability negotiation.
 
 YuKKi-OS owns the Rust control plane: broker client lifecycle, authenticated peer discovery, endpoint policy, task/lifecycle dispatch, handoff sending, and client-side capability enforcement. Overhauled remains authoritative for broker admission, execution, and applied placement.
 
@@ -18,7 +18,8 @@ YuKKi-OS owns the Rust control plane: broker client lifecycle, authenticated pee
 - The production broker endpoint uses the BRK1/BRK2 binary framing and WSM1 task/lifecycle payloads; legacy JSON broker APIs are not the current Overhauled listener contract.
 - Broker connections are not automatically protected by the authenticated YuKKi peer mesh.
 - The native `MtlsHandoffTransport` and Overhauled v1.13.0 mTLS HTTPS ingress now provide a dedicated authenticated handoff path with certificate-to-domain and certificate-to-sender binding. It remains separate from BRK1/BRK2. The standalone Linux bootstrap has no activation callback; replay journaling does not persist staged bytes or runtime state.
-- Existing documentation describes optional BRK2 worker directives and locality hints; a request hint is not proof of physical placement.
+- Overhauled PR #113 adds lazy bounded Linux payload arenas for generic compute and reports `honored` only after every page in the exact payload lease passes residency verification. NXR1/MED1/WSM1 typed paths, Windows and macOS remain explicit fallback/rejection; no response result means unknown/not applied.
+- BRK2 node IDs are receiver-local to the broker's allowed memory-node set. There is no topology negotiation or remote node-ID translation in this extension; integrations must provision any mapping out of band.
 - Current discovery is bounded lease-based gossip, not a Kademlia DHT.
 
 - The opt-in native WASM Crawler Fabric is a separate capability: native host networking and URL policy plus a no-import YCR1 guest for static HTML extraction. Its JSON metriculation report is not part of BRK1/BRK2 or the authenticated artifact-handoff transport. Overhauled's C++ metric accumulator consumes normalized numeric observations only; it is not automatically wired into the crawler.
