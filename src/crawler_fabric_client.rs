@@ -293,7 +293,6 @@ impl OverhauledCrawlFrontierClient {
         }
         Ok(())
     }
-
 }
 
 impl CrawlFrontierApi for OverhauledCrawlFrontierClient {
