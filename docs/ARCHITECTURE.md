@@ -1,4 +1,4 @@
-# YuKKi-OS v6.23.0 — Architecture
+# YuKKi-OS v6.25.0 — Architecture
 
 ## System identity and scope
 
@@ -15,7 +15,7 @@ Its architectural pillars are:
 
 YuKKi-OS does not implement a complete general-purpose kernel or physically pin the Overhauled broker's worker threads. YuKKi-OS owns workload semantics, stable worker-class selection, spatial-affinity keys, deadlines and advisory preferred-NUMA hints. Its topology discovery/resolver contributes hints; Overhauled independently discovers the CPUs allowed to its broker process and applies best-effort Linux worker-thread affinity. NUMA-local memory allocation and cross-node work stealing are not implied. GPU/NPU placement and accelerator execution remain broker-owned.
 
-This document describes the published v6.23.0 baseline (2026-11-28). The release has no manually attached binary assets. It includes the native-browser crawler utility and optional gateway-backed numeric observation adoption; it does not change existing YKMC, BRK1/BRK2, NXR1, or WSM1 wire identities.
+This document is synchronized to the published v6.25.0 baseline (2026-12-04). The release has no manually attached binary assets. It includes NUMA-assisted crawler admission, supervised platform worker launch paths, the native TLS 1.3 handoff client and the paired optional Overhauled mTLS HTTP ingress. These additions preserve the existing YKMC, BRK1/BRK2, NXR1 and WSM1 wire identities; the handoff HTTP API is separate from the BRK listener.
 
 ## Bounded multivariate stream observation path
 
@@ -79,7 +79,7 @@ not change YCR1, YCE1, NXR1, YKMC or BRK wire identities. Its optional
 control-plane publishing path reuses the configured gateway and emits only
 numeric schema-v1 observations for browser-WASM adoption.
 
-Overhauled v1.10.0 adds a separate CPU-only `Overhauled::crawler_metrics` C++
+Overhauled v1.13.0 provides the same separate CPU-only `Overhauled::crawler_metrics` C++
 library for constant-memory aggregation of normalized numeric page
 observations. It is not a BRK1/BRK2 operation, is not automatically wired to
 the crawler or processor, and does not dispatch crawler reductions to GPU/NPU.
@@ -129,8 +129,12 @@ pluggable Ed25519 signer and receiver-verifier interfaces; its
 `HandoffTransport` boundary requires an authenticated protected channel and
 does not silently fall back to the ordinary unauthenticated BRK1/BRK2 socket.
 The Rust sender verifies signed receiver decisions and receipts before
-reporting acceptance/activation. A concrete TLS adapter and durable replay
-store are not included yet.
+reporting acceptance/activation. The native `MtlsHandoffTransport` adapter
+provides TLS 1.3 with an explicit server CA, client identity, per-domain sender
+binding, bounded HTTP frames and a monotonic deployment deadline. Overhauled
+v1.13.0 supplies an optional matching mTLS HTTPS listener; it is disabled by
+default and is not the BRK1/BRK2 listener. Replay journaling can retain consumed
+nonces, but it does not make staged artifacts or runtime state durable.
 
 This executable-artifact trust domain is deliberately separate from streams.
 Untrusted NXR1/MED1/YKMC sources can still be ingested and consumed without
@@ -167,13 +171,19 @@ promote a complete release through its optional Wasmtime runtime bridge.
 This is an explicit API, not automatic deployment of a YuKKi
 `CompositionRuntime` release: module caches, compiled modules, Store/instance
 graphs, replica pools and routing state are not transferred. The ordinary
-BRK1/BRK2 listener is not a handoff endpoint, and no concrete TLS transport
-adapter or durable replay/staging service is shipped. The caller must supply
-an authenticated protected transport (mTLS 1.3 or equivalent) and bind the
-transport peer identity to the signed sender. YuKKi and Overhauled runtimes
+BRK1/BRK2 listener is not a handoff endpoint. For the handoff API, the native
+client and Overhauled's optional HTTPS listener bind the TLS client-certificate
+fingerprint to a configured tenant and expected Ed25519 sender identity; the
+receiver independently verifies deployment and publisher signatures.
+The listener is enabled with `ENABLE_WASM_HANDOFF=ON` and
+`ENABLE_WASM_HANDOFF_HTTP=ON`. The standalone Linux `wasm_handoff_httpd`
+bootstrap validates and receives handoff requests but has no runtime activation
+callback. An optional replay journal persists consumed nonces, not staged
+artifact bytes, prepared sessions or active runtime state. YuKKi and Overhauled
 retain independent engines, stores, caches, limits and lifecycle boundaries;
 successful preparation or activation in one does not prove success in the other.
-See [WASM runtime interoperability](WASM_RUNTIME_INTEROP.md).
+See [WASM runtime interoperability](WASM_RUNTIME_INTEROP.md) and
+[Overhauled's mTLS handoff ingress](https://github.com/rakshas-oss/overhauled/blob/main/docs/WASM_HANDOFF_MTLS_HTTP.md).
 
 ## Parallel workload resolution and composition scheduling
 
