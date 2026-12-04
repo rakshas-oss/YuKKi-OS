@@ -242,9 +242,7 @@ the platform's sandboxed constructor and pass its real-host integration test.
 
 Existing adversarial protocol tests remain enabled. Linux sandbox policy
 validation is unit-tested; the `WASM Crawler` workflow provisions a delegated
-cgroup-v2 subtree and exercises a real Linux worker. The multi-platform
-workflow compiles the Windows backend, runs the macOS Seatbelt integration test
-on a native macOS runner, and keeps existing browser/WASI checks intact. Windows
-runtime execution still requires a host capable of exercising AppContainer
-process creation; an ordinary Windows runner can compile and unit-test the
-backend without silently running the worker outside AppContainer.
+cgroup-v2 subtree and exercises a real Linux worker. The multi-platform workflow runs native integration tests for Windows
+AppContainer/Job Object containment and macOS Seatbelt confinement, alongside
+the existing Linux, browser and WASI checks. A platform policy is not considered
+qualified until its corresponding real-host integration test passes.
