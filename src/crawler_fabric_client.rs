@@ -121,6 +121,7 @@ struct EnqueueResponse {
 #[derive(Deserialize)]
 struct ClaimResponse {
     lease: Option<CrawlLease>,
+    done: bool,
 }
 
 #[derive(Deserialize)]
@@ -316,14 +317,21 @@ impl CrawlFrontierApi for OverhauledCrawlFrontierClient {
 
     async fn claim(&self, worker_id: &str) -> Result<Option<CrawlLease>, CrawlFabricError> {
         self.check_worker(worker_id)?;
-        let response: ClaimResponse = self.post(
-            "/v1/crawl-frontier/claim",
-            &ClaimRequest { contract: CONTRACT, wait_ms: self.claim_wait_ms },
-        ).await?;
-        if response.lease.as_ref().is_some_and(|lease| lease.worker_id != self.worker_id) {
-            return Err(CrawlFabricError::InvalidWorker);
+        loop {
+            let response: ClaimResponse = self.post(
+                "/v1/crawl-frontier/claim",
+                &ClaimRequest { contract: CONTRACT, wait_ms: self.claim_wait_ms },
+            ).await?;
+            if response.lease.as_ref().is_some_and(|lease| lease.worker_id != self.worker_id) {
+                return Err(CrawlFabricError::InvalidWorker);
+            }
+            if response.lease.is_some() || response.done {
+                return Ok(response.lease);
+            }
+            // The frontier may be temporarily empty while other workers are
+            // fetching pages. Stay attached until those leases either complete
+            // and enqueue children, or the frontier is truly exhausted.
         }
-        Ok(response.lease)
     }
 
     async fn complete(&self, lease: &CrawlLease) -> Result<(), CrawlFabricError> {
