@@ -1,8 +1,8 @@
-# YuKKi-OS v6.23.0 — System Administration How-to
+# YuKKi-OS v6.25.0 — System Administration How-to
 
-> Latest published release: v6.23.0 (2026-11-28). No binary assets are manually attached to the GitHub Release; use its source archive or clone the tag.
-> This guide covers the released native browser Crawler utility, main-tab extractive summaries, and optional numeric metric publishing for browser-WASM adoption. crates.io and OCI registry publication remain separate.
-> Broker discovery remains bootstrap-relayed gossip, and BRK2 locality intent does not prove physical memory placement.
+> Latest published release: v6.25.0 (2026-12-04). No binary assets are manually attached to the GitHub Release; use its source archive or clone the tag.
+> This guide covers the native browser Crawler utility, NUMA-assisted bounded crawl admission, supervised WASM workers and the native TLS 1.3 handoff client. crates.io and OCI registry publication remain separate.
+> Broker discovery remains bootstrap-relayed gossip, and BRK2 locality intent does not prove physical memory placement. macOS worker memory limits apply to guest linear memory, not total process RSS.
 
 ## 1. Scope and deployment components
 
@@ -365,16 +365,26 @@ artifact storage, version selection and the Rust code that invokes this API.
 Use one replica by default. Set `replicas` above one only when the policy is
 truly stateless across independent guest memories and mutable globals.
 
-### Authenticated WASM artifact handoff (v6.18.0 release)
+### Authenticated WASM artifact handoff
 
 The `yukkios::wasm_handoff` API sends portable core-Wasm artifact bytes and signed deployment metadata to a compatible receiver. It is separate from guest-worker execution, `CompositionRuntime`, WSM1 task/lifecycle traffic and the ordinary BRK1/BRK2 broker adapter. It is an explicit application API; `yukki_core_node` does not expose a built-in handoff deployment command or HTTP endpoint.
 
-The embedding application must provide:
+The application provisions:
 
 - A deployment `HandoffSigner` and a separate publisher `HandoffSigner`. Keep keys in an HSM, KMS or OS secret store; the library does not hold private key material.
 - A `HandoffReceiptVerifier` pinned to the receiver's issuer, subject, key ID and audience.
-- A `HandoffTransport` implementation using mTLS 1.3 or an equivalent authenticated protected channel. Bind the transport identity to the deployment signer identity, reject plaintext downgrade and enforce message/frame limits before decoding.
+- The native `MtlsHandoffTransport` configured with a client certificate, server CA, HTTPS endpoint and domain-scoped sender identity. It requires TLS 1.3, rejects plaintext/redirects/proxy inheritance and enforces bounded frames and deployment deadlines.
 - An artifact source and release policy that selects core-Wasm modules, module IDs/versions and resource limits.
+
+Overhauled v1.13.0 provides the matching optional TLS 1.3 HTTPS listener at
+`/v1/wasm-handoff/prepare`, `/v1/wasm-handoff/chunks` and
+`/v1/wasm-handoff/activate`. Enable it with `BUILD_BROKER=ON`,
+`ENABLE_WASM_HANDOFF=ON` and `ENABLE_WASM_HANDOFF_HTTP=ON`. The listener
+binds the TLS client-certificate fingerprint to one tenant and expected
+Ed25519 sender identity before the receiver verifies signed deployment and
+publisher provenance. This is not a BRK listener route; the BRK1/BRK2 TCP
+service remains a separate unauthenticated transport requiring its own
+trusted-network or mTLS-proxy boundary.
 
 The native Rust sequence is:
 
@@ -404,7 +414,7 @@ This example assumes the application has implemented the signer, verifier and tr
 
 Sender limits are 1–256 modules, 64 MiB per module, 256 MiB total artifact bytes, and 4 KiB–4 MiB per chunk (1 MiB default). The receiver may impose lower limits and remains authoritative.
 
-On the Overhauled side, the receiver API and optional Wasmtime runtime bridge must be provisioned separately. The receiver is not wired into the ordinary broker listener; a working `HandoffTransport` and server-side adapter are still deployment integration work. See [authenticated handoff contract](WASM_AUTHENTICATED_HANDOFF.md) and [Overhauled receiver implementation](https://github.com/rakshas-oss/overhauled/blob/main/docs/WASM_HANDOFF_RECEIVER_IMPLEMENTATION.md).
+On the Overhauled side, enable the optional HTTPS listener separately from the ordinary broker service. The standalone Linux `wasm_handoff_httpd` bootstrap can authenticate and receive handoff requests but has no runtime activation callback, so it cannot activate a release by itself. The optional replay journal persists consumed nonces, not staged artifact bytes, prepared sessions or active runtime state. The shared-Store Wasmtime runtime is not a hostile multi-tenant sandbox. See [authenticated handoff contract](WASM_AUTHENTICATED_HANDOFF.md), [native mTLS transport](WASM_MTLS_TRANSPORT.md) and [Overhauled mTLS ingress](https://github.com/rakshas-oss/overhauled/blob/main/docs/WASM_HANDOFF_MTLS_HTTP.md).
 
 Do not require publisher credentials for ordinary stream ingestion or viewing. NXR1/MED1/YKMC streams use independent stream limits; the executable-artifact trust policy does not gate them.
 ## 9. Configure broker integrations deliberately
