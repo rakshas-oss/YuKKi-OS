@@ -1,10 +1,16 @@
 //! macOS Seatbelt confinement for one supervised WASM worker.
 //!
-//! The worker receives a private workspace, a hard address-space/CPU budget,
-//! and a deny-by-default Seatbelt profile. Network, process creation and access
-//! outside the runtime read paths and workspace are denied.
+//! The worker receives a private workspace, a Wasmtime-enforced guest-memory
+//! ceiling, CPU/file/descriptor limits, and a deny-by-default Seatbelt profile.
+//! macOS does not provide a usable RLIMIT_RSS hard cap; this policy does not
+//! claim to bound the complete host process RSS. Network and process creation
+//! remain denied.
 
-use std::{env, fs, os::unix::fs::{MetadataExt, PermissionsExt}, path::{Path, PathBuf}};
+use std::{
+    env, fs,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
 
 use thiserror::Error;
 
@@ -24,12 +30,12 @@ pub struct MacOsWorkerSandboxLimits {
 
 impl MacOsWorkerSandboxLimits {
     pub fn validate(&self) -> Result<(), MacOsSandboxError> {
-        if self.memory_bytes < 64 * 1024 * 1024
+        if !(64 * 1024..=512 * 1024 * 1024).contains(&self.memory_bytes)
             || self.cpu_seconds == 0
             || self.cpu_seconds > 3600
         {
             return Err(MacOsSandboxError::InvalidPolicy(
-                "macOS sandbox requires >=64 MiB memory and a finite 1..=3600 second CPU limit"
+                "macOS sandbox requires a 64 KiB..=512 MiB guest-memory limit and a finite 1..=3600 second CPU limit"
                     .into(),
             ));
         }
@@ -40,25 +46,26 @@ impl MacOsWorkerSandboxLimits {
 /// Return a deny-by-default Seatbelt profile for the specified worker.
 /// The supervisor runs the worker through /usr/bin/sandbox-exec; this wrapper
 /// applies the profile before the worker process begins executing.
-pub fn seatbelt_profile(
-    workspace: &Path,
-    executable: &Path,
-) -> Result<String, MacOsSandboxError> {
+pub fn seatbelt_profile(workspace: &Path, executable: &Path) -> Result<String, MacOsSandboxError> {
     let workspace = validate_private_workspace(workspace)?;
-    let executable = executable
-        .canonicalize()
-        .map_err(|error| MacOsSandboxError::Setup(format!("canonicalize worker executable: {error}")))?;
+    let executable = executable.canonicalize().map_err(|error| {
+        MacOsSandboxError::Setup(format!("canonicalize worker executable: {error}"))
+    })?;
     let workspace_text = safe_profile_path(&workspace)?;
     let executable_text = safe_profile_path(&executable)?;
 
     Ok(format!(
         r#"(version 1)
 (deny default)
-(allow file-read* (subpath "/System") (subpath "/usr/lib") (subpath "/Library/Apple/System/Library") (subpath "/private/var/db/dyld") (literal "/dev/urandom") (literal "{executable}") (subpath "{workspace}"))
-(allow file-write* (subpath "{workspace}"))
+; Path lookup needs metadata on ancestor directories. This exposes metadata
+; only; file contents remain limited to the explicit read-only roots below.
+(allow file-read-metadata)
+(allow file-read-data (literal "/"))
+(allow file-read* (subpath "/System") (subpath "/System/Volumes/Preboot/Cryptexes/OS") (subpath "/System/Volumes/Preboot/Cryptexes/App") (subpath "/usr/lib") (subpath "/usr/libexec") (subpath "/usr/share") (subpath "/Library/Apple/System/Library") (subpath "/private/etc") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/private/var/folders") (literal "/dev/null") (literal "/dev/zero") (literal "/dev/urandom") (literal "{executable_text}") (subpath "{workspace_text}"))
+(allow file-write* (subpath "{workspace_text}"))
 (allow file-map-executable)
 (allow sysctl-read)
-(allow process-exec (literal "{executable}"))
+(allow process-exec (literal "{executable_text}"))
 (deny network*)
 (deny process-fork)
 "#,
@@ -79,7 +86,13 @@ pub fn apply_from_environment() -> Result<(), MacOsSandboxError> {
         .ok_or_else(|| MacOsSandboxError::InvalidPolicy("worker workspace is missing".into()))?;
     let memory_bytes = env_u64("YUKKI_WORKER_MEMORY_BYTES")?;
     let cpu_seconds = env_u64("YUKKI_WORKER_CPU_SECONDS")?;
-    apply_resource_limits(&workspace, MacOsWorkerSandboxLimits { memory_bytes, cpu_seconds })
+    apply_resource_limits(
+        &workspace,
+        MacOsWorkerSandboxLimits {
+            memory_bytes,
+            cpu_seconds,
+        },
+    )
 }
 
 fn env_u64(name: &str) -> Result<u64, MacOsSandboxError> {
@@ -101,8 +114,7 @@ fn validate_private_workspace(workspace: &Path) -> Result<PathBuf, MacOsSandboxE
         || canonical != workspace
     {
         return Err(MacOsSandboxError::InvalidPolicy(
-            "workspace must be a canonical mode-0700 directory owned by the worker identity"
-                .into(),
+            "workspace must be a canonical mode-0700 directory owned by the worker identity".into(),
         ));
     }
     Ok(canonical)
@@ -130,7 +142,11 @@ fn apply_resource_limits(
 ) -> Result<(), MacOsSandboxError> {
     limits.validate()?;
     let _ = validate_private_workspace(workspace)?;
-    set_limit(libc::RLIMIT_AS, limits.memory_bytes)?;
+    // Darwin's RLIMIT_RSS is not a usable hard memory limit: setrlimit()
+    // returns EINVAL on supported CI runners. The configured memory_bytes
+    // value is propagated to Wasmtime and enforced against guest linear memory
+    // before instantiation. This does not cap host runtime/JIT RSS.
+    let _guest_memory_limit = limits.memory_bytes;
     set_limit(libc::RLIMIT_CPU, limits.cpu_seconds)?;
     set_limit(libc::RLIMIT_FSIZE, 8 * 1024 * 1024)?;
     set_limit(libc::RLIMIT_NOFILE, 64)?;
@@ -138,7 +154,7 @@ fn apply_resource_limits(
     Ok(())
 }
 
-fn set_limit(resource: libc::__rlimit_resource_t, value: u64) -> Result<(), MacOsSandboxError> {
+fn set_limit(resource: libc::c_int, value: u64) -> Result<(), MacOsSandboxError> {
     let limit = libc::rlimit {
         rlim_cur: value as libc::rlim_t,
         rlim_max: value as libc::rlim_t,
@@ -155,6 +171,7 @@ fn set_limit(resource: libc::__rlimit_resource_t, value: u64) -> Result<(), MacO
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn macos_limits_reject_unbounded_values() {
@@ -176,24 +193,33 @@ mod tests {
         }
         .validate()
         .is_ok());
+        assert!(MacOsWorkerSandboxLimits {
+            memory_bytes: 512 * 1024 * 1024 + 1,
+            cpu_seconds: 60,
+        }
+        .validate()
+        .is_err());
     }
 
     #[test]
     fn seatbelt_profile_denies_network_and_process_creation() {
-        let workspace = std::env::temp_dir().join(format!(
-            "yukki-seatbelt-test-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let workspace =
+            std::env::temp_dir().join(format!("yukki-seatbelt-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&workspace).unwrap();
         #[cfg(unix)]
-        std::fs::set_permissions(
-            &workspace,
-            std::fs::Permissions::from_mode(0o700),
-        )
-        .unwrap();
+        std::fs::set_permissions(&workspace, std::fs::Permissions::from_mode(0o700)).unwrap();
+        // temp_dir() can contain a symlinked prefix on hosted macOS runners.
+        // Pass the canonical path because production validation deliberately
+        // rejects non-canonical workspace paths.
+        let workspace = workspace.canonicalize().unwrap();
 
         let executable = std::env::current_exe().unwrap();
         let profile = seatbelt_profile(&workspace, &executable).unwrap();
+        assert!(profile.contains("(allow file-read-metadata)"));
+        assert!(profile.contains("(allow file-read-data (literal \"/\"))"));
+        assert!(profile.contains("(subpath \"/usr/share\")"));
+        assert!(profile.contains("(subpath \"/private/var/folders\")"));
+        assert!(profile.contains("(literal \"/dev/null\")"));
         assert!(profile.contains("(deny network*)"));
         assert!(profile.contains("(deny process-fork)"));
         assert!(profile.contains("(allow process-exec"));

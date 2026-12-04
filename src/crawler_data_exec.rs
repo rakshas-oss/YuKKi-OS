@@ -64,6 +64,7 @@ impl CrawlerDataExecutor {
         let mut config = Config::new();
         config.consume_fuel(true);
         config.max_wasm_stack(256 * 1024);
+        crate::wasmtime_config::configure(&mut config);
         let engine = Engine::new(&config)
             .map_err(|error| CrawlerDataExecError::Compile(error.to_string()))?;
         let module = Module::from_binary(&engine, wasm)
