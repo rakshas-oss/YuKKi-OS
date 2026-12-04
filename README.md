@@ -1,4 +1,4 @@
-# YuKKi-OS v6.25.0
+# YuKKi-OS v6.25.1
 
 > **Coordinate the system. Connect the workload. Keep execution flexible.**
 >
