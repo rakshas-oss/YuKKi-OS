@@ -6,9 +6,11 @@
 
 use std::{
     ffi::{c_void, OsStr},
-    io,
-    mem,
-    os::windows::{ffi::{OsStrExt, OsStringExt}, io::FromRawHandle},
+    io, mem,
+    os::windows::{
+        ffi::{OsStrExt, OsStringExt},
+        io::FromRawHandle,
+    },
     path::{Path, PathBuf},
     ptr,
 };
@@ -70,12 +72,20 @@ struct StartupInfoW {
     reserved: *mut u16,
     desktop: *mut u16,
     title: *mut u16,
-    x: u32, y: u32, x_size: u32, y_size: u32,
-    x_chars: u32, y_chars: u32,
-    fill: u32, flags: u32,
-    show: u16, reserved2_size: u16,
+    x: u32,
+    y: u32,
+    x_size: u32,
+    y_size: u32,
+    x_chars: u32,
+    y_chars: u32,
+    fill: u32,
+    flags: u32,
+    show: u16,
+    reserved2_size: u16,
     reserved2: *mut u8,
-    stdin: Handle, stdout: Handle, stderr: Handle,
+    stdin: Handle,
+    stdout: Handle,
+    stderr: Handle,
 }
 #[repr(C)]
 struct StartupInfoExW {
@@ -91,8 +101,12 @@ struct ProcessInformation {
 }
 #[repr(C)]
 struct IoCounters {
-    read_ops: u64, write_ops: u64, other_ops: u64,
-    read_bytes: u64, write_bytes: u64, other_bytes: u64,
+    read_ops: u64,
+    write_ops: u64,
+    other_ops: u64,
+    read_bytes: u64,
+    write_bytes: u64,
+    other_bytes: u64,
 }
 #[repr(C)]
 struct BasicLimitInformation {
@@ -240,10 +254,17 @@ unsafe impl Send for KernelHandle {}
 impl KernelHandle {
     fn new(handle: Handle) -> Result<Self, String> {
         if handle.is_null() || handle as isize == -1 {
-            Err(format!("invalid Windows handle: {}", io::Error::last_os_error()))
-        } else { Ok(Self(handle)) }
+            Err(format!(
+                "invalid Windows handle: {}",
+                io::Error::last_os_error()
+            ))
+        } else {
+            Ok(Self(handle))
+        }
     }
-    fn raw(&self) -> Handle { self.0 }
+    fn raw(&self) -> Handle {
+        self.0
+    }
     fn close(&mut self) {
         if !self.0.is_null() && self.0 as isize != -1 {
             unsafe { CloseHandle(self.0) };
@@ -256,18 +277,31 @@ impl KernelHandle {
         h
     }
 }
-impl Drop for KernelHandle { fn drop(&mut self) { self.close(); } }
+impl Drop for KernelHandle {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
 
 struct AppContainerSid(Sid);
 impl Drop for AppContainerSid {
-    fn drop(&mut self) { if !self.0.is_null() { unsafe { FreeSid(self.0) }; } }
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { FreeSid(self.0) };
+        }
+    }
 }
 
-struct AttributeList { ptr: *mut c_void, _storage: Vec<usize> }
+struct AttributeList {
+    ptr: *mut c_void,
+    _storage: Vec<usize>,
+}
 impl AttributeList {
     fn create(security: &SecurityCapabilities, handles: &[Handle]) -> Result<Self, String> {
         let mut bytes = 0usize;
-        unsafe { InitializeProcThreadAttributeList(ptr::null_mut(), 2, 0, &mut bytes); }
+        unsafe {
+            InitializeProcThreadAttributeList(ptr::null_mut(), 2, 0, &mut bytes);
+        }
         if bytes == 0 {
             return Err(format!(
                 "size process attribute list: {}",
@@ -277,9 +311,15 @@ impl AttributeList {
         let mut storage = vec![0usize; bytes.div_ceil(mem::size_of::<usize>())];
         let list_ptr = storage.as_mut_ptr() as *mut c_void;
         if unsafe { InitializeProcThreadAttributeList(list_ptr, 2, 0, &mut bytes) } == 0 {
-            return Err(format!("initialize process attributes: {}", io::Error::last_os_error()));
+            return Err(format!(
+                "initialize process attributes: {}",
+                io::Error::last_os_error()
+            ));
         }
-        let list = Self { ptr: list_ptr, _storage: storage };
+        let list = Self {
+            ptr: list_ptr,
+            _storage: storage,
+        };
         if unsafe {
             UpdateProcThreadAttribute(
                 list_ptr,
@@ -306,14 +346,20 @@ impl AttributeList {
                 ptr::null_mut(),
                 ptr::null_mut(),
             )
-        } == 0 {
-            return Err(format!("restrict inherited handles: {}", io::Error::last_os_error()));
+        } == 0
+        {
+            return Err(format!(
+                "restrict inherited handles: {}",
+                io::Error::last_os_error()
+            ));
         }
         Ok(list)
     }
 }
 impl Drop for AttributeList {
-    fn drop(&mut self) { unsafe { DeleteProcThreadAttributeList(self.ptr) }; }
+    fn drop(&mut self) {
+        unsafe { DeleteProcThreadAttributeList(self.ptr) };
+    }
 }
 
 pub struct WindowsAppContainerWorker {
@@ -387,9 +433,19 @@ impl WindowsAppContainerWorker {
         let startup = StartupInfoExW {
             startup: StartupInfoW {
                 cb: mem::size_of::<StartupInfoExW>() as u32,
-                reserved: ptr::null_mut(), desktop: ptr::null_mut(), title: ptr::null_mut(),
-                x: 0, y: 0, x_size: 0, y_size: 0, x_chars: 0, y_chars: 0,
-                fill: 0, flags: STARTF_USESTDHANDLES, show: 0, reserved2_size: 0,
+                reserved: ptr::null_mut(),
+                desktop: ptr::null_mut(),
+                title: ptr::null_mut(),
+                x: 0,
+                y: 0,
+                x_size: 0,
+                y_size: 0,
+                x_chars: 0,
+                y_chars: 0,
+                fill: 0,
+                flags: STARTF_USESTDHANDLES,
+                show: 0,
+                reserved2_size: 0,
                 reserved2: ptr::null_mut(),
                 stdin: child_in.raw(),
                 stdout: child_out.raw(),
@@ -401,12 +457,23 @@ impl WindowsAppContainerWorker {
         let cwd = wide_path(&workspace.0);
         let env = environment_block(&workspace.0)?;
         let mut pi: ProcessInformation = unsafe { mem::zeroed() };
-        if unsafe { CreateProcessW(app.as_ptr(), ptr::null_mut(), ptr::null(), ptr::null(), 1,
-            CREATE_SUSPENDED
-                | CREATE_UNICODE_ENVIRONMENT
-                | EXTENDED_STARTUPINFO_PRESENT
-                | CREATE_NO_WINDOW,
-            env.as_ptr(), cwd.as_ptr(), &startup.startup, &mut pi) } == 0
+        if unsafe {
+            CreateProcessW(
+                app.as_ptr(),
+                ptr::null_mut(),
+                ptr::null(),
+                ptr::null(),
+                1,
+                CREATE_SUSPENDED
+                    | CREATE_UNICODE_ENVIRONMENT
+                    | EXTENDED_STARTUPINFO_PRESENT
+                    | CREATE_NO_WINDOW,
+                env.as_ptr(),
+                cwd.as_ptr(),
+                &startup.startup,
+                &mut pi,
+            )
+        } == 0
         {
             return Err(format!(
                 "create per-worker AppContainer process: {}",
@@ -417,11 +484,17 @@ impl WindowsAppContainerWorker {
         let thread = KernelHandle::new(pi.thread)?;
         if unsafe { AssignProcessToJobObject(job.raw(), process.raw()) } == 0 {
             unsafe { TerminateProcess(process.raw(), 1) };
-            return Err(format!("assign worker Job Object: {}", io::Error::last_os_error()));
+            return Err(format!(
+                "assign worker Job Object: {}",
+                io::Error::last_os_error()
+            ));
         }
         if unsafe { ResumeThread(thread.raw()) } == u32::MAX {
             unsafe { TerminateProcess(process.raw(), 1) };
-            return Err(format!("resume AppContainer worker: {}", io::Error::last_os_error()));
+            return Err(format!(
+                "resume AppContainer worker: {}",
+                io::Error::last_os_error()
+            ));
         }
         drop(child_in);
         drop(child_out);
@@ -431,12 +504,18 @@ impl WindowsAppContainerWorker {
         Ok(Self {
             stdin: Some(TokioFile::from_std(input)),
             stdout: Some(TokioFile::from_std(output)),
-            process, job, workspace,
+            process,
+            job,
+            workspace,
         })
     }
 
-    pub fn take_stdin(&mut self) -> Option<TokioFile> { self.stdin.take() }
-    pub fn take_stdout(&mut self) -> Option<TokioFile> { self.stdout.take() }
+    pub fn take_stdin(&mut self) -> Option<TokioFile> {
+        self.stdin.take()
+    }
+    pub fn take_stdout(&mut self) -> Option<TokioFile> {
+        self.stdout.take()
+    }
 
     pub async fn wait(&self) -> Result<u32, String> {
         let mut duplicate = ptr::null_mut();
@@ -450,8 +529,12 @@ impl WindowsAppContainerWorker {
                 0,
                 DUPLICATE_SAME_ACCESS,
             )
-        } == 0 {
-            return Err(format!("duplicate worker handle: {}", io::Error::last_os_error()));
+        } == 0
+        {
+            return Err(format!(
+                "duplicate worker handle: {}",
+                io::Error::last_os_error()
+            ));
         }
         tokio::task::spawn_blocking(move || {
             let process = KernelHandle::new(duplicate)?;
@@ -460,10 +543,15 @@ impl WindowsAppContainerWorker {
             }
             let mut code = 1u32;
             if unsafe { GetExitCodeProcess(process.raw(), &mut code) } == 0 {
-                return Err(format!("get worker exit code: {}", io::Error::last_os_error()));
+                return Err(format!(
+                    "get worker exit code: {}",
+                    io::Error::last_os_error()
+                ));
             }
             Ok(code)
-        }).await.map_err(|e| format!("join worker wait: {e}"))?
+        })
+        .await
+        .map_err(|e| format!("join worker wait: {e}"))?
     }
 }
 impl Drop for WindowsAppContainerWorker {
@@ -482,8 +570,13 @@ fn create_pipe(sa: &SecurityAttributes) -> Result<(Handle, Handle), String> {
     let mut read = ptr::null_mut();
     let mut write = ptr::null_mut();
     if unsafe { CreatePipe(&mut read, &mut write, sa, 0) } == 0 {
-        Err(format!("create worker pipe: {}", io::Error::last_os_error()))
-    } else { Ok((read, write)) }
+        Err(format!(
+            "create worker pipe: {}",
+            io::Error::last_os_error()
+        ))
+    } else {
+        Ok((read, write))
+    }
 }
 fn create_job(policy: &WindowsWorkerSandboxConfig) -> Result<KernelHandle, String> {
     let job = KernelHandle::new(unsafe { CreateJobObjectW(ptr::null(), ptr::null()) })?;
@@ -502,8 +595,12 @@ fn create_job(policy: &WindowsWorkerSandboxConfig) -> Result<KernelHandle, Strin
             &limits as *const _ as *const c_void,
             mem::size_of::<ExtendedLimitInformation>() as u32,
         )
-    } == 0 {
-        return Err(format!("set Windows Job Object memory limits: {}", io::Error::last_os_error()));
+    } == 0
+    {
+        return Err(format!(
+            "set Windows Job Object memory limits: {}",
+            io::Error::last_os_error()
+        ));
     }
     let cpu = CpuRateInformation {
         flags: JOB_CPU_ENABLE | JOB_CPU_HARD_CAP,
@@ -516,8 +613,12 @@ fn create_job(policy: &WindowsWorkerSandboxConfig) -> Result<KernelHandle, Strin
             &cpu as *const _ as *const c_void,
             mem::size_of::<CpuRateInformation>() as u32,
         )
-    } == 0 {
-        return Err(format!("set Windows Job Object CPU cap: {}", io::Error::last_os_error()));
+    } == 0
+    {
+        return Err(format!(
+            "set Windows Job Object CPU cap: {}",
+            io::Error::last_os_error()
+        ));
     }
     Ok(job)
 }
@@ -538,17 +639,27 @@ fn create_or_derive_sid() -> Result<AppContainerSid, String> {
     };
     if hr as u32 == HRESULT_ALREADY_EXISTS {
         if unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid) } != 0 {
-            return Err(format!("derive AppContainer SID: {}", io::Error::last_os_error()));
+            return Err(format!(
+                "derive AppContainer SID: {}",
+                io::Error::last_os_error()
+            ));
         }
     } else if hr != 0 {
-        return Err(format!("create AppContainer profile failed (HRESULT 0x{:08x})", hr as u32));
+        return Err(format!(
+            "create AppContainer profile failed (HRESULT 0x{:08x})",
+            hr as u32
+        ));
     }
-    if sid.is_null() { return Err("Windows returned a null AppContainer SID".into()); }
+    if sid.is_null() {
+        return Err("Windows returned a null AppContainer SID".into());
+    }
     Ok(AppContainerSid(sid))
 }
 struct AppContainerWorkspace(PathBuf);
 impl Drop for AppContainerWorkspace {
-    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn create_private_workspace(sid: Sid) -> Result<PathBuf, String> {
@@ -562,13 +673,18 @@ fn create_private_workspace(sid: Sid) -> Result<PathBuf, String> {
     }
     let root = unsafe {
         let mut n = 0usize;
-        while *raw.add(n) != 0 { n += 1; }
-        let path = PathBuf::from(std::ffi::OsString::from_wide(std::slice::from_raw_parts(raw, n)));
+        while *raw.add(n) != 0 {
+            n += 1;
+        }
+        let path = PathBuf::from(std::ffi::OsString::from_wide(std::slice::from_raw_parts(
+            raw, n,
+        )));
         CoTaskMemFree(raw as *mut c_void);
         path
     };
     let temp = root.join("Temp");
-    std::fs::create_dir_all(&temp).map_err(|e| format!("create AppContainer temp directory: {e}"))?;
+    std::fs::create_dir_all(&temp)
+        .map_err(|e| format!("create AppContainer temp directory: {e}"))?;
     let workspace = temp.join(format!("yukki-wasm-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&workspace).map_err(|e| format!("create AppContainer workspace: {e}"))?;
     Ok(workspace)
@@ -577,23 +693,38 @@ fn environment_block(workspace: &Path) -> Result<Vec<u16>, String> {
     let root = std::env::var_os("SystemRoot").ok_or("Windows SystemRoot is unavailable")?;
     let root_path = PathBuf::from(&root);
     let values = [
-        ("PATH", root_path.join("System32").to_string_lossy().into_owned()),
+        (
+            "PATH",
+            root_path.join("System32").to_string_lossy().into_owned(),
+        ),
         ("SYSTEMROOT", root.to_string_lossy().into_owned()),
         ("TEMP", workspace.to_string_lossy().into_owned()),
         ("TMP", workspace.to_string_lossy().into_owned()),
         ("WINDIR", root.to_string_lossy().into_owned()),
         ("YUKKI_WORKER_SANDBOX", "windows-appcontainer-job-v1".into()),
-        ("YUKKI_WORKER_WORKSPACE", workspace.to_string_lossy().into_owned()),
+        (
+            "YUKKI_WORKER_WORKSPACE",
+            workspace.to_string_lossy().into_owned(),
+        ),
     ];
-    let mut entries = values.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>();
+    let mut entries = values
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>();
     entries.sort_by_key(|s| s.to_ascii_uppercase());
     let mut block = Vec::new();
-    for entry in entries { block.extend(wide(&entry)); }
+    for entry in entries {
+        block.extend(wide(&entry));
+    }
     block.push(0);
     Ok(block)
 }
-fn wide(value: &str) -> Vec<u16> { OsStr::new(value).encode_wide().chain(Some(0)).collect() }
-fn wide_path(value: &Path) -> Vec<u16> { value.as_os_str().encode_wide().chain(Some(0)).collect() }
+fn wide(value: &str) -> Vec<u16> {
+    OsStr::new(value).encode_wide().chain(Some(0)).collect()
+}
+fn wide_path(value: &Path) -> Vec<u16> {
+    value.as_os_str().encode_wide().chain(Some(0)).collect()
+}
 
 /// Called by the worker before Wasmtime initialization.
 pub fn apply_from_environment() -> Result<(), String> {
@@ -632,15 +763,11 @@ fn verify_appcontainer_token() -> Result<(), String> {
         }
         let mut required = 0u32;
         unsafe {
-            GetTokenInformation(
-                token,
-                TOKEN_CAPABILITIES,
-                ptr::null_mut(),
-                0,
-                &mut required,
-            );
+            GetTokenInformation(token, TOKEN_CAPABILITIES, ptr::null_mut(), 0, &mut required);
         }
-        if required < 4 { return Err("could not query AppContainer capabilities".into()); }
+        if required < 4 {
+            return Err("could not query AppContainer capabilities".into());
+        }
         let mut storage = vec![0usize; required.div_ceil(mem::size_of::<usize>() as u32) as usize];
         if unsafe {
             GetTokenInformation(
@@ -650,8 +777,12 @@ fn verify_appcontainer_token() -> Result<(), String> {
                 required,
                 &mut returned,
             )
-        } == 0 {
-            return Err(format!("query AppContainer capabilities: {}", io::Error::last_os_error()));
+        } == 0
+        {
+            return Err(format!(
+                "query AppContainer capabilities: {}",
+                io::Error::last_os_error()
+            ));
         }
         if unsafe { *(storage.as_ptr() as *const u32) } != 0 {
             return Err(
@@ -661,7 +792,9 @@ fn verify_appcontainer_token() -> Result<(), String> {
         }
         Ok(())
     })();
-    unsafe { CloseHandle(token); }
+    unsafe {
+        CloseHandle(token);
+    }
     check
 }
 
