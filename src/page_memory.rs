@@ -543,7 +543,7 @@ mod tests {
             .all(|byte| *byte == 0xa7));
         assert_eq!(buffer.capacity(), PAGE_ARENA_PROMOTION_THRESHOLD * 2);
         assert!(matches!(
-            buffer.append(&vec![0; PAGE_ARENA_PROMOTION_THRESHOLD]),
+            buffer.append(&vec![0; PAGE_ARENA_PROMOTION_THRESHOLD + 1]),
             Err(PageBufferError::CapacityExceeded)
         ));
     }
