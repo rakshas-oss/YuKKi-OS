@@ -173,35 +173,15 @@ receiver's response field 13 is authoritative when present; no result means
 unknown/not applied. `prefer` permits fallback, while mandatory `bind` and
 `interleave` requests must be rejected when the receiver cannot meet them.
 
-Overhauled's first allocator-verified implementation is Linux-only and
-covers the generic compute request payload. It lazily reserves bounded,
-reusable, page-aligned arenas (4 MiB per node and 16 MiB total by default),
-applies `MPOL_BIND` or `MPOL_INTERLEAVE` before first touch, and checks every
-page in the exact lease with `move_pages` before reporting `honored`. The
-request node is interpreted in the receiver's allowed memory-node namespace;
-this extension has no topology negotiation or remote node-ID translation.
-The first implementation leases the full payload, so a smaller `max_bytes`
-limit reports `size_limit` fallback/rejection rather than claiming partial
-placement.
+Overhauled owns the broker-side allocator for the generic compute request payload. It lazily reserves bounded reusable page-aligned arenas, applies local placement policy and verifies every page in the exact lease before reporting `honored`. Linux uses `mbind`/`move_pages`; Windows uses `VirtualAllocExNuma`/`QueryWorkingSetEx` and verified segmented 64 KiB interleave stripes; macOS uses anonymous `mmap`/`mincore` for residency only and therefore cannot report NUMA node placement. The request node is interpreted in the receiver's allowed memory-node namespace; this extension has no topology negotiation or remote node-ID translation. The implementation leases the full payload, so a smaller `max_bytes` limit reports `size_limit` fallback/rejection rather than claiming partial placement.
 
-**Windows/MSVC:** this backend does not yet allocate or verify payload pages
-through a Windows NUMA-aware allocator. The broker must return
-`allocator_unavailable` fallback for `prefer` and reject mandatory
-`bind`/`interleave`. CPU-group affinity, processor topology discovery or an
-allocation preference without page verification is not sufficient evidence
-for `honored`.
+**Windows/MSVC:** the native backend attempts `VirtualAllocExNuma` for bind/prefer and verifies every touched page with `QueryWorkingSetEx`. Interleave is implemented with page-aligned 64 KiB stripes across process-visible memory nodes; every stripe must verify before success. Allocation or query mismatch falls back for `prefer` and rejects mandatory modes. A node hint or CPU-group affinity alone is not proof.
 
-**macOS:** this backend does not yet have a supported allocator-and-residency
-verification path. The broker must return `allocator_unavailable` fallback
-for `prefer` and reject mandatory `bind`/`interleave`. Thread placement or a
-preferred CPU set must not be described as NUMA memory placement.
+**macOS:** the native backend uses bounded anonymous `mmap` and a post-copy `mincore` snapshot. `prefer` returns fallback with `node_unavailable`; mandatory `bind`/`interleave` reject. Residency is not node-placement proof and is not pinned.
 
 NXR1, MED1 and WSM1 typed handlers are also outside the initial arena path on
 all platforms: they report `unsupported_scope` fallback/rejection rather than
 claiming a copy consumed by a different handler was placed. The normal request
 path without field 14 performs no arena setup or additional payload copy.
 
-The Windows/macOS fallback contract is part of portable validation. Adding a
-future platform allocator requires platform-specific enforcement tests and
-page-residency verification on a matching native runner before that platform
-can report `honored`.
+Native Windows/MSVC and macOS allocator behavior is covered by `.github/workflows/numa-platform-backends.yml`, which builds the broker and runs allocator plus broker-service tests on matching native runners. Windows can report `honored` after complete node verification; macOS remains residency-only.
