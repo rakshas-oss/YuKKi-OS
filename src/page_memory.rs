@@ -32,6 +32,7 @@ enum Storage {
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 struct Mapping {
     pointer: std::ptr::NonNull<u8>,
+    #[allow(dead_code)]
     allocation_len: usize,
     page_size: usize,
 }
@@ -110,7 +111,7 @@ impl PageBuffer {
         let next_len = self.len.checked_add(bytes.len())
             .filter(|next| *next <= self.capacity)
             .ok_or(PageBufferError::CapacityExceeded)?;
-        if matches!(self.storage, Storage::Vec(_)) && next_len >= PAGE_ARENA_PROMOTION_THRESHOLD {
+        if matches!(&self.storage, Storage::Vec(_)) && next_len >= PAGE_ARENA_PROMOTION_THRESHOLD {
             self.promote();
         }
         match &mut self.storage {
@@ -285,7 +286,7 @@ mod windows {
     }
 
     pub(super) fn verify(pointer: *mut u8, len: usize, page_size: usize, preferred_node: Option<u32>) -> PageMemoryEvidence {
-        let pages = len.saturating_add(page_size - 1) / page_size;
+        let pages = len.div_ceil(page_size);
         if pages == 0 { return PageMemoryEvidence::Unverified; }
         let mut information = Vec::with_capacity(pages);
         for page in 0..pages {
