@@ -537,8 +537,12 @@ impl WindowsAppContainerWorker {
                 io::Error::last_os_error()
             ));
         }
+        // Raw Windows HANDLEs are pointer-shaped, but the opaque value is
+        // safe to transfer to the blocking waiter as an integer. Reconstruct
+        // the handle wrapper only after the closure starts on its worker thread.
+        let duplicate = duplicate as usize;
         tokio::task::spawn_blocking(move || {
-            let process = KernelHandle::new(duplicate)?;
+            let process = KernelHandle::new(duplicate as Handle)?;
             if unsafe { WaitForSingleObject(process.raw(), INFINITE) } != WAIT_OBJECT_0 {
                 return Err(format!("wait for worker: {}", io::Error::last_os_error()));
             }
