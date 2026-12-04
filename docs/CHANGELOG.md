@@ -1,14 +1,27 @@
-## v6.25.1 (maintenance candidate; not yet published)
+## v6.26.0 (tag preparation; tag/release publication pending)
 
-### Metadata and interoperability documentation
+### Crawler page memory and broker interoperability
 
-- Synchronize the root Cargo package, root Cargo.lock package record and Docker OCI version label at 6.25.1. This is a patch-level metadata correction after the immutable v6.25.0 tag was cut with 6.24.0 package metadata; the old tag is not rewritten.
-- Align the BRK2 locality-placement documentation with the merged Overhauled Linux payload-arena backend: allocator-level residency verification is reported only for the exact broker-owned generic compute payload allocation.
-- Record the implementation limits: NXR1, MED1 and WSM1 typed paths remain unsupported for physical placement; Windows and macOS report explicit fallback/rejection; partial-payload byte caps are not implemented by the first arena backend.
-- No YuKKi runtime implementation, public API, dependency, wire identity or protocol behavior changes are included. No tag, binary, crates.io or OCI publication is implied by this candidate.
+- Add a bounded native page buffer for large crawler documents. Small bodies remain on `Vec`; known-large responses use native mappings and unknown-length bodies promote once after 64 KiB.
+- Windows uses the active crawler lane's advisory node hint, `VirtualAllocExNuma`, and `QueryWorkingSetEx` to verify every touched page before reporting `node_verified`.
+- macOS uses anonymous `mmap` and `mincore` for a point-in-time residency snapshot. It never reports NUMA-node placement.
+- Serialize optional `page_memory` evidence on successful crawler result records; allocation preferences are not treated as placement proof.
+- Synchronize the Overhauled platform contract: Linux and Windows can report verified broker-owned generic compute payload placement; macOS remains resident-page telemetry only. Broker arenas and YuKKi crawler buffers are separate allocation domains.
+- Keep the 64 KiB promotion threshold heuristic, page byte ceiling, global crawl budget and admission semaphore. Verify after full-body receipt, not per network chunk.
+- Keep Wasmtime compilation, Store/instance creation, guest memory, BRK2 framing and other existing wire identities unchanged.
+
+### Validation
+
+- Native Windows/MSVC and macOS crawler page-memory workflow passed formatting, allocator/residency and crawler regression tests.
+- Broader YuKKi-OS tests, integration, package validation and WASM crawler workflows passed for the implementation PR head.
+- Overhauled native Windows/MSVC and macOS broker allocator workflow passed broker build, allocator verification and broker-service tests.
+
+### Version and publication boundary
+
+- Align the root Cargo package, root Cargo.lock package entry and Docker OCI label to 6.26.0.
+- This entry prepares the next tag; v6.25.0 remains the latest published release until v6.26.0 is tagged and released. crates.io and GHCR publication remain separate.
 
 ---
-
 ## v6.25.0 (published 2026-12-04)
 
 ### Cross-platform supervised WASM worker containment

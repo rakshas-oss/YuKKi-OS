@@ -1,6 +1,6 @@
 # YuKKi-OS package distribution
 
-> **Release line:** v6.25.0 is the latest published GitHub Release (2026-12-04). The root Cargo package and OCI label are 6.25.1 maintenance-candidate metadata on this branch; no v6.25.1 tag or package publication is implied. The published v6.25.0 release has no manually attached binary assets. crates.io and GHCR publication are separate; the browser-WASM and WASI guest packages are not generic crates.io packages.
+> **Release line:** v6.25.0 remains the latest published GitHub Release (2026-12-04). Root Cargo, Cargo.lock and OCI metadata are synchronized at 6.26.0 for tag preparation; the v6.26.0 tag and release are not created by this change. crates.io and GHCR publication are separate; the browser-WASM and WASI guest packages remain independently versioned and are not generic crates.io packages.
 
 ## Primary Rust package: crates.io
 
@@ -13,7 +13,7 @@ not as generic host crates.
 ### Consumer commands
 
 The v6.25.0 GitHub Release has no manually attached binary assets; the root crate has
-not yet been published to crates.io. To install the CLI from the latest
+not yet been published to crates.io. Until v6.26.0 is tagged, install from the latest
 published source tag:
 
 ```sh

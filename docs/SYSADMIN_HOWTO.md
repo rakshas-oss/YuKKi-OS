@@ -1,6 +1,6 @@
-# YuKKi-OS v6.25.0 — System Administration How-to
+# YuKKi-OS v6.25.0 / 6.26.0 tag-preparation — System Administration How-to
 
-> Latest published release: v6.25.0 (2026-12-04). No binary assets are manually attached to the GitHub Release; use its source archive or clone the tag.
+> Latest published release at the time of this update: v6.25.0 (2026-12-04). Root package metadata is prepared for v6.26.0; the new tag and release are a separate step. No binary assets are manually attached to v6.25.0.
 > This guide covers the native browser Crawler utility, NUMA-assisted bounded crawl admission, supervised WASM workers and the native TLS 1.3 handoff client. crates.io and OCI registry publication remain separate.
 > Broker discovery remains bootstrap-relayed gossip, and BRK2 locality intent does not prove physical memory placement. macOS worker memory limits apply to guest linear memory, not total process RSS.
 

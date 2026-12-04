@@ -3,9 +3,10 @@
 ## Release state
 
 - **Latest published GitHub release:** [v6.25.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.25.0) (published 2026-12-04); no binary assets are manually attached.
-- **Main-branch native Cargo package source version:** 6.25.1 (unpublished metadata/documentation maintenance candidate).
-- **Main-branch OCI image label:** 6.25.1 (unpublished candidate); registry publication is separate.
-- **Immutable-tag caveat:** the v6.25.0 tag snapshot itself still contains Cargo/Cargo.lock version 6.24.0 and Docker label 6.24.0. Metadata synchronization to 6.25.0 merged into main after the tag was cut; the tag has not been rewritten.
+- **Tag-preparation root Cargo package:** 6.26.0.
+- **Tag-preparation root Cargo.lock package entry:** 6.26.0.
+- **Tag-preparation OCI image label:** 6.26.0; GHCR publication is separate.
+- **Immutable-tag caveat:** the v6.25.0 tag snapshot still contains Cargo/Cargo.lock version 6.24.0 and Docker label 6.24.0 because metadata synchronization merged after the tag was cut; the tag has not been rewritten. The 6.26.0 changes prepare the next tag.
 - **Rust toolchain pin:** 1.98.1.
 - **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor, and WASI guest remain independently versioned at 0.1.0.
@@ -21,9 +22,11 @@ The published v6.24.0 release adds the deadline-aware authenticated WASM handoff
 
 
 
-## v6.25.1 maintenance candidate assessment
+## v6.26.0 tag-preparation assessment
 
-The 6.25.1 candidate synchronizes the native package and OCI metadata after the v6.25.0 tag was created with 6.24.0 package metadata. It contains documentation alignment for the existing BRK2 field 14 / field 13 contract and Overhauled's newly merged Linux generic-compute payload arena. It does not add YuKKi runtime behavior or change the BRK2 wire format. The v6.25.0 immutable tag remains unchanged; validate the candidate on its exact branch head before creating a new tag.
+The v6.26.0 tag-preparation change advances the YuKKi-OS runtime package after the merged native crawler page-memory backend and the paired Overhauled Windows/macOS payload allocators. The crawler uses ordinary `Vec` buffers below 64 KiB; larger bodies use a bounded native page mapping. Windows optionally requests node-local allocation and verifies every touched page with `QueryWorkingSetEx`. macOS uses `mmap` and `mincore` for a residency snapshot only and never claims NUMA placement. Successful crawler records expose optional `page_memory` evidence.
+
+This is a real runtime feature release, not a metadata-only patch. It preserves the YKSW/YKMC and BRK1/BRK2/NXR1/WSM1 wire identities. Wasmtime guest memory, caller-owned datasets and Overhauled's broker-owned payload arenas remain separate allocation domains. Native Windows/macOS page-memory tests and the broader implementation PR checks passed. The v6.25.0 immutable tag remains unchanged; tag and GitHub Release creation are the next separate release actions.
 
 ## Version assessment
 
