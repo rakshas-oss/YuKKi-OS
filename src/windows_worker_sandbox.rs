@@ -1,4 +1,8 @@
 //! Per-worker Windows AppContainer and Job Object containment.
+//!
+//! The network-capable supervisor stays in its normal service context. Only
+//! the worker is created with an AppContainer token, and its explicit handle
+//! allowlist prevents accidental inheritance of unrelated service handles.
 
 use std::{
     ffi::{c_void, OsStr},
