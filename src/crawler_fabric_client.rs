@@ -3,6 +3,9 @@
 //! This adapter is opt-in. Ordinary Crawler::crawl() never creates it and
 //! never adds a coordinator round-trip to the normal page-fetch path.
 
+// The explicit Send future contract is required for spawned worker and heartbeat tasks.
+#![allow(clippy::manual_async_fn)]
+
 use crate::crawler_fabric::{CrawlFabricError, CrawlFrontierApi, CrawlLease};
 use reqwest::{Certificate, Client, Identity, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
