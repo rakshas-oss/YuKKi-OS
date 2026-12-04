@@ -12,8 +12,8 @@ use uuid::Uuid;
 use yukkios::{
     crawler::{merge_crawl_reports, Crawler, CrawlerConfig, CrawlerExecutionOutputSink},
     crawler_data_exec::{CrawlerDataExecutor, DEFAULT_DATA_EXEC_FUEL},
-    CrawlFabricConfig, CrawlFrontierApi, CrawlerFabric, OverhauledCrawlFrontierClient,
-    OverhauledCrawlFrontierConfig,
+    CrawlFabricConfig, CrawlFrontierApi, CrawlFrontierLimits, CrawlerFabric,
+    OverhauledCrawlFrontierClient, OverhauledCrawlFrontierConfig,
 };
 
 struct DirectoryOutputSink {
