@@ -138,7 +138,7 @@ fn apply_resource_limits(
     Ok(())
 }
 
-fn set_limit(resource: libc::__rlimit_resource_t, value: u64) -> Result<(), MacOsSandboxError> {
+fn set_limit(resource: libc::c_int, value: u64) -> Result<(), MacOsSandboxError> {
     let limit = libc::rlimit {
         rlim_cur: value as libc::rlim_t,
         rlim_max: value as libc::rlim_t,
