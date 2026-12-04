@@ -572,10 +572,14 @@ fn reap_expired(config: &CrawlFabricConfig, state: &mut FabricState, now: Instan
             if !matches!(&entry.status, EntryStatus::Leased(current) if current == &token) {
                 continue;
             }
-            if entry.attempts < config.max_attempts {
+            if entry.attempts < config.max_attempts
+                && state.pending.len() < config.max_pending
+            {
                 entry.status = EntryStatus::Pending;
                 state.pending.push_back(lease.url);
             } else {
+                // Expiry must never grow the bounded queue past its cap. When
+                // the queue is saturated, fail closed rather than over-allocate.
                 entry.status = EntryStatus::Failed;
             }
         }
