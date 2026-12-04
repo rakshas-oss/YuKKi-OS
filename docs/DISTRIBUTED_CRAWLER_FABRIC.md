@@ -99,7 +99,10 @@ equivalent allowlist, depth, host-delay and page-size policies. The
 Overhauled service's configured max_unique_urls is the cluster-wide upper
 bound on distinct URLs. Set it to no more than the intended global page cap.
 Do not start several hosts with the same TLS certificate unless they
-intentionally share one worker identity.
+intentionally share one worker identity. On each host, `--fabric-workers`
+must not exceed `--concurrency`; this avoids leasing more pages than that
+host can fetch at once. The Overhauled coordinator also enforces a 30-second
+minimum remote lease TTL because YuKKi renews leases every 10 seconds.
 
 The Overhauled endpoint uses TLS 1.3 mutual authentication, a private server CA, and a SHA-256 fingerprint-to-tenant/worker binding. The HTTP header is checked against the certificate-derived tenant; it is not itself a credential. The API is separate from BRK1/BRK2 and the WASM artifact handoff endpoints. Do not expose the plaintext broker listener as the frontier transport.
 
