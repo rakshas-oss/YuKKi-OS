@@ -4,7 +4,7 @@ use std::{
     ffi::{c_void, OsStr},
     io,
     mem,
-    os::windows::{ffi::OsStrExt, io::FromRawHandle},
+    os::windows::{ffi::{OsStrExt, OsStringExt}, io::FromRawHandle},
     path::{Path, PathBuf},
     ptr,
 };
@@ -231,7 +231,7 @@ pub struct WindowsAppContainerWorker {
     stdout: Option<TokioFile>,
     process: KernelHandle,
     job: KernelHandle,
-    workspace: PathBuf,
+    workspace: AppContainerWorkspace,
 }
 unsafe impl Send for WindowsAppContainerWorker {}
 
@@ -240,11 +240,11 @@ impl WindowsAppContainerWorker {
         policy.validate()?;
         if !executable.is_file() { return Err(format!("worker executable not found: {}", executable.display())); }
         let sid = create_or_derive_sid()?;
-        let workspace = create_private_workspace(sid.0)?;
-        let staged_exe = workspace.join(executable.file_name().ok_or("worker executable has no file name")?);
+        let workspace = AppContainerWorkspace(create_private_workspace(sid.0)?);
+        let staged_exe = workspace.0.join(executable.file_name().ok_or("worker executable has no file name")?);
         std::fs::copy(executable, &staged_exe).map_err(|e| format!("stage worker in AppContainer: {e}"))?;
 
-        let mut sa = SecurityAttributes { length: mem::size_of::<SecurityAttributes>() as u32, descriptor: ptr::null_mut(), inherit: 1 };
+        let sa = SecurityAttributes { length: mem::size_of::<SecurityAttributes>() as u32, descriptor: ptr::null_mut(), inherit: 1 };
         let (child_in, parent_in) = create_pipe(&sa)?;
         let parent_in = KernelHandle::new(parent_in)?;
         let child_in = KernelHandle::new(child_in)?;
@@ -262,7 +262,7 @@ impl WindowsAppContainerWorker {
         let security = SecurityCapabilities { app_container_sid: sid.0, capabilities: ptr::null_mut(), capability_count: 0, reserved: 0 };
         let inherited = [child_in.raw(), child_out.raw(), stderr.raw()];
         let attributes = AttributeList::create(&security, &inherited)?;
-        let mut startup = StartupInfoExW {
+        let startup = StartupInfoExW {
             startup: StartupInfoW {
                 cb: mem::size_of::<StartupInfoExW>() as u32,
                 reserved: ptr::null_mut(), desktop: ptr::null_mut(), title: ptr::null_mut(),
@@ -273,8 +273,8 @@ impl WindowsAppContainerWorker {
             attributes: attributes.ptr,
         };
         let app = wide_path(&staged_exe);
-        let cwd = wide_path(&workspace);
-        let env = environment_block(&workspace)?;
+        let cwd = wide_path(&workspace.0);
+        let env = environment_block(&workspace.0)?;
         let mut pi: ProcessInformation = unsafe { mem::zeroed() };
         if unsafe { CreateProcessW(app.as_ptr(), ptr::null_mut(), ptr::null(), ptr::null(), 1,
             CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW,
@@ -329,7 +329,6 @@ impl Drop for WindowsAppContainerWorker {
     fn drop(&mut self) {
         self.job.close(); // KILL_ON_JOB_CLOSE kills the worker on cancellation.
         self.process.close();
-        let _ = std::fs::remove_dir_all(&self.workspace);
     }
 }
 
@@ -374,6 +373,11 @@ fn create_or_derive_sid() -> Result<AppContainerSid, String> {
 }
 struct AppContainerSid(Sid);
 impl Drop for AppContainerSid { fn drop(&mut self) { if !self.0.is_null() { unsafe { FreeSid(self.0) }; } } }
+
+struct AppContainerWorkspace(PathBuf);
+impl Drop for AppContainerWorkspace {
+    fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+}
 
 fn create_private_workspace(sid: Sid) -> Result<PathBuf, String> {
     let mut raw = ptr::null_mut();
