@@ -6,6 +6,7 @@
 //! coordinator transport can implement the same lease contract without putting
 //! a broker hop or scheduler lock on ordinary single-worker crawls.
 
+use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 use std::{
@@ -23,7 +24,6 @@ use tokio::{
     time::{sleep_until, Instant},
 };
 use uuid::Uuid;
-use reqwest::Url;
 
 const MAX_ALLOWED_DOMAINS: usize = 256;
 const MAX_URL_BYTES: usize = 4096;
@@ -207,41 +207,59 @@ pub trait CrawlFrontierApi: Send + Sync {
 }
 
 impl CrawlFrontierApi for CrawlerFabric {
-    fn max_total_bytes(&self) -> usize { CrawlerFabric::max_total_bytes(self) }
-    fn max_depth(&self) -> usize { CrawlerFabric::max_depth(self) }
-    fn max_links_per_page(&self) -> usize { CrawlerFabric::max_links_per_page(self) }
-    fn lease_renew_interval(&self) -> Duration { CrawlerFabric::lease_renew_interval(self) }
+    fn max_total_bytes(&self) -> usize {
+        CrawlerFabric::max_total_bytes(self)
+    }
+    fn max_depth(&self) -> usize {
+        CrawlerFabric::max_depth(self)
+    }
+    fn max_links_per_page(&self) -> usize {
+        CrawlerFabric::max_links_per_page(self)
+    }
+    fn lease_renew_interval(&self) -> Duration {
+        CrawlerFabric::lease_renew_interval(self)
+    }
     fn has_same_allowlist(&self, domains: &[String]) -> bool {
         CrawlerFabric::has_same_allowlist(self, domains)
     }
-    fn download_budget(&self) -> Arc<AtomicUsize> { CrawlerFabric::download_budget(self) }
+    fn download_budget(&self) -> Arc<AtomicUsize> {
+        CrawlerFabric::download_budget(self)
+    }
 
     fn enqueue<'a>(
-        &'a self, url: &'a str, depth: usize,
+        &'a self,
+        url: &'a str,
+        depth: usize,
     ) -> impl Future<Output = Result<bool, CrawlFabricError>> + Send + 'a {
         async move { CrawlerFabric::enqueue(self, url, depth).await }
     }
 
     fn enqueue_batch<'a>(
-        &'a self, urls: &'a [String], depth: usize,
+        &'a self,
+        urls: &'a [String],
+        depth: usize,
     ) -> impl Future<Output = Result<usize, CrawlFabricError>> + Send + 'a {
         async move { CrawlerFabric::enqueue_batch(self, urls, depth).await }
     }
 
     fn claim<'a>(
-        &'a self, worker_id: &'a str,
+        &'a self,
+        worker_id: &'a str,
     ) -> impl Future<Output = Result<Option<CrawlLease>, CrawlFabricError>> + Send + 'a {
         async move { CrawlerFabric::claim(self, worker_id).await }
     }
 
     fn complete<'a>(
-        &'a self, lease: &'a CrawlLease,
+        &'a self,
+        lease: &'a CrawlLease,
     ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a {
         async move { CrawlerFabric::complete(self, lease).await }
     }
 
     fn fail<'a>(
-        &'a self, lease: &'a CrawlLease, retryable: bool,
+        &'a self,
+        lease: &'a CrawlLease,
+        retryable: bool,
     ) -> impl Future<Output = Result<(), CrawlFabricError>> + Send + 'a {
         async move { CrawlerFabric::fail(self, lease, retryable).await }
     }
@@ -353,14 +371,10 @@ impl CrawlerFabric {
             .into_iter()
             .filter(|(url, _)| !state.entries.contains_key(url))
             .collect::<Vec<_>>();
-        if state.entries.len().saturating_add(pending.len())
-            > self.inner.config.max_unique_urls
-        {
+        if state.entries.len().saturating_add(pending.len()) > self.inner.config.max_unique_urls {
             return Err(CrawlFabricError::UniqueUrlLimit);
         }
-        if state.pending.len().saturating_add(pending.len())
-            > self.inner.config.max_pending
-        {
+        if state.pending.len().saturating_add(pending.len()) > self.inner.config.max_pending {
             return Err(CrawlFabricError::QueueFull);
         }
 
@@ -405,12 +419,9 @@ impl CrawlerFabric {
                 reap_expired(&self.inner.config, &mut state, now);
 
                 if state.leases.len() < self.inner.config.max_inflight {
-                    if let Some(lease) = take_eligible(
-                        &self.inner.config,
-                        &mut state,
-                        worker_id,
-                        now,
-                    ) {
+                    if let Some(lease) =
+                        take_eligible(&self.inner.config, &mut state, worker_id, now)
+                    {
                         Some(Ok(Some(lease)))
                     } else if state.pending.is_empty() && state.leases.is_empty() {
                         Some(Ok(None))
@@ -475,11 +486,7 @@ impl CrawlerFabric {
 
     /// Fail a lease. Retryable failures are requeued up to max_attempts;
     /// permanent failures are retained in the dedup set and never hot-loop.
-    pub async fn fail(
-        &self,
-        lease: &CrawlLease,
-        retryable: bool,
-    ) -> Result<(), CrawlFabricError> {
+    pub async fn fail(&self, lease: &CrawlLease, retryable: bool) -> Result<(), CrawlFabricError> {
         let mut state = self.inner.state.lock().await;
         let current = state
             .leases
@@ -501,9 +508,7 @@ impl CrawlerFabric {
             if !matches!(&entry.status, EntryStatus::Leased(token) if token == &lease.lease_token) {
                 return Err(CrawlFabricError::InvalidLease);
             }
-            if retryable
-                && entry.attempts < self.inner.config.max_attempts
-                && pending_has_capacity
+            if retryable && entry.attempts < self.inner.config.max_attempts && pending_has_capacity
             {
                 entry.status = EntryStatus::Pending;
                 true
@@ -608,7 +613,9 @@ impl CrawlerFabric {
 
     fn normalize_url(&self, value: &str) -> Result<(String, String), CrawlFabricError> {
         if value.len() > MAX_URL_BYTES {
-            return Err(CrawlFabricError::InvalidUrl("URL exceeds 4096 bytes".into()));
+            return Err(CrawlFabricError::InvalidUrl(
+                "URL exceeds 4096 bytes".into(),
+            ));
         }
         let mut url = Url::parse(value)
             .map_err(|_| CrawlFabricError::InvalidUrl("URL parse failed".into()))?;
@@ -632,7 +639,9 @@ impl CrawlerFabric {
         url.set_fragment(None);
         let normalized = url.to_string();
         if normalized.len() > MAX_URL_BYTES {
-            return Err(CrawlFabricError::InvalidUrl("normalized URL is too long".into()));
+            return Err(CrawlFabricError::InvalidUrl(
+                "normalized URL is too long".into(),
+            ));
         }
         Ok((normalized, host))
     }
@@ -680,10 +689,9 @@ fn take_eligible(
         let token = Uuid::new_v4().simple().to_string();
         entry.status = EntryStatus::Leased(token.clone());
         let host = entry.host.clone();
-        state.next_domain_lease.insert(
-            host,
-            now + config.per_domain_delay,
-        );
+        state
+            .next_domain_lease
+            .insert(host, now + config.per_domain_delay);
         state.leases.insert(
             token.clone(),
             LeaseState {
@@ -737,11 +745,7 @@ fn reap_expired(config: &CrawlFabricConfig, state: &mut FabricState, now: Instan
 }
 
 fn next_wakeup(config: &CrawlFabricConfig, state: &FabricState) -> Option<Instant> {
-    let mut next = state
-        .leases
-        .values()
-        .map(|lease| lease.expires_at)
-        .min();
+    let mut next = state.leases.values().map(|lease| lease.expires_at).min();
     // When all worker slots are leased, pending items that are already past
     // their domain deadline must not cause a zero-duration wake/spin loop.
     if state.leases.len() >= config.max_inflight {
@@ -781,9 +785,15 @@ mod tests {
     #[tokio::test]
     async fn enqueue_normalizes_and_deduplicates_urls() {
         let fabric = CrawlerFabric::new(fabric_config()).unwrap();
-        assert!(fabric.enqueue("https://EXAMPLE.com/a#fragment", 0).await.unwrap());
+        assert!(fabric
+            .enqueue("https://EXAMPLE.com/a#fragment", 0)
+            .await
+            .unwrap());
         assert!(!fabric.enqueue("https://example.com/a", 0).await.unwrap());
-        assert!(fabric.enqueue("https://sub.example.com/a", 0).await.unwrap());
+        assert!(fabric
+            .enqueue("https://sub.example.com/a", 0)
+            .await
+            .unwrap());
         assert_eq!(fabric.snapshot().await.tracked_urls, 2);
     }
 
@@ -854,13 +864,16 @@ mod tests {
         config.max_unique_urls = 2;
         let fabric = CrawlerFabric::new(config).unwrap();
         assert_eq!(
-            fabric.enqueue_batch(
-                &[
-                    "https://example.com/a".into(),
-                    "https://example.com/b".into(),
-                ],
-                0,
-            ).await.unwrap(),
+            fabric
+                .enqueue_batch(
+                    &[
+                        "https://example.com/a".into(),
+                        "https://example.com/b".into(),
+                    ],
+                    0,
+                )
+                .await
+                .unwrap(),
             2
         );
         assert_eq!(fabric.snapshot().await.pending, 2);
