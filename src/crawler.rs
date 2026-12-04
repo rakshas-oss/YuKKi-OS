@@ -270,7 +270,7 @@ impl Crawler {
         seeds: &[String],
         events: tokio::sync::mpsc::Sender<CrawlEvent>,
     ) -> Result<CrawlReport, CrawlerError> {
-        self.crawl_inner(seeds, None, Some(events)).await
+        self.crawl_inner(seeds, None, Some(events), true, None, None).await
     }
 
     /// Crawl and explicitly run a caller-selected processor against each
@@ -289,7 +289,7 @@ impl Crawler {
             run_budget: Arc::new(AtomicUsize::new(0)),
             slots: Arc::new(Semaphore::new(MAX_CRAWLER_PROCESSOR_CONCURRENCY)),
         });
-        self.crawl_inner(seeds, Some(execution), None).await
+        self.crawl_inner(seeds, Some(execution), None, true, None, None).await
     }
 
 
@@ -333,6 +333,18 @@ impl Crawler {
                 break;
             };
 
+            let heartbeat_fabric = fabric.clone();
+            let heartbeat_lease = lease.clone();
+            let heartbeat_interval = fabric.lease_renew_interval();
+            let heartbeat = tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(heartbeat_interval).await;
+                    if heartbeat_fabric.renew(&heartbeat_lease).await.is_err() {
+                        break;
+                    }
+                }
+            });
+
             let report = self
                 .crawl_inner(
                     std::slice::from_ref(&lease.url),
@@ -343,7 +355,8 @@ impl Crawler {
                     Some(fabric.max_total_bytes()),
                 )
                 .await;
-            let page = match report {
+            heartbeat.abort();
+            let mut page = match report {
                 Ok(mut report) => match report.records.pop() {
                     Some(page) => page,
                     None => {
@@ -359,6 +372,7 @@ impl Crawler {
                 }
             };
 
+            page.depth = lease.depth;
             if page.error.is_none() {
                 if lease.depth < fabric.max_depth() {
                     for link in page.links.iter().take(fabric.max_links_per_page()) {
