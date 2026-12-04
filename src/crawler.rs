@@ -232,6 +232,37 @@ impl Drop for AbortTaskOnDrop {
     }
 }
 
+struct CrawlPageAttemptReservation {
+    budget: Arc<AtomicUsize>,
+    committed: bool,
+}
+
+impl CrawlPageAttemptReservation {
+    fn try_acquire(budget: Arc<AtomicUsize>, maximum: usize) -> Option<Self> {
+        let acquired = budget
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                (current < maximum).then_some(current + 1)
+            })
+            .is_ok();
+        acquired.then_some(Self {
+            budget,
+            committed: false,
+        })
+    }
+
+    fn commit(&mut self) {
+        self.committed = true;
+    }
+}
+
+impl Drop for CrawlPageAttemptReservation {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.budget.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+}
+
 impl Crawler {
     pub fn new(config: CrawlerConfig, wasm_plugin: &[u8]) -> Result<Self, CrawlerError> {
         validate_config(&config)?;
@@ -327,6 +358,24 @@ impl Crawler {
         worker_id: &str,
         max_pages: usize,
     ) -> Result<CrawlReport, CrawlerError> {
+        self.crawl_with_fabric_budget(
+            fabric,
+            worker_id,
+            max_pages,
+            Arc::new(AtomicUsize::new(0)),
+        ).await
+    }
+
+    /// Run a frontier worker while sharing a process-wide page-attempt ceiling
+    /// with sibling worker tasks. Claim slots are reserved before asking the
+    /// coordinator for work, so parallel workers cannot exceed max_pages.
+    pub async fn crawl_with_fabric_budget<F: CrawlFrontierApi + Clone + 'static>(
+        &self,
+        fabric: &F,
+        worker_id: &str,
+        max_pages: usize,
+        process_page_budget: Arc<AtomicUsize>,
+    ) -> Result<CrawlReport, CrawlerError> {
         if max_pages == 0 || max_pages > 10_000 {
             return Err(CrawlerError::InvalidConfig(
                 "fabric worker max_pages must be in 1..=10000".into(),
@@ -345,9 +394,19 @@ impl Crawler {
 
         let shared_budget = fabric.download_budget();
         let mut records = Vec::new();
-        while records.len() < max_pages {
-            let Some(lease) = fabric.claim(worker_id).await? else {
+        loop {
+            let Some(mut claim_slot) = CrawlPageAttemptReservation::try_acquire(
+                process_page_budget.clone(), max_pages,
+            ) else {
                 break;
+            };
+            let lease = match fabric.claim(worker_id).await {
+                Ok(Some(lease)) => {
+                    claim_slot.commit();
+                    lease
+                }
+                Ok(None) => break,
+                Err(error) => return Err(error.into()),
             };
 
             let heartbeat_fabric = (*fabric).clone();
