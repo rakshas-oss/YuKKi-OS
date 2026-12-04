@@ -25,6 +25,23 @@ YuKKi-OS brings together authenticated peer networking, workload coordination, b
 
 The optional native desktop browser uses Wry/Tao with the operating-system WebView: Microsoft Edge WebView2 on Windows/MSVC, WKWebView on macOS, and WebKitGTK on Linux (native Wayland, X11, and XWayland). It includes tabs, navigation, bookmarks, and a bounded Crawler utility that opens extracted page summaries in the main browsing tab. Windows builds require the MSVC toolchain and the WebView2 Evergreen Runtime. See [Native browser runtime](docs/BROWSER_RUNTIME.md) and [platform support](docs/PLATFORM_SUPPORT.md).
 
+## Distributed crawler workers (opt-in)
+
+The feature branch adds an optional shared crawl frontier coordinated by an
+Overhauled TLS 1.3 mTLS service. YuKKi workers retain URL validation, DNS
+pinning, robots enforcement, fetching and local WASM extraction; Overhauled
+coordinates bounded URL leases, cross-worker deduplication, hostname pacing
+and retry/reassignment. Page HTML and extracted page payloads stay on the
+YuKKi workers. The ordinary `Crawler::crawl()` path is unchanged and does not
+connect to the coordinator or incur this control-plane overhead.
+
+This is an opt-in, in-memory coordination feature, not a durable job queue or
+a new BRK1/BRK2 protocol. Remote workers add small lease/control exchanges;
+they do not submit each page through the Overhauled compute broker. See
+[Distributed crawler frontier](docs/DISTRIBUTED_CRAWLER_FABRIC.md) for setup,
+bounds and recovery limitations. This work is not part of the already
+published v6.26.0 release.
+
 ## What YuKKi-OS does
 
 - **Coordinates:** authenticated peer sessions, broker discovery, workload directives, and runtime services.
