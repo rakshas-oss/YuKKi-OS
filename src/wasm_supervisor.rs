@@ -2,10 +2,9 @@
 //!
 //! The supervisor never executes transferred bytes in the YuKKi-OS process.
 //! It starts a dedicated worker, sends one bounded digest-bound frame, and
-//! kills the worker if the wall-clock deadline expires. The worker applies
-//! Wasmtime fuel, stack and linear-memory limits. Operators must still run the
-//! worker under an OS sandbox (dedicated UID, filesystem/network policy and
-//! cgroup/job-object limits) before accepting hostile multi-tenant workloads.
+//! kills the worker if the wall-clock deadline expires. The default constructor
+//! is an unsandboxed development/test path. Linux production callers must use
+//! new_linux_sandboxed, which requires per-worker cgroups, Landlock and seccomp.
 
 use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 
