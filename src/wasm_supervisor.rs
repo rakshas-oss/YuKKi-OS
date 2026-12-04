@@ -178,9 +178,7 @@ impl WasmWorkerSupervisor {
         sandbox: crate::windows_worker_sandbox::WindowsWorkerSandboxConfig,
     ) -> Result<Self, WasmWorkerError> {
         config.validate()?;
-        sandbox
-            .validate()
-            .map_err(WasmWorkerError::InvalidConfig)?;
+        sandbox.validate().map_err(WasmWorkerError::InvalidConfig)?;
         Ok(Self {
             slots: Arc::new(Semaphore::new(config.max_concurrent_workers)),
             config,
@@ -229,20 +227,16 @@ struct WorkerWorkspace(PathBuf);
 impl WorkerWorkspace {
     fn create() -> Result<Self, WasmWorkerError> {
         let path = std::env::temp_dir().join(format!("yukki-wasm-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir(&path)
-            .map_err(|error| {
-                WasmWorkerError::Process(format!("create worker workspace: {error}"))
-            })?;
+        std::fs::create_dir(&path).map_err(|error| {
+            WasmWorkerError::Process(format!("create worker workspace: {error}"))
+        })?;
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
-            .map_err(|error| {
-                WasmWorkerError::Process(format!("secure worker workspace: {error}"))
-            })?;
-        let canonical = path
-            .canonicalize()
-            .map_err(|error| {
-                WasmWorkerError::Process(format!("canonicalize worker workspace: {error}"))
-            })?;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).map_err(
+            |error| WasmWorkerError::Process(format!("secure worker workspace: {error}")),
+        )?;
+        let canonical = path.canonicalize().map_err(|error| {
+            WasmWorkerError::Process(format!("canonicalize worker workspace: {error}"))
+        })?;
         Ok(Self(canonical))
     }
 }
@@ -263,18 +257,14 @@ impl WorkerCgroup {
         let root = policy.cgroup_root.canonicalize().map_err(|error| {
             WasmWorkerError::Process(format!("resolve delegated cgroup root: {error}"))
         })?;
-        if !root.starts_with("/sys/fs/cgroup")
-            || !root.join("cgroup.controllers").is_file()
-        {
+        if !root.starts_with("/sys/fs/cgroup") || !root.join("cgroup.controllers").is_file() {
             return Err(WasmWorkerError::InvalidConfig(
                 "cgroup_root must be a delegated cgroup-v2 directory under /sys/fs/cgroup".into(),
             ));
         }
         let path = root.join(format!("worker-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&path)
-            .map_err(|error| {
-                WasmWorkerError::Process(format!("create worker cgroup: {error}"))
-            })?;
+            .map_err(|error| WasmWorkerError::Process(format!("create worker cgroup: {error}")))?;
         let result = (|| {
             std::fs::write(path.join("memory.max"), policy.memory_bytes.to_string())?;
             std::fs::write(
@@ -297,10 +287,9 @@ impl WorkerCgroup {
     }
 
     fn attach(&self, pid: u32) -> Result<(), WasmWorkerError> {
-        std::fs::write(self.0.join("cgroup.procs"), pid.to_string())
-            .map_err(|error| {
-                WasmWorkerError::Process(format!("attach worker to bounded cgroup: {error}"))
-            })
+        std::fs::write(self.0.join("cgroup.procs"), pid.to_string()).map_err(|error| {
+            WasmWorkerError::Process(format!("attach worker to bounded cgroup: {error}"))
+        })
     }
 }
 
@@ -337,17 +326,11 @@ async fn run_worker(
     #[cfg(target_os = "macos")]
     if let Some(WorkerSandboxPolicy::MacOs(_)) = sandbox.as_ref() {
         let workspace = workspace.as_ref().expect("sandbox workspace created");
-        let executable = config
-            .executable
-            .canonicalize()
-            .map_err(|error| WasmWorkerError::InvalidConfig(format!(
-                "resolve macOS worker executable: {error}"
-            )))?;
-        let profile = crate::macos_worker_sandbox::seatbelt_profile(
-            &workspace.0,
-            &executable,
-        )
-        .map_err(|error| WasmWorkerError::InvalidConfig(error.to_string()))?;
+        let executable = config.executable.canonicalize().map_err(|error| {
+            WasmWorkerError::InvalidConfig(format!("resolve macOS worker executable: {error}"))
+        })?;
+        let profile = crate::macos_worker_sandbox::seatbelt_profile(&workspace.0, &executable)
+            .map_err(|error| WasmWorkerError::InvalidConfig(error.to_string()))?;
         let sandbox_exec = PathBuf::from("/usr/bin/sandbox-exec");
         if !sandbox_exec.is_file() {
             return Err(WasmWorkerError::InvalidConfig(
@@ -377,8 +360,14 @@ async fn run_worker(
                 .env("YUKKI_WORKER_WORKSPACE", &workspace.0)
                 .env("YUKKI_WORKER_MEMORY_BYTES", policy.memory_bytes.to_string())
                 .env("YUKKI_WORKER_CPU_SECONDS", policy.cpu_seconds.to_string())
-                .env("YUKKI_WORKER_CPU_QUOTA_US", policy.cpu_quota_micros.to_string())
-                .env("YUKKI_WORKER_CPU_PERIOD_US", policy.cpu_period_micros.to_string())
+                .env(
+                    "YUKKI_WORKER_CPU_QUOTA_US",
+                    policy.cpu_quota_micros.to_string(),
+                )
+                .env(
+                    "YUKKI_WORKER_CPU_PERIOD_US",
+                    policy.cpu_period_micros.to_string(),
+                )
                 .env("YUKKI_WORKER_PIDS_LIMIT", policy.pids_limit.to_string());
         }
         #[cfg(target_os = "windows")]
@@ -388,7 +377,10 @@ async fn run_worker(
                 .env("YUKKI_WORKER_SANDBOX", "windows-appcontainer-job-v1")
                 .env("YUKKI_WORKER_WORKSPACE", &workspace.0)
                 .env("YUKKI_WORKER_MEMORY_BYTES", policy.memory_bytes.to_string())
-                .env("YUKKI_WORKER_CPU_RATE_PERCENT", policy.cpu_rate_percent.to_string());
+                .env(
+                    "YUKKI_WORKER_CPU_RATE_PERCENT",
+                    policy.cpu_rate_percent.to_string(),
+                );
         }
         #[cfg(target_os = "macos")]
         Some(WorkerSandboxPolicy::MacOs(policy)) => {
@@ -487,42 +479,29 @@ async fn run_worker(
                 &policy,
             )
             .map_err(WasmWorkerError::Process)?;
-            let mut stdin = child
-                .take_stdin()
-                .ok_or_else(|| {
-                    WasmWorkerError::Process("AppContainer worker stdin missing".into())
-                })?;
-            let mut stdout = child
-                .take_stdout()
-                .ok_or_else(|| {
-                    WasmWorkerError::Process("AppContainer worker stdout missing".into())
-                })?;
+            let mut stdin = child.take_stdin().ok_or_else(|| {
+                WasmWorkerError::Process("AppContainer worker stdin missing".into())
+            })?;
+            let mut stdout = child.take_stdout().ok_or_else(|| {
+                WasmWorkerError::Process("AppContainer worker stdout missing".into())
+            })?;
             let header = worker_header(&config, &wasm);
-            stdin.write_all(&header).await
-                .map_err(|error| {
-                    WasmWorkerError::Process(format!("write worker header: {error}"))
-                })?;
-            stdin.write_all(&wasm).await
-                .map_err(|error| {
-                    WasmWorkerError::Process(format!("write worker module: {error}"))
-                })?;
+            stdin.write_all(&header).await.map_err(|error| {
+                WasmWorkerError::Process(format!("write worker header: {error}"))
+            })?;
+            stdin.write_all(&wasm).await.map_err(|error| {
+                WasmWorkerError::Process(format!("write worker module: {error}"))
+            })?;
             drop(stdin);
 
             let mut response = [0u8; 4];
-            stdout.read_exact(&mut response).await
-                .map_err(|error| {
-                    WasmWorkerError::Process(format!("AppContainer worker response: {error}"))
-                })?;
+            stdout.read_exact(&mut response).await.map_err(|error| {
+                WasmWorkerError::Process(format!("AppContainer worker response: {error}"))
+            })?;
             let mut trailing = [0u8; 1];
-            if stdout
-                .read(&mut trailing)
-                .await
-                .map_err(|error| {
-                    WasmWorkerError::Process(format!(
-                        "AppContainer worker output check: {error}"
-                    ))
-                })?
-                != 0
+            if stdout.read(&mut trailing).await.map_err(|error| {
+                WasmWorkerError::Process(format!("AppContainer worker output check: {error}"))
+            })? != 0
             {
                 return Err(WasmWorkerError::InvalidResponse);
             }
@@ -551,34 +530,46 @@ async fn run_worker_unrestricted_windows(
         .kill_on_drop(true)
         .spawn()
         .map_err(|error| WasmWorkerError::Process(format!("spawn failed: {error}")))?;
-    let mut stdin = child.stdin.take()
+    let mut stdin = child
+        .stdin
+        .take()
         .ok_or_else(|| WasmWorkerError::Process("worker stdin missing".into()))?;
-    let mut stdout = child.stdout.take()
+    let mut stdout = child
+        .stdout
+        .take()
         .ok_or_else(|| WasmWorkerError::Process("worker stdout missing".into()))?;
     let header = worker_header(&config, &wasm);
-    stdin.write_all(&header).await
+    stdin
+        .write_all(&header)
+        .await
         .map_err(|error| WasmWorkerError::Process(format!("write worker header: {error}")))?;
-    stdin.write_all(&wasm).await
+    stdin
+        .write_all(&wasm)
+        .await
         .map_err(|error| WasmWorkerError::Process(format!("write worker module: {error}")))?;
     drop(stdin);
     let mut response = [0u8; 4];
-    stdout.read_exact(&mut response).await
+    stdout
+        .read_exact(&mut response)
+        .await
         .map_err(|error| WasmWorkerError::Process(format!("worker response failed: {error}")))?;
     let mut trailing = [0u8; 1];
     if stdout
         .read(&mut trailing)
         .await
-        .map_err(|error| {
-            WasmWorkerError::Process(format!("worker output check failed: {error}"))
-        })?
+        .map_err(|error| WasmWorkerError::Process(format!("worker output check failed: {error}")))?
         != 0
     {
         return Err(WasmWorkerError::InvalidResponse);
     }
-    let status = child.wait().await
+    let status = child
+        .wait()
+        .await
         .map_err(|error| WasmWorkerError::Process(format!("worker wait failed: {error}")))?;
     if !status.success() {
-        return Err(WasmWorkerError::Process(format!("worker exited with status {status}")));
+        return Err(WasmWorkerError::Process(format!(
+            "worker exited with status {status}"
+        )));
     }
     Ok(i32::from_be_bytes(response))
 }
@@ -644,8 +635,7 @@ mod tests {
             pids_limit: 16,
         };
         let cloned = sandbox.clone();
-        let supervisor =
-            WasmWorkerSupervisor::new_linux_sandboxed(valid_config(), cloned).unwrap();
+        let supervisor = WasmWorkerSupervisor::new_linux_sandboxed(valid_config(), cloned).unwrap();
         assert_eq!(supervisor.available_slots(), 2);
     }
 
