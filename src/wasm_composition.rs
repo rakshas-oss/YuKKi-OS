@@ -469,6 +469,7 @@ impl CompositionRuntime {
         let mut config = Config::new();
         config.consume_fuel(true);
         config.max_wasm_stack(MAX_WASM_STACK_BYTES);
+        crate::wasmtime_config::configure(&mut config);
         let engine = Engine::new(&config).map_err(|error| CompositionError::Compile {
             module_id: "<engine>".to_string(),
             version: "runtime".to_string(),
