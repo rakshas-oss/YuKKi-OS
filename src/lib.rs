@@ -31,6 +31,7 @@ pub mod mpmc;
 pub mod numa;
 pub mod nxr1;
 pub mod origin_client;
+pub mod page_memory;
 pub mod spatiotemporal_resolver;
 pub mod temporal_spatial_scheduler;
 pub mod worker_policy;

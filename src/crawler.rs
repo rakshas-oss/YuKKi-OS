@@ -6,6 +6,7 @@
 use crate::{
     crawler_data_exec::CrawlerDataExecutor,
     crawler_wasm::{CrawlerWasmError, WasmHtmlExtractor, MAX_CRAWLER_INPUT_BYTES},
+    page_memory::PageBuffer,
 };
 use futures_util::StreamExt;
 use reqwest::{header::CONTENT_TYPE, Client, ClientBuilder, StatusCode, Url};
@@ -109,6 +110,10 @@ pub struct CrawledPage {
     pub fetch_ms: f64,
     pub extraction_ms: f64,
     pub error: Option<String>,
+    /// Allocator-level residency or placement evidence for the fetched document.
+    /// This is an instantaneous snapshot, not a page-pinning guarantee.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_memory: Option<crate::page_memory::PageMemoryEvidence>,
     /// Present only when the caller explicitly enabled a data processor.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub execution: Option<CrawlerExecutionRecord>,
@@ -204,7 +209,7 @@ struct FetchPayload {
     sha256: String,
     fetch_ms: f64,
     extraction_ms: f64,
-    document: Vec<u8>,
+    document: PageBuffer,
 }
 
 #[derive(Clone)]
@@ -433,6 +438,7 @@ impl Crawler {
             fetch_ms: 0.0,
             extraction_ms: 0.0,
             error: None,
+            page_memory: None,
             execution: None,
         };
 
@@ -443,8 +449,11 @@ impl Crawler {
                 return record;
             }
         };
-        let _numa_lane = self.inner.numa_advisor.acquire().await;
-        let result = self.fetch_payload(&url, &crawl_byte_budget).await;
+        let numa_lane = self.inner.numa_advisor.acquire().await;
+        let preferred_numa_node = numa_lane.placement_node_hint();
+        let result = self
+            .fetch_payload(&url, &crawl_byte_budget, preferred_numa_node)
+            .await;
         drop(permit);
         record.fetched_at_unix_ms = now_unix_ms();
         record.fetch_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -454,7 +463,8 @@ impl Crawler {
                 record.document_bytes = payload.document_bytes;
                 record.sha256 = payload.sha256.clone();
                 record.title = payload.extraction.title;
-                record.summary = summarize_html_text(&payload.document);
+                record.page_memory = Some(payload.document.evidence());
+                record.summary = summarize_html_text(payload.document.as_slice());
                 record.links = payload.extraction.links;
                 record.fetch_ms = payload.fetch_ms;
                 record.extraction_ms = payload.extraction_ms;
@@ -482,6 +492,7 @@ impl Crawler {
         &self,
         url: &Url,
         crawl_byte_budget: &AtomicUsize,
+        preferred_numa_node: Option<u32>,
     ) -> Result<FetchPayload, (Option<u16>, String)> {
         let host = url
             .host_str()
@@ -541,10 +552,12 @@ impl Crawler {
             ));
         }
 
+        let expected_body_bytes = response
+            .content_length()
+            .and_then(|length| usize::try_from(length).ok());
         if response
             .content_length()
-            .map(|length| length as usize > self.inner.config.max_page_bytes)
-            .unwrap_or(false)
+            .is_some_and(|length| length > self.inner.config.max_page_bytes as u64)
         {
             return Err((
                 Some(status.as_u16()),
@@ -552,7 +565,12 @@ impl Crawler {
             ));
         }
 
-        let mut body = Vec::new();
+        let mut body = PageBuffer::new(
+            self.inner.config.max_page_bytes,
+            expected_body_bytes,
+            preferred_numa_node,
+        )
+        .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|error| (Some(status.as_u16()), error.to_string()))?;
@@ -568,18 +586,20 @@ impl Crawler {
                 chunk.len(),
             )
             .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
-            body.extend_from_slice(&chunk);
+            body.append(&chunk)
+                .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
         }
+        body.verify_residency();
         let fetch_ms = fetch_started.elapsed().as_secs_f64() * 1000.0;
         let document_bytes = body.len() as u64;
-        let sha256 = hex_digest(&body);
+        let sha256 = hex_digest(body.as_slice());
         let extraction_started = Instant::now();
         let extractor = self.inner.extractor.clone();
         // Move the fetched allocation into the blocking extraction task and
         // return it alongside the result. This avoids cloning the entire HTML
         // document merely to cross the spawn_blocking boundary.
         let (body, extraction) = tokio::task::spawn_blocking(move || {
-            let extraction = extractor.extract(&body);
+            let extraction = extractor.extract(body.as_slice());
             (body, extraction)
         })
         .await
@@ -858,7 +878,7 @@ async fn execute_ingested_page(
     execution: Arc<CrawlerExecution>,
     page_key_sha256: String,
     input_sha256: String,
-    document: Vec<u8>,
+    document: PageBuffer,
 ) -> CrawlerExecutionRecord {
     let processor_sha256 = execution.processor.module_sha256().to_string();
     if execution
@@ -900,7 +920,7 @@ async fn execute_ingested_page(
     let started = Instant::now();
     let processor_for_task = execution.processor.clone();
     let processed =
-        tokio::task::spawn_blocking(move || processor_for_task.execute(&document)).await;
+        tokio::task::spawn_blocking(move || processor_for_task.execute(document.as_slice())).await;
     let execution_ms = started.elapsed().as_secs_f64() * 1000.0;
 
     let output = match processed {
@@ -1263,7 +1283,7 @@ mod tests {
             execution_context,
             "a".repeat(64),
             input_sha256.clone(),
-            input,
+            input.into(),
         )
         .await;
 
@@ -1368,6 +1388,7 @@ mod tests {
                 fetch_ms: 10.0,
                 extraction_ms: 2.0,
                 error: None,
+                page_memory: None,
                 execution: None,
             },
             CrawledPage {
@@ -1383,6 +1404,7 @@ mod tests {
                 fetch_ms: 0.0,
                 extraction_ms: 0.0,
                 error: Some("denied".into()),
+                page_memory: None,
                 execution: None,
             },
         ];

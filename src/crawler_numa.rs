@@ -35,6 +35,7 @@ pub struct CrawlerNumaAdvisor {
 
 pub struct CrawlerNumaPermit {
     node_id: u32,
+    numa_enabled: bool,
     active: Arc<AtomicUsize>,
     _permit: OwnedSemaphorePermit,
 }
@@ -131,6 +132,7 @@ impl CrawlerNumaAdvisor {
         match lane.permits.clone().acquire_owned().await {
             Ok(permit) => CrawlerNumaPermit {
                 node_id: lane.node_id,
+                numa_enabled: self.numa_enabled,
                 active: lane.active.clone(),
                 _permit: permit,
             },
@@ -142,6 +144,7 @@ impl CrawlerNumaAdvisor {
                 let permit = fallback.acquire_owned().await.expect("fresh semaphore");
                 CrawlerNumaPermit {
                     node_id: lane.node_id,
+                    numa_enabled: self.numa_enabled,
                     active: Arc::new(AtomicUsize::new(1)),
                     _permit: permit,
                 }
@@ -165,6 +168,11 @@ impl CrawlerNumaAdvisor {
 impl CrawlerNumaPermit {
     pub fn node_id(&self) -> u32 {
         self.node_id
+    }
+
+    /// Return a node hint only when the host exposes more than one NUMA node.
+    pub fn placement_node_hint(&self) -> Option<u32> {
+        self.numa_enabled.then_some(self.node_id)
     }
 
     /// Build broker intent for an optional inference subtask associated with
