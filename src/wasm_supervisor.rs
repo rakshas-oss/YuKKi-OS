@@ -406,6 +406,20 @@ mod tests {
         assert_eq!(supervisor.available_slots(), 2);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn sandboxed_supervisor_rejects_unbounded_host_limits() {
+        let invalid = LinuxWorkerSandboxConfig {
+            cgroup_root: PathBuf::from("/sys/fs/cgroup/yukki-workers"),
+            memory_bytes: 0,
+            cpu_seconds: 60,
+            cpu_quota_micros: 100_000,
+            cpu_period_micros: 100_000,
+            pids_limit: 16,
+        };
+        assert!(WasmWorkerSupervisor::new_linux_sandboxed(valid_config(), invalid).is_err());
+    }
+
     #[test]
     fn worker_protocol_header_has_fixed_offsets() {
         assert_eq!(FRAME_HEADER_BYTES, 4 + 1 + 3 + 8 + 4 + 32);
