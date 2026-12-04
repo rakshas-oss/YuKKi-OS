@@ -838,6 +838,7 @@ fn verify_appcontainer_token() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn windows_environment_block_supplies_appcontainer_localappdata() {
         let workspace = PathBuf::from(
@@ -847,14 +848,15 @@ mod tests {
         let decoded = String::from_utf16(&block).expect("valid UTF-16 environment block");
 
         assert!(decoded.contains(
-            "LOCALAPPDATA=C:\\Users\\runner\\AppData\\Local\\Packages\\YuKKiOS.WasmWorker\\AC\\0"
+            "LOCALAPPDATA=C:\\Users\\runner\\AppData\\Local\\Packages\\YuKKiOS.WasmWorker\\AC\0"
         ));
         assert!(decoded.contains(
-            "TEMP=C:\\Users\\runner\\AppData\\Local\\Packages\\YuKKiOS.WasmWorker\\AC\\Temp\\worker\\0"
+            "TEMP=C:\\Users\\runner\\AppData\\Local\\Packages\\YuKKiOS.WasmWorker\\AC\\Temp\\worker\0"
         ));
         assert!(block.ends_with(&[0, 0]));
     }
 
+    #[test]
     fn windows_policy_rejects_unbounded_limits() {
         assert!(WindowsWorkerSandboxConfig {
             memory_bytes: 1,
