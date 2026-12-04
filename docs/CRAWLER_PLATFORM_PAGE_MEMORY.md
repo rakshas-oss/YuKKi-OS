@@ -1,6 +1,6 @@
 # Crawler platform page-memory backends
 
-Status: implementation introduced in YuKKi-OS PR; native Windows and macOS CI qualification is required before release qualification.
+Status: merged in YuKKi-OS PR #250. Native Windows/MSVC and macOS page-memory workflow passed, as did the paired repository validation workflows for the implementation PR head.
 
 ## Ownership
 
