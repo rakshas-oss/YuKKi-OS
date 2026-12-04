@@ -3,8 +3,9 @@
 //! The supervisor never executes transferred bytes in the YuKKi-OS process.
 //! It starts a dedicated worker, sends one bounded digest-bound frame, and
 //! kills the worker if the wall-clock deadline expires. The default constructor
-//! is an unsandboxed development/test path. Linux production callers must use
-//! new_linux_sandboxed, which requires per-worker cgroups, Landlock and seccomp.
+//! is an unsandboxed development/test path. Production callers must use the
+//! platform-specific sandboxed constructor (Linux cgroups/Landlock/seccomp,
+//! Windows AppContainer/Job Object, or macOS Seatbelt).
 
 use std::{path::PathBuf, process::Stdio, sync::Arc, time::Duration};
 
