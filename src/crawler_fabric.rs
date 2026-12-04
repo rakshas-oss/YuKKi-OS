@@ -492,6 +492,13 @@ impl CrawlerFabric {
         {
             return Err(CrawlFabricError::InvalidLease);
         }
+        // Compute retry eligibility before taking the mutable entry borrow.
+        // This keeps the queue capacity check separate from the map mutation.
+        let attempts_below_limit = state
+            .entries
+            .get(&lease.url)
+            .is_some_and(|entry| entry.attempts < self.inner.config.max_attempts);
+        let has_pending_capacity = state.pending.len() < self.inner.config.max_pending;
         state.leases.remove(&lease.lease_token);
         let entry = state
             .entries
@@ -500,10 +507,7 @@ impl CrawlerFabric {
         if !matches!(&entry.status, EntryStatus::Leased(token) if token == &lease.lease_token) {
             return Err(CrawlFabricError::InvalidLease);
         }
-        if retryable
-            && entry.attempts < self.inner.config.max_attempts
-            && state.pending.len() < self.inner.config.max_pending
-        {
+        if retryable && attempts_below_limit && has_pending_capacity {
             entry.status = EntryStatus::Pending;
             state.pending.push_back(lease.url.clone());
         } else {
