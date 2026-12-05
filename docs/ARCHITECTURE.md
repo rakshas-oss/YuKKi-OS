@@ -86,6 +86,34 @@ the crawler or processor, and does not dispatch crawler reductions to GPU/NPU.
 Raw HTML and processor outputs remain local to the YuKKi host unless an
 application explicitly supplies another output sink or integration.
 
+### Distributed crawler frontier coordination
+
+The crawler can opt into `Crawler::crawl_with_fabric` with either a local
+`CrawlerFabric` or an `OverhauledCrawlFrontierClient`. The remote client
+connects to Overhauled's optional TLS 1.3 mTLS `crawl_frontierd` service using
+a certificate bound to one tenant and worker identity. A versioned
+`crawl-fabric/1` contract provides bounded URL enqueue batches, cross-worker
+deduplication, hostname-wide lease spacing, lease renewal, completion,
+retry, and expiry fencing.
+
+YuKKi-OS remains the only network-authority owner. Each worker runs the
+existing crawler host path for allowlist checks, public DNS validation and
+pinning, robots policy, HTTP/HTTPS fetch, per-worker byte ceilings, NUMA
+admission, page-memory evidence, and YCR1 extraction. The Overhauled
+coordinator receives normalized URL metadata and lease lifecycle messages
+only; it does not receive page HTML or run the fetcher. The coordinator's
+worker identity is authenticated independently of the URL metadata, and an
+expired worker cannot complete a lease after reassignment.
+
+This feature is opt-in. `Crawler::crawl()` keeps its current single-process
+frontier and adds no remote control-plane traffic. Distributed mode adds small
+mTLS lease/control exchanges but keeps page data and extraction local. The
+coordinator is bounded and in-memory; it does not survive coordinator
+restarts as a durable job queue. The remote frontier mode currently does not
+combine with `--execute-wasm` per-page processor execution. See
+[WASM_CRAWLER.md](WASM_CRAWLER.md) and
+[Overhauled's crawler frontier contract](https://github.com/rakshas-oss/overhauled/blob/main/docs/CRAWL_FRONTIER.md).
+
 ### Broker discovery and BRK2 locality extension (v6.16.0 published baseline)
 
 YuKKi-OS owns workload policy and the control-plane side of broker endpoint

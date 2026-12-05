@@ -48,7 +48,7 @@ uuid = { version = "1.6", features = ["v4", "serde"] }
 x25519-dalek = { version = "3.0", features = ["static_secrets"] }
 chacha20poly1305 = "0.11"
 rand_core = { version = "0.6", features = ["getrandom", "std"] }
-wasmtime = { version = "51.0", default-features = false, features = [
+wasmtime = { version = "=51.0.1", default-features = false, features = [
     "anyhow",
     "async",
     "backtrace",
@@ -83,6 +83,7 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 axum = { version = "0.8.9", features = ["json", "ws"] }
 tokio-tungstenite = "0.30.0"
 rstar = { version = "0.14", optional = true }
+quick-xml = "=0.42.0"
 
 # Enable getrandom's JavaScript backend only for wasm32 builds.
 # This satisfies getrandom 0.4 users without changing native targets.

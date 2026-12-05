@@ -4,7 +4,13 @@
 //! document and has no imports, WASI, sockets, filesystem, or secrets.
 
 use crate::{
+    crawler_bootstrap::{
+        parse_discovery_xml, BootstrapDiscoveryReport, BootstrapManifest, MAX_DISCOVERY_CANDIDATES,
+        MAX_DISCOVERY_ENDPOINTS_PER_MANIFEST, MAX_DISCOVERY_PASS_TIMEOUT,
+        MAX_DISCOVERY_REQUEST_TIMEOUT, MAX_DISCOVERY_RESPONSE_BYTES, MAX_DISCOVERY_TOTAL_BYTES,
+    },
     crawler_data_exec::CrawlerDataExecutor,
+    crawler_fabric::{CrawlFabricError, CrawlFrontierApi},
     crawler_wasm::{CrawlerWasmError, WasmHtmlExtractor, MAX_CRAWLER_INPUT_BYTES},
     page_memory::PageBuffer,
 };
@@ -93,6 +99,8 @@ pub enum CrawlerError {
     TotalBytesExceeded,
     #[error("WASM extraction failed: {0}")]
     Wasm(#[from] CrawlerWasmError),
+    #[error("crawler frontier failed: {0}")]
+    Fabric(#[from] CrawlFabricError),
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -221,6 +229,87 @@ struct CrawlerExecution {
     slots: Arc<Semaphore>,
 }
 
+/// A reusable, operator-selected YCE1 processing stage.
+///
+/// Clone this value across sibling crawler workers so run, output and
+/// concurrent-execution budgets remain shared within the worker process.
+#[derive(Clone)]
+pub struct CrawlerPageProcessor {
+    execution: Arc<CrawlerExecution>,
+}
+
+impl CrawlerPageProcessor {
+    pub fn new(
+        processor: CrawlerDataExecutor,
+        output_sink: Arc<dyn CrawlerExecutionOutputSink>,
+    ) -> Self {
+        Self {
+            execution: Arc::new(CrawlerExecution {
+                processor: Arc::new(processor),
+                output_sink,
+                output_budget: Arc::new(AtomicUsize::new(0)),
+                run_budget: Arc::new(AtomicUsize::new(0)),
+                slots: Arc::new(Semaphore::new(MAX_CRAWLER_PROCESSOR_CONCURRENCY)),
+            }),
+        }
+    }
+
+    /// SHA-256 of the exact operator-selected processor artifact.
+    pub fn module_sha256(&self) -> &str {
+        self.execution.processor.module_sha256()
+    }
+}
+
+struct AbortTaskOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortTaskOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+struct CrawlPageAttemptReservation {
+    budget: Arc<AtomicUsize>,
+    committed: bool,
+}
+
+impl CrawlPageAttemptReservation {
+    fn try_acquire(budget: Arc<AtomicUsize>, maximum: usize) -> Option<Self> {
+        let mut current = budget.load(Ordering::Acquire);
+        loop {
+            if current >= maximum {
+                return None;
+            }
+            match budget.compare_exchange_weak(
+                current,
+                current + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    return Some(Self {
+                        budget,
+                        committed: false,
+                    });
+                }
+                Err(observed) => current = observed,
+            }
+        }
+    }
+
+    fn commit(&mut self) {
+        self.committed = true;
+    }
+}
+
+impl Drop for CrawlPageAttemptReservation {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.budget.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+}
+
 impl Crawler {
     pub fn new(config: CrawlerConfig, wasm_plugin: &[u8]) -> Result<Self, CrawlerError> {
         validate_config(&config)?;
@@ -256,9 +345,221 @@ impl Crawler {
         })
     }
 
+    /// Return the crawler's canonical, allowlisted representation of a seed.
+    /// This is useful when submitting seeds to an external lease coordinator:
+    /// the coordinator receives a canonical URL, while DNS and fetch authority
+    /// remain with this native YuKKi crawler.
+    pub fn normalize_seed_url(&self, seed: &str) -> Result<String, CrawlerError> {
+        let url = Url::parse(seed).map_err(|_| CrawlerError::InvalidSeed(seed.to_string()))?;
+        self.normalize_url(url).map(|url| url.to_string())
+    }
+
+    /// Fetch explicitly registered sitemap/feed endpoints through the same
+    /// pinned-DNS, robots-aware, redirect-free HTTP path used by page fetches.
+    /// Discovery is an explicit bootstrap operation; ordinary `crawl()` does
+    /// not call it or incur its network and parsing cost.
+    pub async fn discover_registered_sources(
+        &self,
+        manifest: &BootstrapManifest,
+    ) -> Result<BootstrapDiscoveryReport, CrawlerError> {
+        manifest
+            .validate()
+            .map_err(|error| CrawlerError::InvalidConfig(error.to_string()))?;
+
+        let mut report = BootstrapDiscoveryReport {
+            seed_urls: manifest.seed_urls(),
+            ..BootstrapDiscoveryReport::default()
+        };
+        let mut seen = report.seed_urls.iter().cloned().collect::<HashSet<_>>();
+        let discovery_started = Instant::now();
+        let discovery_bytes = AtomicUsize::new(0);
+        let discovery_byte_limit = MAX_DISCOVERY_TOTAL_BYTES.min(self.inner.config.max_total_bytes);
+
+        'sources: for source in &manifest.sources {
+            for endpoint in source
+                .discovery
+                .sitemaps
+                .iter()
+                .chain(source.discovery.feeds.iter())
+            {
+                if discovery_started.elapsed() >= MAX_DISCOVERY_PASS_TIMEOUT {
+                    report.timed_out = true;
+                    break 'sources;
+                }
+                report.endpoints_attempted = report.endpoints_attempted.saturating_add(1);
+                let endpoint_url = match Url::parse(endpoint) {
+                    Ok(url) => match self.normalize_url(url) {
+                        Ok(url) => url,
+                        Err(_) => {
+                            report.endpoint_failures = report.endpoint_failures.saturating_add(1);
+                            continue;
+                        }
+                    },
+                    Err(_) => {
+                        report.endpoint_failures = report.endpoint_failures.saturating_add(1);
+                        continue;
+                    }
+                };
+
+                if report.endpoints_attempted > MAX_DISCOVERY_ENDPOINTS_PER_MANIFEST
+                    || report.candidates_seen >= MAX_DISCOVERY_CANDIDATES
+                    || discovery_bytes.load(Ordering::Acquire) >= discovery_byte_limit
+                {
+                    break 'sources;
+                }
+                let body = match tokio::time::timeout(
+                    MAX_DISCOVERY_REQUEST_TIMEOUT,
+                    self.fetch_discovery_document(
+                        &endpoint_url,
+                        &discovery_bytes,
+                        discovery_byte_limit,
+                    ),
+                )
+                .await
+                {
+                    Ok(Ok(body)) => body,
+                    Ok(Err(_)) | Err(_) => {
+                        report.endpoint_failures = report.endpoint_failures.saturating_add(1);
+                        continue;
+                    }
+                };
+                let candidates = match parse_discovery_xml(&body) {
+                    Ok(candidates) => candidates,
+                    Err(_) => {
+                        report.parse_errors = report.parse_errors.saturating_add(1);
+                        continue;
+                    }
+                };
+
+                for candidate in candidates {
+                    if report.candidates_seen >= MAX_DISCOVERY_CANDIDATES {
+                        break 'sources;
+                    }
+                    report.candidates_seen = report.candidates_seen.saturating_add(1);
+                    let resolved = match endpoint_url.join(&candidate) {
+                        Ok(url) => url,
+                        Err(_) => {
+                            report.candidates_rejected =
+                                report.candidates_rejected.saturating_add(1);
+                            continue;
+                        }
+                    };
+                    let host = resolved.host_str().unwrap_or_default();
+                    if !source.allows_host(host) {
+                        report.candidates_rejected = report.candidates_rejected.saturating_add(1);
+                        continue;
+                    }
+                    let canonical = match self.normalize_url(resolved) {
+                        Ok(url) => url.to_string(),
+                        Err(_) => {
+                            report.candidates_rejected =
+                                report.candidates_rejected.saturating_add(1);
+                            continue;
+                        }
+                    };
+                    if seen.insert(canonical.clone()) {
+                        if report.seed_urls.len() >= MAX_DISCOVERY_CANDIDATES {
+                            report.candidates_rejected =
+                                report.candidates_rejected.saturating_add(1);
+                            continue;
+                        }
+                        report.seed_urls.push(canonical);
+                        report.candidates_admitted = report.candidates_admitted.saturating_add(1);
+                    } else {
+                        report.duplicates = report.duplicates.saturating_add(1);
+                    }
+                }
+            }
+        }
+        Ok(report)
+    }
+
+    async fn fetch_discovery_document(
+        &self,
+        url: &Url,
+        discovery_bytes: &AtomicUsize,
+        discovery_byte_limit: usize,
+    ) -> Result<Vec<u8>, String> {
+        let host = url
+            .host_str()
+            .ok_or_else(|| "discovery URL has no host".to_string())?
+            .to_string();
+        let port = url
+            .port_or_known_default()
+            .ok_or_else(|| "discovery URL has no known port".to_string())?;
+        let client = self
+            .client_for(&host, port)
+            .await
+            .map_err(|error| error.to_string())?;
+        let robots = self
+            .robots_policy(url, &client)
+            .await
+            .map_err(|error| error.to_string())?;
+        if robots.deny_all || !robots.is_allowed(url.path()) {
+            return Err(CrawlerError::RobotsDenied.to_string());
+        }
+
+        self.throttle_domain(&host).await;
+        let response = client
+            .get(url.clone())
+            .send()
+            .await
+            .map_err(|error| CrawlerError::Request(error.to_string()).to_string())?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(format!(
+                "discovery endpoint returned HTTP {status}; redirects are not followed"
+            ));
+        }
+        let media_type = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .map(str::trim)
+            .map(str::to_ascii_lowercase)
+            .ok_or_else(|| "discovery endpoint omitted a valid Content-Type".to_string())?;
+        if !matches!(
+            media_type.as_str(),
+            "application/xml"
+                | "text/xml"
+                | "application/rss+xml"
+                | "application/atom+xml"
+                | "application/rdf+xml"
+                | "application/feed+xml"
+        ) {
+            return Err(format!("unsupported discovery content type: {media_type}"));
+        }
+        if response
+            .content_length()
+            .is_some_and(|length| length > MAX_DISCOVERY_RESPONSE_BYTES as u64)
+        {
+            return Err("discovery response exceeds 2 MiB".into());
+        }
+
+        let mut body = Vec::with_capacity(
+            response
+                .content_length()
+                .and_then(|length| usize::try_from(length).ok())
+                .unwrap_or(8192)
+                .min(MAX_DISCOVERY_RESPONSE_BYTES),
+        );
+        let mut stream = response.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|error| error.to_string())?;
+            if body.len().saturating_add(chunk.len()) > MAX_DISCOVERY_RESPONSE_BYTES {
+                return Err("discovery response exceeds 2 MiB".into());
+            }
+            reserve_crawl_bytes(discovery_bytes, discovery_byte_limit, chunk.len())
+                .map_err(|error| error.to_string())?;
+            body.extend_from_slice(&chunk);
+        }
+        Ok(body)
+    }
+
     /// Crawl allowlisted domains without executing the fetched documents.
     pub async fn crawl(&self, seeds: &[String]) -> Result<CrawlReport, CrawlerError> {
-        self.crawl_inner(seeds, None, None).await
+        self.crawl_inner(seeds, None, None, true, None, None).await
     }
 
     /// Crawl and publish page results as each fetch completes.
@@ -267,7 +568,8 @@ impl Crawler {
         seeds: &[String],
         events: tokio::sync::mpsc::Sender<CrawlEvent>,
     ) -> Result<CrawlReport, CrawlerError> {
-        self.crawl_inner(seeds, None, Some(events)).await
+        self.crawl_inner(seeds, None, Some(events), true, None, None)
+            .await
     }
 
     /// Crawl and explicitly run a caller-selected processor against each
@@ -279,14 +581,196 @@ impl Crawler {
         processor: CrawlerDataExecutor,
         output_sink: Arc<dyn CrawlerExecutionOutputSink>,
     ) -> Result<CrawlReport, CrawlerError> {
-        let execution = Arc::new(CrawlerExecution {
-            processor: Arc::new(processor),
-            output_sink,
-            output_budget: Arc::new(AtomicUsize::new(0)),
-            run_budget: Arc::new(AtomicUsize::new(0)),
-            slots: Arc::new(Semaphore::new(MAX_CRAWLER_PROCESSOR_CONCURRENCY)),
-        });
-        self.crawl_inner(seeds, Some(execution), None).await
+        self.crawl_with_processor_context(seeds, CrawlerPageProcessor::new(processor, output_sink))
+            .await
+    }
+
+    /// Crawl with a reusable processor context so sibling worker tasks share
+    /// execution budgets rather than creating one set of limits per task.
+    pub async fn crawl_with_processor_context(
+        &self,
+        seeds: &[String],
+        processor: CrawlerPageProcessor,
+    ) -> Result<CrawlReport, CrawlerError> {
+        self.crawl_inner(seeds, Some(processor.execution), None, true, None, None)
+            .await
+    }
+
+    /// Run one worker against an opt-in shared crawl frontier.
+    ///
+    /// This path is separate from `crawl()`: the ordinary single-worker
+    /// crawler does not acquire frontier locks, allocate lease records, or
+    /// change its fetch/extraction path. Multiple tasks can share one
+    /// `CrawlerFabric` to coordinate bounded URL leases, deduplication,
+    /// cross-worker per-host pacing, retries and a shared download-byte cap.
+    ///
+    /// The frontier is currently process-local. A future authenticated remote
+    /// coordinator can expose the same lease contract to workers on other
+    /// nodes; this method does not pretend an in-memory frontier is cross-host.
+    pub async fn crawl_with_fabric<F: CrawlFrontierApi + Clone + 'static>(
+        &self,
+        fabric: &F,
+        worker_id: &str,
+        max_pages: usize,
+    ) -> Result<CrawlReport, CrawlerError> {
+        self.crawl_with_fabric_budget(fabric, worker_id, max_pages, Arc::new(AtomicUsize::new(0)))
+            .await
+    }
+
+    /// Run a frontier worker while sharing a process-wide page-attempt ceiling
+    /// with sibling worker tasks. Claim slots are reserved before asking the
+    /// coordinator for work, so parallel workers cannot exceed max_pages.
+    pub async fn crawl_with_fabric_budget<F: CrawlFrontierApi + Clone + 'static>(
+        &self,
+        fabric: &F,
+        worker_id: &str,
+        max_pages: usize,
+        process_page_budget: Arc<AtomicUsize>,
+    ) -> Result<CrawlReport, CrawlerError> {
+        self.crawl_with_fabric_execution(fabric, worker_id, max_pages, process_page_budget, None)
+            .await
+    }
+
+    /// Run a Frontier worker with an operator-selected YCE1 processor.
+    /// Sibling tasks receive clones of one context and share its budgets.
+    pub async fn crawl_with_fabric_processor_budget<F: CrawlFrontierApi + Clone + 'static>(
+        &self,
+        fabric: &F,
+        worker_id: &str,
+        max_pages: usize,
+        process_page_budget: Arc<AtomicUsize>,
+        processor: CrawlerPageProcessor,
+    ) -> Result<CrawlReport, CrawlerError> {
+        self.crawl_with_fabric_execution(
+            fabric,
+            worker_id,
+            max_pages,
+            process_page_budget,
+            Some(processor.execution),
+        )
+        .await
+    }
+
+    async fn crawl_with_fabric_execution<F: CrawlFrontierApi + Clone + 'static>(
+        &self,
+        fabric: &F,
+        worker_id: &str,
+        max_pages: usize,
+        process_page_budget: Arc<AtomicUsize>,
+        execution: Option<Arc<CrawlerExecution>>,
+    ) -> Result<CrawlReport, CrawlerError> {
+        if max_pages == 0 || max_pages > 10_000 {
+            return Err(CrawlerError::InvalidConfig(
+                "fabric worker max_pages must be in 1..=10000".into(),
+            ));
+        }
+        if !fabric.has_same_allowlist(&self.inner.allowed_domains) {
+            return Err(CrawlerError::InvalidConfig(
+                "crawler and shared frontier must use the same domain allowlist".into(),
+            ));
+        }
+        if fabric.max_total_bytes() > self.inner.config.max_total_bytes {
+            return Err(CrawlerError::InvalidConfig(
+                "frontier byte budget cannot exceed the crawler byte budget".into(),
+            ));
+        }
+
+        let shared_budget = fabric.download_budget();
+        let mut records = Vec::new();
+        loop {
+            let Some(mut claim_slot) =
+                CrawlPageAttemptReservation::try_acquire(process_page_budget.clone(), max_pages)
+            else {
+                break;
+            };
+            let lease = match fabric.claim(worker_id).await {
+                Ok(Some(lease)) => {
+                    claim_slot.commit();
+                    lease
+                }
+                Ok(None) => break,
+                Err(error) => return Err(error.into()),
+            };
+
+            let heartbeat_fabric = (*fabric).clone();
+            let heartbeat_lease = lease.clone();
+            let heartbeat_interval = fabric.lease_renew_interval();
+            let heartbeat = AbortTaskOnDrop(tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(heartbeat_interval).await;
+                    if heartbeat_fabric.renew(&heartbeat_lease).await.is_err() {
+                        break;
+                    }
+                }
+            }));
+
+            let report = self
+                .crawl_inner(
+                    std::slice::from_ref(&lease.url),
+                    execution.clone(),
+                    None,
+                    false,
+                    Some(shared_budget.clone()),
+                    Some(fabric.max_total_bytes()),
+                )
+                .await;
+            let mut page = match report {
+                Ok(mut report) => match report.records.pop() {
+                    Some(page) => page,
+                    None => {
+                        let _ = fabric.fail(&lease, false).await;
+                        return Err(CrawlerError::InvalidConfig(
+                            "leased page produced no crawl record".into(),
+                        ));
+                    }
+                },
+                Err(error) => {
+                    let _ = fabric.fail(&lease, false).await;
+                    return Err(error);
+                }
+            };
+
+            page.depth = lease.depth;
+            if page.error.is_none() {
+                if lease.depth < fabric.max_depth() {
+                    let links = page
+                        .links
+                        .iter()
+                        .take(fabric.max_links_per_page())
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    // Send at most eight URLs per coordinator operation. A
+                    // saturated bounded frontier stops further fan-out for
+                    // this page rather than stalling all active workers.
+                    for batch in links.chunks(8) {
+                        match fabric.enqueue_batch(batch, lease.depth + 1).await {
+                            Ok(_) => {}
+                            Err(CrawlFabricError::UniqueUrlLimit | CrawlFabricError::QueueFull) => {
+                                break
+                            }
+                            Err(error) => {
+                                let _ = fabric.fail(&lease, false).await;
+                                return Err(error.into());
+                            }
+                        }
+                    }
+                }
+                fabric.complete(&lease).await?;
+            } else {
+                let retryable = retryable_fabric_failure(&page);
+                fabric.fail(&lease, retryable).await?;
+            }
+            drop(heartbeat);
+            records.push(page);
+        }
+
+        let metrics = summarize(&records);
+        Ok(CrawlReport {
+            schema_version: 1,
+            crawler_abi: crate::crawler_wasm::CRAWLER_WASM_ABI,
+            records,
+            metrics,
+        })
     }
 
     async fn crawl_inner(
@@ -294,6 +778,9 @@ impl Crawler {
         seeds: &[String],
         execution: Option<Arc<CrawlerExecution>>,
         events: Option<tokio::sync::mpsc::Sender<CrawlEvent>>,
+        expand_links: bool,
+        shared_byte_budget: Option<Arc<AtomicUsize>>,
+        shared_byte_limit: Option<usize>,
     ) -> Result<CrawlReport, CrawlerError> {
         if seeds.is_empty() {
             return Err(CrawlerError::InvalidConfig(
@@ -312,7 +799,8 @@ impl Crawler {
             }
         }
 
-        let crawl_byte_budget = Arc::new(AtomicUsize::new(0));
+        let crawl_byte_budget = shared_byte_budget.unwrap_or_else(|| Arc::new(AtomicUsize::new(0)));
+        let max_total_bytes = shared_byte_limit.unwrap_or(self.inner.config.max_total_bytes);
         let mut tasks = JoinSet::new();
         let mut records = Vec::new();
         while records.len() < self.inner.config.max_pages
@@ -330,7 +818,7 @@ impl Crawler {
                 let execution = execution.clone();
                 tasks.spawn(async move {
                     let record = crawler
-                        .fetch_page(url, depth, crawl_byte_budget, execution)
+                        .fetch_page(url, depth, crawl_byte_budget, max_total_bytes, execution)
                         .await;
                     (depth, record)
                 });
@@ -351,7 +839,7 @@ impl Crawler {
                     .send(CrawlEvent::PageCompleted(Box::new(browser_record)))
                     .await;
             }
-            if depth < self.inner.config.max_depth && record.error.is_none() {
+            if expand_links && depth < self.inner.config.max_depth && record.error.is_none() {
                 for link in &record.links {
                     if seen.len() >= self.inner.config.max_pages.saturating_mul(8) {
                         break;
@@ -418,6 +906,7 @@ impl Crawler {
         url: Url,
         depth: usize,
         crawl_byte_budget: Arc<AtomicUsize>,
+        max_total_bytes: usize,
         execution: Option<Arc<CrawlerExecution>>,
     ) -> CrawledPage {
         // Reserve a topology-weighted NUMA lane before page work. The global
@@ -452,7 +941,12 @@ impl Crawler {
         let numa_lane = self.inner.numa_advisor.acquire().await;
         let preferred_numa_node = numa_lane.placement_node_hint();
         let result = self
-            .fetch_payload(&url, &crawl_byte_budget, preferred_numa_node)
+            .fetch_payload(
+                &url,
+                &crawl_byte_budget,
+                preferred_numa_node,
+                max_total_bytes,
+            )
             .await;
         drop(permit);
         record.fetched_at_unix_ms = now_unix_ms();
@@ -493,6 +987,7 @@ impl Crawler {
         url: &Url,
         crawl_byte_budget: &AtomicUsize,
         preferred_numa_node: Option<u32>,
+        max_total_bytes: usize,
     ) -> Result<FetchPayload, (Option<u16>, String)> {
         let host = url
             .host_str()
@@ -580,12 +1075,8 @@ impl Crawler {
                     CrawlerError::PageTooLarge.to_string(),
                 ));
             }
-            reserve_crawl_bytes(
-                crawl_byte_budget,
-                self.inner.config.max_total_bytes,
-                chunk.len(),
-            )
-            .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
+            reserve_crawl_bytes(crawl_byte_budget, max_total_bytes, chunk.len())
+                .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
             body.append(&chunk)
                 .map_err(|error| (Some(status.as_u16()), error.to_string()))?;
         }
@@ -777,6 +1268,16 @@ impl RobotsPolicy {
         }
         best.map(|(_, allow)| allow).unwrap_or(true)
     }
+}
+
+fn retryable_fabric_failure(page: &CrawledPage) -> bool {
+    matches!(page.status_code, Some(429) | Some(500..=599))
+        || page.status_code.is_none()
+            && page.error.as_deref().is_some_and(|error| {
+                error.contains("request failed:")
+                    || error.contains("DNS resolution failed")
+                    || error.contains("HTTP client construction failed")
+            })
 }
 
 fn parse_robots(text: &str, user_agent: &str) -> RobotsPolicy {
@@ -1171,6 +1672,21 @@ fn summarize_html_text(document: &[u8]) -> String {
     compact.chars().take(480).collect()
 }
 
+/// Merge worker-local reports from one shared crawl frontier.
+pub fn merge_crawl_reports(reports: impl IntoIterator<Item = CrawlReport>) -> CrawlReport {
+    let mut records = Vec::new();
+    for mut report in reports {
+        records.append(&mut report.records);
+    }
+    let metrics = summarize(&records);
+    CrawlReport {
+        schema_version: 1,
+        crawler_abi: crate::crawler_wasm::CRAWLER_WASM_ABI,
+        records,
+        metrics,
+    }
+}
+
 fn summarize(records: &[CrawledPage]) -> CrawlMetrics {
     let succeeded = records
         .iter()
@@ -1262,6 +1778,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn shared_page_attempt_reservation_enforces_process_limit() {
+        let budget = Arc::new(AtomicUsize::new(0));
+        let first = CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).unwrap();
+        assert_eq!(budget.load(Ordering::Acquire), 1);
+        let mut second = CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).unwrap();
+        assert_eq!(budget.load(Ordering::Acquire), 2);
+        let rejected = CrawlPageAttemptReservation::try_acquire(budget.clone(), 2);
+        assert!(rejected.is_none());
+        assert_eq!(budget.load(Ordering::Acquire), 2);
+
+        drop(first);
+        assert_eq!(budget.load(Ordering::Acquire), 1);
+        let third = CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).unwrap();
+        drop(third);
+        assert_eq!(budget.load(Ordering::Acquire), 1);
+
+        // A committed page attempt is retained after the lease loop iteration
+        // ends, so sibling workers share a hard process-wide ceiling.
+        second.commit();
+        drop(second);
+        assert_eq!(budget.load(Ordering::Acquire), 1);
+        assert!(CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).is_some());
+    }
+
     #[tokio::test]
     async fn crawler_processor_path_persists_bounded_page_result() {
         let wasm = wat::parse_str(include_str!(
@@ -1297,6 +1838,37 @@ mod tests {
         assert_eq!(captured.input_sha256, input_sha256);
         assert_eq!(captured.output_sha256, execution.output_sha256.unwrap());
         assert_eq!(u64::from_le_bytes(captured.output.try_into().unwrap()), 18);
+    }
+
+    #[test]
+    fn processor_context_clones_share_all_worker_process_budgets() {
+        let wasm = wat::parse_str(include_str!(
+            "../examples/crawler-processors/byte-count.wat"
+        ))
+        .unwrap();
+        let executor = CrawlerDataExecutor::with_defaults(&wasm).unwrap();
+        let sink = Arc::new(CapturingOutputSink::default());
+        let processor = CrawlerPageProcessor::new(executor, sink);
+        let sibling = processor.clone();
+
+        assert!(Arc::ptr_eq(&processor.execution, &sibling.execution));
+        assert!(Arc::ptr_eq(
+            &processor.execution.run_budget,
+            &sibling.execution.run_budget
+        ));
+        assert!(Arc::ptr_eq(
+            &processor.execution.output_budget,
+            &sibling.execution.output_budget
+        ));
+        assert!(Arc::ptr_eq(
+            &processor.execution.slots,
+            &sibling.execution.slots
+        ));
+        assert_eq!(processor.module_sha256(), sibling.module_sha256());
+        assert_eq!(
+            processor.execution.slots.available_permits(),
+            MAX_CRAWLER_PROCESSOR_CONCURRENCY
+        );
     }
 
     #[test]

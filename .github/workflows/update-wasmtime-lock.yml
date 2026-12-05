@@ -1,0 +1,71 @@
+name: Refresh Wasmtime security lockfile
+
+on:
+  push:
+    branches: ["feature/distributed-crawler-frontier"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-wasmtime-lock-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  refresh-and-validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: true
+          ref: ${{ github.ref }}
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy
+      - name: Update Wasmtime and yanked transitive pin
+        run: |
+          cargo +1.98.1 update -p wasmtime --precise 51.0.1
+          cargo +1.98.1 update -p pin-project-lite --precise 0.2.19
+      - name: Verify exact dependency versions
+        run: |
+          python3 - <<'PY'
+          import tomllib
+          with open("Cargo.lock", "rb") as handle:
+              lock = tomllib.load(handle)
+          versions = {p["name"]: p["version"] for p in lock["package"] if p["name"] in {"wasmtime", "pin-project-lite", "url", "quick-xml"}}
+          expected = {"wasmtime": "51.0.1", "pin-project-lite": "0.2.19", "url": "2.5.9", "quick-xml": "0.42.0"}
+          for name, version in expected.items():
+              if versions.get(name) != version:
+                  raise SystemExit(f"Expected {name} {version}, got {versions.get(name)}")
+          PY
+          cargo +1.98.1 tree --locked -i wasmtime
+      - name: Validate lockfiles, formatting, tests, and Clippy
+        run: |
+          bash scripts/check-cargo-lockfiles.sh
+          cargo +1.98.1 fmt --all -- --check
+          cargo +1.98.1 test --all-targets --locked
+          cargo +1.98.1 clippy --all-targets --locked -- -D warnings
+      - name: Audit all checked-in dependency graphs
+        run: |
+          cargo +1.98.1 install cargo-audit --locked
+          bash scripts/audit-cargo-lockfiles.sh
+      - name: Validate standalone WASM packages
+        run: |
+          rustup target add wasm32-wasip1 wasm32-unknown-unknown --toolchain 1.98.1
+          cargo +1.98.1 test --manifest-path crawler-wasm/Cargo.toml --locked
+          cargo +1.98.1 build --manifest-path crawler-wasm/Cargo.toml --release --locked --target wasm32-unknown-unknown
+          cargo +1.98.1 test --manifest-path browser-wasm/Cargo.toml --locked
+      - name: Build guest worker with its host-import linker configuration
+        working-directory: guest-worker
+        run: cargo +1.98.1 build --release --locked --target wasm32-wasip1
+      - name: Commit Cargo-generated lockfile
+        run: |
+          if git diff --quiet -- Cargo.lock; then
+            echo "Cargo.lock already matches Wasmtime 51.0.1 and pin-project-lite 0.2.19."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          git commit -m "Update Wasmtime lockfile to 51.0.1"
+          git push origin "HEAD:${{ github.ref_name }}"
