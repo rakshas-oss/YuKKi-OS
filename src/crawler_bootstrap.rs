@@ -70,6 +70,19 @@ pub const MAX_DISCOVERY_CANDIDATES: usize = 10_000;
 pub const MAX_XML_DEPTH: usize = 32;
 pub const MAX_XML_EVENTS: usize = 200_000;
 
+#[derive(Debug, Clone, Default)]
+pub struct BootstrapDiscoveryReport {
+    /// Primary source URLs plus newly admitted discovery candidates.
+    pub seed_urls: Vec<String>,
+    pub endpoints_attempted: usize,
+    pub endpoint_failures: usize,
+    pub parse_errors: usize,
+    pub candidates_seen: usize,
+    pub candidates_admitted: usize,
+    pub candidates_rejected: usize,
+    pub duplicates: usize,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum BootstrapParseError {
     #[error("XML document exceeds the 2 MiB response limit")]
@@ -337,6 +350,16 @@ impl BootstrapManifest {
             }
         }
         Ok(())
+    }
+
+    pub fn domain_is_registered(&self, host: &str) -> bool {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        self.allowed_domains().iter().any(|domain| {
+            host == *domain
+                || host
+                    .strip_suffix(domain)
+                    .is_some_and(|prefix| prefix.ends_with('.'))
+        })
     }
 
     pub fn allowed_domains(&self) -> Vec<String> {
