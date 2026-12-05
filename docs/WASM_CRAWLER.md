@@ -186,7 +186,9 @@ default local crawler path has none of this control-plane overhead.
 
 The current remote frontier is in-memory. A coordinator restart loses pending
 URLs and deduplication state; workers should reseed after restart. This is not
-a crash-durable crawl queue. Frontier leases may be reassigned after expiry,
+a crash-durable crawl queue. The distributed crawler and worker-side YCE1
+integration is included in the v6.27.0 candidate; see the versioning guide for
+tag and publication status. Frontier leases may be reassigned after expiry,
 so page processing is at-least-once rather than exactly-once; processors should
 be deterministic or tolerate repeated input. Output remains in each worker's
 configured local sink. The YCE1 ceilings (1,024 runs, four concurrent

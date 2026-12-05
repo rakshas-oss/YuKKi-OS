@@ -1,4 +1,4 @@
-# YuKKi-OS v6.26.0
+# YuKKi-OS v6.27.0
 
 > **Coordinate the system. Connect the workload. Keep execution flexible.**
 >
@@ -6,9 +6,9 @@
 
 > **Latest published YuKKi-OS release:** [v6.26.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.26.0) · Published 2026-12-04 UTC. The GitHub Release provides source archives and has no manually attached binary assets; crates.io and OCI registry publication are separate.
 >
-> **Paired broker release:** [Overhauled v1.15.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.15.0) · Published 2026-12-04 UTC. This release includes Windows/MSVC verified node placement and macOS residency-only checks for generic BRK2 payloads.
+> **Paired broker release:** [Overhauled v1.15.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.15.0) · Published 2026-12-04 UTC. The distributed coordinator is part of the v1.16.0 candidate, not retroactively included in v1.15.0.
 >
-> **v6.26.0 release:** includes the Windows/macOS crawler page-memory backend and cross-platform Overhauled interoperability documentation. The v6.26.0 tag and GitHub Release are published; registry and container-image publication remain separate.
+> **v6.27.0 candidate:** adds opt-in local and multi-host crawler workers, worker-local YCE1 processing via `--execute-wasm`, and the paired Overhauled `crawl-fabric/1` coordinator. Tag, GitHub Release, registry and container-image publication remain separate.
 
 YuKKi-OS brings together authenticated peer networking, workload coordination, bounded stream processing, WebAssembly execution, spatial and multivariate data paths, and interoperability with the separate [Overhauled](https://github.com/rakshas-oss/overhauled) broker. It is a distributed systems platform—not just an MPMC microkernel.
 
@@ -27,20 +27,27 @@ The optional native desktop browser uses Wry/Tao with the operating-system WebVi
 
 ## Distributed crawler workers (opt-in)
 
-The feature branch adds an optional shared crawl frontier coordinated by an
-Overhauled TLS 1.3 mTLS service. YuKKi workers retain URL validation, DNS
-pinning, robots enforcement, fetching and local WASM extraction; Overhauled
-coordinates bounded URL leases, cross-worker deduplication, hostname pacing
-and retry/reassignment. Page HTML and extracted page payloads stay on the
-YuKKi workers. The ordinary `Crawler::crawl()` path is unchanged and does not
-connect to the coordinator or incur this control-plane overhead.
+Coordinate crawler workers on one host or across YuKKi-OS nodes through
+Overhauled's TLS 1.3 mutual-authentication (mTLS) `crawl-fabric/1` service.
+Overhauled owns bounded URL admission, cross-worker deduplication, hostname
+lease pacing, fencing, retries and reassignment. YuKKi workers retain URL
+validation, public DNS pinning, robots enforcement, HTTP fetching, page-memory
+handling, YCR1 extraction and optional YCE1 processing. Page HTML, processor
+input and processor output stay on YuKKi workers.
 
-This is an opt-in, in-memory coordination feature, not a durable job queue or
-a new BRK1/BRK2 protocol. Remote workers add small lease/control exchanges;
-they do not submit each page through the Overhauled compute broker. See
+Use `--frontier-seed-only` once to seed a remote crawl, then launch
+`--frontier-worker-only` processes with unique worker identities. Worker-side
+`--execute-wasm` is opt-in: the selected processor runs locally after a
+successful fetch. Run, concurrency and aggregate-output ceilings are shared
+across sibling tasks in each process, not cluster-wide. The ordinary
+`Crawler::crawl()` path remains unchanged and does not contact the coordinator.
+
+This is bounded in-memory coordination, not durable job storage or exactly-once
+execution. Lease expiry can cause at-least-once processing, so side-effecting
+processors must be idempotent. Distributed mode adds lease/control exchanges,
+not a broker hop or page-body transfer. See
 [Distributed crawler frontier](docs/DISTRIBUTED_CRAWLER_FABRIC.md) for setup,
-bounds and recovery limitations. This work is not part of the already
-published v6.26.0 release.
+resource limits and recovery constraints.
 
 ## What YuKKi-OS does
 
@@ -59,7 +66,7 @@ YuKKi-OS owns the peer/control plane, workload meaning, stream and spatial seman
 
 Crawler HTTP/HTTPS requests are made by the native YuKKi-OS host under URL/domain allowlists, DNS pinning, robots policy, redirect refusal, per-host pacing, byte budgets and timeouts. The YCR1 extractor and YCE1 page processor receive bounded document bytes; they do not receive sockets, WASI, filesystem access or credentials. The supervised worker path also denies guest network access and process creation.
 
-A page processor therefore cannot fetch arbitrary URLs itself. When a workflow needs external data, the host must fetch it separately under the crawler's policy and pass only bounded input to the processor. There is no general-purpose guest network API or automatic broker fetch proxy in v6.25.0.
+A page processor therefore cannot fetch arbitrary URLs itself. When a workflow needs external data, the host must fetch it separately under the crawler's policy and pass only bounded input to the processor. There is no general-purpose guest network API or automatic broker fetch proxy in v6.27.0.
 
 The crawler's NUMA advisor weights bounded admission lanes and adjusts new admission under Linux memory pressure. It does not pin Tokio tasks, bind allocations to NUMA memory, or add an Overhauled broker hop to the page-fetch/extraction path. Overhauled's crawler metrics library accepts caller-normalized numeric observations; it does not receive raw HTML or perform fetching.
 
@@ -80,8 +87,9 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 
 ## Current baseline
 - **Latest published YuKKi-OS release:** v6.26.0 (2026-12-04 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.26.0). The paired broker release is [Overhauled v1.15.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.15.0).
-- **Release assets:** no manually attached binary assets; GitHub source archives are available.
-- **Release metadata:** root Cargo package, Cargo.lock package entry and Docker OCI label are synchronized to 6.26.0 in the release source. This does not imply crates.io or GHCR publication.
+- **Current release candidate:** v6.27.0 metadata is prepared for distributed crawler workers; see [versioning](docs/VERSIONING.md) and [release notes](docs/CHANGELOG.md).
+- **Release assets:** v6.26.0 has no manually attached binary assets; GitHub source archives are available.
+- **Release metadata:** the v6.27.0 candidate synchronizes root Cargo, Cargo.lock package and Docker OCI metadata; this does not imply crates.io or GHCR publication.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
@@ -90,6 +98,14 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 
 
 **Allocator-level memory verification:** Overhauled's generic BRK2 payload arena verifies placement on Linux (`move_pages`) and Windows/MSVC (`QueryWorkingSetEx`); macOS uses `mmap`/`mincore` for residency snapshots only and never claims NUMA locality. YuKKi-OS crawler buffers are separate: Windows verifies each touched page against its advisory node hint, while macOS reports resident-page evidence. Neither allocator places Wasmtime guest memory or caller-owned datasets. See [platform support](docs/PLATFORM_SUPPORT.md), [crawler page memory](docs/CRAWLER_PLATFORM_PAGE_MEMORY.md), and [BRK2 locality placement](docs/BRK2_LOCALITY_PLACEMENT_V1.md).
+
+## What's new in v6.27.0 (tag preparation; tag/release pending)
+
+- **Distributed crawler frontier:** add opt-in local and multi-host worker scheduling through Overhauled's TLS 1.3 mTLS `crawl-fabric/1` coordinator.
+- **Worker-side WASM processing:** Frontier workers can opt into `--execute-wasm`; one shared YCE1 context keeps run, concurrency and output ceilings shared per YuKKi process while page bytes and outputs stay local.
+- **Bounded retries and ownership:** retain URL allowlists, DNS pinning, robots policy, page and node-level byte limits, fenced leases and bounded admission. Lease expiry can lead to at-least-once processing, so side-effecting processors must be idempotent.
+- **Compatibility:** no BRK1/BRK2, NXR1, MED1, YKMC or WSM1 wire identity changes. The default single-worker crawler path is unchanged.
+- **Release boundary:** v6.27.0 is a candidate only; tagging, GitHub Release, crates.io and OCI publication remain separate.
 
 ## What's new in v6.26.0 (published 2026-12-04 UTC)
 

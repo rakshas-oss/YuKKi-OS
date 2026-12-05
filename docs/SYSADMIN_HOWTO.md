@@ -1,7 +1,7 @@
-# YuKKi-OS v6.25.0 / 6.26.0 tag-preparation — System Administration How-to
+# YuKKi-OS v6.27.0 tag-preparation — System Administration How-to
 
-> Latest published release at the time of this update: v6.25.0 (2026-12-04). Root package metadata is prepared for v6.26.0; the new tag and release are a separate step. No binary assets are manually attached to v6.25.0.
-> This guide covers the native browser Crawler utility, NUMA-assisted bounded crawl admission, supervised WASM workers and the native TLS 1.3 handoff client. crates.io and OCI registry publication remain separate.
+> Latest published release at the time of this update: v6.26.0 (2026-12-04). Root Cargo, Cargo.lock and OCI metadata are prepared for v6.27.0; the tag and release are separate actions. No binary assets are manually attached to v6.26.0.
+> This guide covers the native browser Crawler utility, local and distributed crawler workers, opt-in worker-side YCE1 processing, supervised WASM workers and the native TLS 1.3 handoff client. crates.io and OCI registry publication remain separate.
 > Broker discovery remains bootstrap-relayed gossip, and BRK2 locality intent does not prove physical memory placement. macOS worker memory limits apply to guest linear memory, not total process RSS.
 
 ## 1. Scope and deployment components
