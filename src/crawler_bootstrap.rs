@@ -95,9 +95,10 @@ impl BootstrapManifest {
         for source in &self.sources {
             if source.id.is_empty()
                 || source.id.len() > 128
-                || !source.id.bytes().all(|byte| {
-                    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
-                })
+                || !source
+                    .id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
                 || !ids.insert(source.id.as_str())
             {
                 return Err(BootstrapManifestError::Invalid(
