@@ -4,11 +4,11 @@
 >
 > YuKKi-OS is a Rust platform for coordinating peers, streams, and sandboxed workloads. It supplies the control-plane and host-runtime pieces; compatible execution backends can be connected when a workload needs them.
 
-> **Latest published YuKKi-OS release:** [v6.26.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.26.0) · Published 2026-12-04 UTC. The GitHub Release provides source archives and has no manually attached binary assets; crates.io and OCI registry publication are separate.
+> **Latest published YuKKi-OS release:** [v6.27.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.27.0) · Published 2026-12-05 UTC. The GitHub Release provides source archives and has no manually attached binary assets; crates.io and OCI registry publication are separate.
 >
-> **Paired broker release:** [Overhauled v1.15.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.15.0) · Published 2026-12-04 UTC. The distributed coordinator is part of the v1.16.0 candidate, not retroactively included in v1.15.0.
+> **Paired broker release:** [Overhauled v1.16.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.16.0) · Published 2026-12-05 UTC. Both published source releases include the `crawl-fabric/1` distributed crawler integration.
 >
-> **v6.27.0 candidate:** adds opt-in local and multi-host crawler workers, worker-local YCE1 processing via `--execute-wasm`, and the paired Overhauled `crawl-fabric/1` coordinator. Tag, GitHub Release, registry and container-image publication remain separate.
+> **v6.27.0 release:** includes opt-in local and multi-host crawler workers, worker-local YCE1 processing via `--execute-wasm`, and interoperability with the paired Overhauled coordinator. Registry and container-image publication remain separate.
 
 YuKKi-OS brings together authenticated peer networking, workload coordination, bounded stream processing, WebAssembly execution, spatial and multivariate data paths, and interoperability with the separate [Overhauled](https://github.com/rakshas-oss/overhauled) broker. It is a distributed systems platform—not just an MPMC microkernel.
 
@@ -86,10 +86,9 @@ See [crawler fabric](docs/WASM_CRAWLER.md), [worker containment](docs/WASM_WORKE
 The release tag is a source/version reference; it does not mean that prebuilt binaries or every workspace package are published to a registry. Check the relevant package metadata and [package distribution guide](docs/PACKAGING.md) before choosing an installation path. YuKKi-OS is intended for development, validation, and deployment work; obtain an independent security review appropriate to your threat model before production use.
 
 ## Current baseline
-- **Latest published YuKKi-OS release:** v6.26.0 (2026-12-04 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.26.0). The paired broker release is [Overhauled v1.15.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.15.0).
-- **Current release candidate:** v6.27.0 metadata is prepared for distributed crawler workers; see [versioning](docs/VERSIONING.md) and [release notes](docs/CHANGELOG.md).
-- **Release assets:** v6.26.0 has no manually attached binary assets; GitHub source archives are available.
-- **Release metadata:** the v6.27.0 candidate synchronizes root Cargo, Cargo.lock package and Docker OCI metadata; this does not imply crates.io or GHCR publication.
+- **Latest published YuKKi-OS release:** v6.27.0 (2026-12-05 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.27.0). The paired broker release is [Overhauled v1.16.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.16.0).
+- **Release assets:** v6.27.0 has no manually attached binary assets; GitHub source archives are available.
+- **Release metadata:** root Cargo, Cargo.lock package and Docker OCI metadata are synchronized at 6.27.0; this does not imply crates.io or GHCR publication.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
@@ -99,13 +98,13 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 
 **Allocator-level memory verification:** Overhauled's generic BRK2 payload arena verifies placement on Linux (`move_pages`) and Windows/MSVC (`QueryWorkingSetEx`); macOS uses `mmap`/`mincore` for residency snapshots only and never claims NUMA locality. YuKKi-OS crawler buffers are separate: Windows verifies each touched page against its advisory node hint, while macOS reports resident-page evidence. Neither allocator places Wasmtime guest memory or caller-owned datasets. See [platform support](docs/PLATFORM_SUPPORT.md), [crawler page memory](docs/CRAWLER_PLATFORM_PAGE_MEMORY.md), and [BRK2 locality placement](docs/BRK2_LOCALITY_PLACEMENT_V1.md).
 
-## What's new in v6.27.0 (tag preparation; tag/release pending)
+## What's new in v6.27.0 (published 2026-12-05 UTC)
 
 - **Distributed crawler frontier:** add opt-in local and multi-host worker scheduling through Overhauled's TLS 1.3 mTLS `crawl-fabric/1` coordinator.
 - **Worker-side WASM processing:** Frontier workers can opt into `--execute-wasm`; one shared YCE1 context keeps run, concurrency and output ceilings shared per YuKKi process while page bytes and outputs stay local.
 - **Bounded retries and ownership:** retain URL allowlists, DNS pinning, robots policy, page and node-level byte limits, fenced leases and bounded admission. Lease expiry can lead to at-least-once processing, so side-effecting processors must be idempotent.
 - **Compatibility:** no BRK1/BRK2, NXR1, MED1, YKMC or WSM1 wire identity changes. The default single-worker crawler path is unchanged.
-- **Release boundary:** v6.27.0 is a candidate only; tagging, GitHub Release, crates.io and OCI publication remain separate.
+- **Release boundary:** v6.27.0 is published as a GitHub source release; crates.io and OCI image publication remain separate.
 
 ## What's new in v6.26.0 (published 2026-12-04 UTC)
 
@@ -226,7 +225,7 @@ PR #168 merged to main at 2869a8baf9f1dd878b492b9c78fd1ca2562d2a0d as part of th
 
 ## Package distribution
 
-The latest published GitHub source release is [v6.26.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.26.0). The release source includes root Cargo/Cargo.lock and OCI metadata at 6.26.0; this does not by itself publish the crate to crates.io or an image to GHCR. Use a crates.io dependency only after that exact version is visible in the registry. See [package distribution and publishing](docs/PACKAGING.md) for source installation, package validation, and publisher setup.
+The latest published GitHub source release is [v6.27.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.27.0). The release source includes root Cargo/Cargo.lock and OCI metadata at 6.27.0; this does not by itself publish the crate to crates.io or an image to GHCR. Use a crates.io dependency only after that exact version is visible in the registry. See [package distribution and publishing](docs/PACKAGING.md) for source installation, package validation, and publisher setup.
 
 ## Security and hardening notes
 
@@ -459,7 +458,7 @@ The native node and browser runtime support Windows/MSVC; the browser uses Micro
 The repository ships a Dockerfile that builds and embeds `yukki_core_node`.
 
 ```bash
-docker build -t yukkios:6.19.0 .
+docker build -t yukkios:6.27.0 .
 ```
 
 Current limitation: no built-in TLS termination for peer or broker links.
