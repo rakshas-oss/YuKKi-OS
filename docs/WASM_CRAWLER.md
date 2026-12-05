@@ -137,6 +137,15 @@ The CLI exposes these opt-in switches:
 - `--frontier-seed-only` to seed the shared frontier without starting workers
 - `--frontier-worker-only` to work a frontier seeded by another process
 
+A worker invocation can opt into local YCE1 processing with
+\`--execute-wasm\`. The selected processor is compiled on that YuKKi node and
+runs after a successful fetch, against that page's bounded raw HTML bytes.
+Neither the page nor processor output is sent to Overhauled. Every worker that
+should process pages must be given the same approved processor artifact and
+matching execution settings; each node reports the processor SHA-256 in its
+page records. The seeder should omit \`--execute-wasm\`: processing is a worker
+responsibility.
+
 A worker invocation is:
 
 ~~~sh
@@ -147,7 +156,10 @@ cargo run --release --bin yukki_crawl -- \
   --coordinator-identity node-01-client.pem \
   --coordinator-ca frontier-server-ca.pem \
   --tenant tenant-a --worker-id node-01 \
-  --fabric-workers 8 --concurrency 8 --delay-ms 500
+  --fabric-workers 8 --concurrency 8 --delay-ms 500 \
+  --execute-wasm processors/normalize.wasm \
+  --execution-output-dir crawl-execution-output \
+  --execution-fuel 10000000
 ~~~
 
 Run additional processes on other machines with their own mTLS identity. Use
@@ -174,8 +186,13 @@ default local crawler path has none of this control-plane overhead.
 
 The current remote frontier is in-memory. A coordinator restart loses pending
 URLs and deduplication state; workers should reseed after restart. This is not
-a crash-durable crawl queue. The current frontier mode also cannot be combined
-with the CLI's `--execute-wasm` per-page processor. See Overhauled's
+a crash-durable crawl queue. Frontier leases may be reassigned after expiry,
+so page processing is at-least-once rather than exactly-once; processors should
+be deterministic or tolerate repeated input. Output remains in each worker's
+configured local sink. The YCE1 ceilings (1,024 runs, four concurrent
+instances, and 64 MiB aggregate output) are shared among sibling tasks within
+one worker process, but are not cluster-wide totals. Each additional worker
+process has its own budgets. See Overhauled's
 [frontier service contract](https://github.com/rakshas-oss/overhauled/blob/main/docs/CRAWL_FRONTIER.md)
 for build, TLS identity and daemon configuration.
 

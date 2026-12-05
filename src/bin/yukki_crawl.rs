@@ -10,7 +10,10 @@ use std::{
 use uuid::Uuid;
 
 use yukkios::{
-    crawler::{merge_crawl_reports, Crawler, CrawlerConfig, CrawlerExecutionOutputSink},
+    crawler::{
+        merge_crawl_reports, Crawler, CrawlerConfig, CrawlerExecutionOutputSink,
+        CrawlerPageProcessor,
+    },
     crawler_bootstrap::BootstrapManifest,
     crawler_data_exec::{CrawlerDataExecutor, DEFAULT_DATA_EXEC_FUEL},
     CrawlFabricConfig, CrawlFrontierApi, CrawlerFabric, OverhauledCrawlFrontierClient,
@@ -69,7 +72,7 @@ fn usage() {
            --allow-domain DOMAIN       Allowed DNS domain/subdomains (repeatable)\n\
            --wasm FILE                 Compiled crawler-wasm extractor guest (.wasm)\n\
            --output FILE               JSON report path (default crawl-report.json)\n\
-           --execute-wasm FILE         Explicitly run this processor on each fetched page\n\
+           --execute-wasm FILE         Run this processor on fetched pages (including Frontier workers)\n\
            --execution-output-dir DIR  Store processor results (default crawler-execution-output)\n\
            --execution-fuel N          Fuel per page (default 10000000; max 1000000000)\n\
            --max-pages N               Maximum attempted pages (default 100)\n\
@@ -267,6 +270,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if frontier_seed_only && fabric_workers.is_some() {
         return Err("--frontier-seed-only does not start workers; omit --fabric-workers".into());
     }
+    if frontier_seed_only && execute_wasm_path.is_some() {
+        return Err(
+            "--execute-wasm is a worker-side stage; supply it to worker invocations, not --frontier-seed-only"
+                .into(),
+        );
+    }
     if seeds.is_empty() && !frontier_worker_only {
         return Err(
             "at least one --seed URL is required unless --frontier-worker-only is used".into(),
@@ -282,10 +291,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             return Err("--fabric-workers cannot exceed --concurrency; avoid leasing pages faster than this node can fetch them".into());
         }
     }
-    if (fabric_workers.is_some() || remote_requested) && execute_wasm_path.is_some() {
-        return Err("frontier mode cannot yet be combined with --execute-wasm".into());
-    }
-
     if discover_registered_sources {
         let bootstrap = crawler
             .discover_registered_sources(manifest.as_ref().expect("manifest option was validated"))
@@ -362,34 +367,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
-    let report = if let Some(processor_path) = execute_wasm_path {
+    let selected_processor = if let Some(processor_path) = execute_wasm_path {
         let processor_wasm = fs::read(&processor_path)?;
         let processor = CrawlerDataExecutor::from_bytes(&processor_wasm, execution_fuel)?;
-        let processor_sha256 = processor.module_sha256().to_string();
-        let output_sink = Arc::new(DirectoryOutputSink::new(&execution_output_dir)?);
-        let report = crawler
-            .crawl_with_processor(&seeds, processor, output_sink)
-            .await?;
-        let executions = report
-            .records
-            .iter()
-            .filter_map(|record| record.execution.as_ref())
-            .collect::<Vec<_>>();
-        let succeeded = executions
-            .iter()
-            .filter(|execution| execution.output_reference.is_some() && execution.error.is_none())
-            .count();
-        let failed = executions.len().saturating_sub(succeeded);
-        println!(
-            "Processor complete: sha256={} runs={} succeeded={} failed={} output_dir={}",
-            processor_sha256,
-            executions.len(),
-            succeeded,
-            failed,
-            execution_output_dir
-        );
-        report
-    } else if remote_requested {
+        let output_sink: Arc<dyn CrawlerExecutionOutputSink> =
+            Arc::new(DirectoryOutputSink::new(&execution_output_dir)?);
+        Some((
+            CrawlerPageProcessor::new(processor, output_sink),
+            processor_path,
+        ))
+    } else {
+        None
+    };
+
+    let report = if remote_requested {
         let workers = fabric_workers.unwrap_or(config.max_concurrency);
         let frontier = remote_frontier
             .as_ref()
@@ -406,15 +397,30 @@ async fn main() -> Result<(), Box<dyn Error>> {
             let page_budget = process_page_budget.clone();
             let id = worker_id.clone().expect("validated remote config");
             let process_page_limit = config.max_pages;
+            let processor = selected_processor
+                .as_ref()
+                .map(|(processor, _)| processor.clone());
             tasks.spawn(async move {
-                worker
-                    .crawl_with_fabric_budget(
-                        remote_frontier.as_ref(),
-                        &id,
-                        process_page_limit,
-                        page_budget,
-                    )
-                    .await
+                if let Some(processor) = processor {
+                    worker
+                        .crawl_with_fabric_processor_budget(
+                            remote_frontier.as_ref(),
+                            &id,
+                            process_page_limit,
+                            page_budget,
+                            processor,
+                        )
+                        .await
+                } else {
+                    worker
+                        .crawl_with_fabric_budget(
+                            remote_frontier.as_ref(),
+                            &id,
+                            process_page_limit,
+                            page_budget,
+                        )
+                        .await
+                }
             });
         }
         let mut reports = Vec::with_capacity(workers);
@@ -447,15 +453,30 @@ async fn main() -> Result<(), Box<dyn Error>> {
             let page_budget = process_page_budget.clone();
             let worker_id = format!("yukki-local-{index}");
             let process_page_limit = config.max_pages;
+            let processor = selected_processor
+                .as_ref()
+                .map(|(processor, _)| processor.clone());
             tasks.spawn(async move {
-                worker
-                    .crawl_with_fabric_budget(
-                        &frontier,
-                        &worker_id,
-                        process_page_limit,
-                        page_budget,
-                    )
-                    .await
+                if let Some(processor) = processor {
+                    worker
+                        .crawl_with_fabric_processor_budget(
+                            &frontier,
+                            &worker_id,
+                            process_page_limit,
+                            page_budget,
+                            processor,
+                        )
+                        .await
+                } else {
+                    worker
+                        .crawl_with_fabric_budget(
+                            &frontier,
+                            &worker_id,
+                            process_page_limit,
+                            page_budget,
+                        )
+                        .await
+                }
             });
         }
         let mut reports = Vec::with_capacity(workers);
@@ -473,9 +494,35 @@ async fn main() -> Result<(), Box<dyn Error>> {
             snapshot.downloaded_bytes
         );
         merge_crawl_reports(reports)
+    } else if let Some((processor, _)) = selected_processor.as_ref() {
+        crawler
+            .crawl_with_processor_context(&seeds, processor.clone())
+            .await?
     } else {
         crawler.crawl(&seeds).await?
     };
+
+    if let Some((processor, processor_path)) = selected_processor.as_ref() {
+        let executions = report
+            .records
+            .iter()
+            .filter_map(|record| record.execution.as_ref())
+            .collect::<Vec<_>>();
+        let succeeded = executions
+            .iter()
+            .filter(|execution| execution.output_reference.is_some() && execution.error.is_none())
+            .count();
+        let failed = executions.len().saturating_sub(succeeded);
+        println!(
+            "Processor complete: sha256={} runs={} succeeded={} failed={} output_dir={}",
+            processor.module_sha256(),
+            executions.len(),
+            succeeded,
+            failed,
+            execution_output_dir
+        );
+        eprintln!("Processor artifact: {}", processor_path.display());
+    }
 
     let serialized = serde_json::to_vec_pretty(&report)?;
     fs::write(&output, serialized)?;

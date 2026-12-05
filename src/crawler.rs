@@ -229,6 +229,37 @@ struct CrawlerExecution {
     slots: Arc<Semaphore>,
 }
 
+/// A reusable, operator-selected YCE1 processing stage.
+///
+/// Clone this value across sibling crawler workers so run, output and
+/// concurrent-execution budgets remain shared within the worker process.
+#[derive(Clone)]
+pub struct CrawlerPageProcessor {
+    execution: Arc<CrawlerExecution>,
+}
+
+impl CrawlerPageProcessor {
+    pub fn new(
+        processor: CrawlerDataExecutor,
+        output_sink: Arc<dyn CrawlerExecutionOutputSink>,
+    ) -> Self {
+        Self {
+            execution: Arc::new(CrawlerExecution {
+                processor: Arc::new(processor),
+                output_sink,
+                output_budget: Arc::new(AtomicUsize::new(0)),
+                run_budget: Arc::new(AtomicUsize::new(0)),
+                slots: Arc::new(Semaphore::new(MAX_CRAWLER_PROCESSOR_CONCURRENCY)),
+            }),
+        }
+    }
+
+    /// SHA-256 of the exact operator-selected processor artifact.
+    pub fn module_sha256(&self) -> &str {
+        self.execution.processor.module_sha256()
+    }
+}
+
 struct AbortTaskOnDrop(tokio::task::JoinHandle<()>);
 
 impl Drop for AbortTaskOnDrop {
@@ -550,14 +581,21 @@ impl Crawler {
         processor: CrawlerDataExecutor,
         output_sink: Arc<dyn CrawlerExecutionOutputSink>,
     ) -> Result<CrawlReport, CrawlerError> {
-        let execution = Arc::new(CrawlerExecution {
-            processor: Arc::new(processor),
-            output_sink,
-            output_budget: Arc::new(AtomicUsize::new(0)),
-            run_budget: Arc::new(AtomicUsize::new(0)),
-            slots: Arc::new(Semaphore::new(MAX_CRAWLER_PROCESSOR_CONCURRENCY)),
-        });
-        self.crawl_inner(seeds, Some(execution), None, true, None, None)
+        self.crawl_with_processor_context(
+            seeds,
+            CrawlerPageProcessor::new(processor, output_sink),
+        )
+        .await
+    }
+
+    /// Crawl with a reusable processor context so sibling worker tasks share
+    /// execution budgets rather than creating one set of limits per task.
+    pub async fn crawl_with_processor_context(
+        &self,
+        seeds: &[String],
+        processor: CrawlerPageProcessor,
+    ) -> Result<CrawlReport, CrawlerError> {
+        self.crawl_inner(seeds, Some(processor.execution), None, true, None, None)
             .await
     }
 
@@ -591,6 +629,46 @@ impl Crawler {
         worker_id: &str,
         max_pages: usize,
         process_page_budget: Arc<AtomicUsize>,
+    ) -> Result<CrawlReport, CrawlerError> {
+        self.crawl_with_fabric_execution(
+            fabric,
+            worker_id,
+            max_pages,
+            process_page_budget,
+            None,
+        )
+        .await
+    }
+
+    /// Run a Frontier worker with an operator-selected YCE1 processor.
+    /// Sibling tasks receive clones of one context and share its budgets.
+    pub async fn crawl_with_fabric_processor_budget<
+        F: CrawlFrontierApi + Clone + 'static,
+    >(
+        &self,
+        fabric: &F,
+        worker_id: &str,
+        max_pages: usize,
+        process_page_budget: Arc<AtomicUsize>,
+        processor: CrawlerPageProcessor,
+    ) -> Result<CrawlReport, CrawlerError> {
+        self.crawl_with_fabric_execution(
+            fabric,
+            worker_id,
+            max_pages,
+            process_page_budget,
+            Some(processor.execution),
+        )
+        .await
+    }
+
+    async fn crawl_with_fabric_execution<F: CrawlFrontierApi + Clone + 'static>(
+        &self,
+        fabric: &F,
+        worker_id: &str,
+        max_pages: usize,
+        process_page_budget: Arc<AtomicUsize>,
+        execution: Option<Arc<CrawlerExecution>>,
     ) -> Result<CrawlReport, CrawlerError> {
         if max_pages == 0 || max_pages > 10_000 {
             return Err(CrawlerError::InvalidConfig(
@@ -640,7 +718,7 @@ impl Crawler {
             let report = self
                 .crawl_inner(
                     std::slice::from_ref(&lease.url),
-                    None,
+                    execution.clone(),
                     None,
                     false,
                     Some(shared_budget.clone()),
@@ -1771,6 +1849,37 @@ mod tests {
         assert_eq!(captured.input_sha256, input_sha256);
         assert_eq!(captured.output_sha256, execution.output_sha256.unwrap());
         assert_eq!(u64::from_le_bytes(captured.output.try_into().unwrap()), 18);
+    }
+
+    #[test]
+    fn processor_context_clones_share_all_worker_process_budgets() {
+        let wasm = wat::parse_str(include_str!(
+            "../examples/crawler-processors/byte-count.wat"
+        ))
+        .unwrap();
+        let executor = CrawlerDataExecutor::with_defaults(&wasm).unwrap();
+        let sink = Arc::new(CapturingOutputSink::default());
+        let processor = CrawlerPageProcessor::new(executor, sink);
+        let sibling = processor.clone();
+
+        assert!(Arc::ptr_eq(&processor.execution, &sibling.execution));
+        assert!(Arc::ptr_eq(
+            &processor.execution.run_budget,
+            &sibling.execution.run_budget
+        ));
+        assert!(Arc::ptr_eq(
+            &processor.execution.output_budget,
+            &sibling.execution.output_budget
+        ));
+        assert!(Arc::ptr_eq(
+            &processor.execution.slots,
+            &sibling.execution.slots
+        ));
+        assert_eq!(processor.module_sha256(), sibling.module_sha256());
+        assert_eq!(
+            processor.execution.slots.available_permits(),
+            MAX_CRAWLER_PROCESSOR_CONCURRENCY
+        );
     }
 
     #[test]
