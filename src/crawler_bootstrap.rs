@@ -63,7 +63,6 @@ pub struct BootstrapDiscovery {
     pub feeds: Vec<String>,
 }
 
-
 pub const MAX_DISCOVERY_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_DISCOVERY_TOTAL_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_DISCOVERY_CANDIDATES: usize = 10_000;
@@ -140,14 +139,11 @@ pub fn parse_discovery_xml(bytes: &[u8]) -> Result<Vec<String>, BootstrapParseEr
                 let local = name.rsplit(':').next().unwrap_or(name).to_ascii_lowercase();
                 if local == "link" {
                     for attribute in element.attributes().with_checks(true) {
-                        let attribute = attribute.map_err(|error| {
-                            BootstrapParseError::Malformed(error.to_string())
-                        })?;
+                        let attribute = attribute
+                            .map_err(|error| BootstrapParseError::Malformed(error.to_string()))?;
                         if attribute.key.local_name().as_ref() == "href" {
                             let href = quick_xml::escape::unescape(attribute.value.as_ref())
-                                .map_err(|error| {
-                                    BootstrapParseError::Malformed(error.to_string())
-                                })?
+                                .map_err(|error| BootstrapParseError::Malformed(error.to_string()))?
                                 .trim()
                                 .to_string();
                             push_candidate(&mut candidates, &mut seen, href)?;
@@ -472,7 +468,6 @@ mod tests {
         .unwrap()
     }
 
-
     #[test]
     fn parses_sitemap_loc_entries_and_deduplicates() {
         let xml = br#"<?xml version="1.0"?>
@@ -531,7 +526,10 @@ mod tests {
             parse_discovery_xml(&vec![b' '; MAX_DISCOVERY_RESPONSE_BYTES + 1]),
             Err(BootstrapParseError::TooLarge)
         ));
-        let long_url = format!("https://data.example.org/{}", "a".repeat(MAX_BOOTSTRAP_URL_BYTES));
+        let long_url = format!(
+            "https://data.example.org/{}",
+            "a".repeat(MAX_BOOTSTRAP_URL_BYTES)
+        );
         let xml = format!("<urlset><url><loc>{long_url}</loc></url></urlset>");
         assert!(parse_discovery_xml(xml.as_bytes()).is_err());
     }
