@@ -323,7 +323,6 @@ impl Crawler {
         self.normalize_url(url).map(|url| url.to_string())
     }
 
-
     /// Fetch explicitly registered sitemap/feed endpoints through the same
     /// pinned-DNS, robots-aware, redirect-free HTTP path used by page fetches.
     /// Discovery is an explicit bootstrap operation; ordinary `crawl()` does
@@ -390,12 +389,6 @@ impl Crawler {
                         continue;
                     }
                 };
-                /* DISCOVERY_FETCH_RESULT */
-                let body = match Ok::<Vec<u8>, String>(body) {
-                    Ok(body) => body,
-                    Ok(body) => body,
-                    Err(_) => unreachable!("the response was checked above"),
-                };
                 let candidates = match parse_discovery_xml(&body) {
                     Ok(candidates) => candidates,
                     Err(_) => {
@@ -432,8 +425,7 @@ impl Crawler {
                         }
                     };
                     if seen.insert(canonical.clone()) {
-                        if report.seed_urls.len() >= MAX_DISCOVERY_CANDIDATES
-                        {
+                        if report.seed_urls.len() >= MAX_DISCOVERY_CANDIDATES {
                             report.candidates_rejected =
                                 report.candidates_rejected.saturating_add(1);
                             continue;
