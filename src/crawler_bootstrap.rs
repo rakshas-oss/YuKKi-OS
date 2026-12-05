@@ -454,6 +454,70 @@ mod tests {
         .unwrap()
     }
 
+
+    #[test]
+    fn parses_sitemap_loc_entries_and_deduplicates() {
+        let xml = br#"<?xml version="1.0"?>
+            <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+              <url><loc>https://data.example.org/a</loc></url>
+              <url><loc>https://data.example.org/b?x=1&amp;y=2</loc></url>
+              <url><loc>https://data.example.org/a</loc></url>
+            </urlset>"#;
+        assert_eq!(
+            parse_discovery_xml(xml).unwrap(),
+            vec![
+                "https://data.example.org/a",
+                "https://data.example.org/b?x=1&y=2"
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_rss_text_links_and_atom_href_links() {
+        let rss = br#"<rss><channel><item><link>https://data.example.org/item/1</link></item></channel></rss>"#;
+        assert_eq!(
+            parse_discovery_xml(rss).unwrap(),
+            vec!["https://data.example.org/item/1"]
+        );
+
+        let atom = br#"<feed xmlns="http://www.w3.org/2005/Atom"><entry><link rel="alternate" href="https://data.example.org/item/2?x=1&amp;y=2"/></entry></feed>"#;
+        assert_eq!(
+            parse_discovery_xml(atom).unwrap(),
+            vec!["https://data.example.org/item/2?x=1&y=2"]
+        );
+    }
+
+    #[test]
+    fn rejects_dtd_entities_malformed_and_deep_xml() {
+        let dtd = br#"<!DOCTYPE rss [<!ENTITY x SYSTEM "file:///etc/passwd">]><rss>&x;</rss>"#;
+        assert!(matches!(
+            parse_discovery_xml(dtd),
+            Err(BootstrapParseError::DoctypeForbidden)
+        ));
+        assert!(parse_discovery_xml(b"<rss><channel>").is_err());
+
+        let deep = format!(
+            "{}<loc>https://data.example.org/a</loc>{}",
+            "<a>".repeat(MAX_XML_DEPTH + 1),
+            "</a>".repeat(MAX_XML_DEPTH + 1)
+        );
+        assert!(matches!(
+            parse_discovery_xml(deep.as_bytes()),
+            Err(BootstrapParseError::TooDeep)
+        ));
+    }
+
+    #[test]
+    fn rejects_oversized_xml_and_candidate_url() {
+        assert!(matches!(
+            parse_discovery_xml(&vec![b' '; MAX_DISCOVERY_RESPONSE_BYTES + 1]),
+            Err(BootstrapParseError::TooLarge)
+        ));
+        let long_url = format!("https://data.example.org/{}", "a".repeat(MAX_BOOTSTRAP_URL_BYTES));
+        let xml = format!("<urlset><url><loc>{long_url}</loc></url></urlset>");
+        assert!(parse_discovery_xml(xml.as_bytes()).is_err());
+    }
+
     #[test]
     fn manifest_seeds_and_domains_are_deterministic() {
         let value = manifest();
