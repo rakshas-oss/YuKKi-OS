@@ -5,6 +5,7 @@
 //! placed in the manifest. Every URL is still normalized by `Crawler` before
 //! admission and fetched through the crawler's normal DNS/robots/redirect policy.
 
+use quick_xml::{events::Event, reader::Reader};
 use serde::Deserialize;
 use std::{collections::HashSet, fs, path::Path};
 use thiserror::Error;
@@ -60,6 +61,181 @@ pub struct BootstrapDiscovery {
     pub sitemaps: Vec<String>,
     #[serde(default)]
     pub feeds: Vec<String>,
+}
+
+
+pub const MAX_DISCOVERY_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_DISCOVERY_TOTAL_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_DISCOVERY_CANDIDATES: usize = 10_000;
+pub const MAX_XML_DEPTH: usize = 32;
+pub const MAX_XML_EVENTS: usize = 200_000;
+
+#[derive(Debug, thiserror::Error)]
+pub enum BootstrapParseError {
+    #[error("XML document exceeds the 2 MiB response limit")]
+    TooLarge,
+    #[error("XML document contains a DTD; DTDs and entities are disabled")]
+    DoctypeForbidden,
+    #[error("XML nesting exceeds the maximum depth of {MAX_XML_DEPTH}")]
+    TooDeep,
+    #[error("XML event count exceeds the maximum of {MAX_XML_EVENTS}")]
+    TooManyEvents,
+    #[error("XML contains too many candidate URLs (maximum {MAX_DISCOVERY_CANDIDATES})")]
+    TooManyCandidates,
+    #[error("malformed or unsupported XML: {0}")]
+    Malformed(String),
+}
+
+/// Extract sitemap <loc>, RSS <link> text, and Atom <link href="..."> values.
+/// The parser never resolves DTDs or external entities and rejects all DTDs.
+pub fn parse_discovery_xml(bytes: &[u8]) -> Result<Vec<String>, BootstrapParseError> {
+    if bytes.len() > MAX_DISCOVERY_RESPONSE_BYTES {
+        return Err(BootstrapParseError::TooLarge);
+    }
+
+    let mut reader = Reader::from_reader(bytes);
+    reader.config_mut().trim_text(true);
+    let mut buffer = Vec::new();
+    let mut depth = 0usize;
+    let mut event_count = 0usize;
+    let mut capture: Option<(String, usize, String)> = None;
+    let mut candidates = Vec::new();
+    let mut seen = HashSet::new();
+
+    loop {
+        buffer.clear();
+        event_count = event_count.saturating_add(1);
+        if event_count > MAX_XML_EVENTS {
+            return Err(BootstrapParseError::TooManyEvents);
+        }
+
+        let event = reader
+            .read_event_into(&mut buffer)
+            .map_err(|error| BootstrapParseError::Malformed(error.to_string()))?;
+        match event {
+            Event::Eof => break,
+            Event::DocType(_) => return Err(BootstrapParseError::DoctypeForbidden),
+            Event::Start(element) => {
+                depth = depth.saturating_add(1);
+                if depth > MAX_XML_DEPTH {
+                    return Err(BootstrapParseError::TooDeep);
+                }
+                let tag = element.local_name();
+                let name = tag.as_ref();
+                let local = name.rsplit(':').next().unwrap_or(name).to_ascii_lowercase();
+                if local == "link" {
+                    for attribute in element.attributes().with_checks(true) {
+                        let attribute = attribute.map_err(|error| {
+                            BootstrapParseError::Malformed(error.to_string())
+                        })?;
+                        if attribute.key.local_name().as_ref() == "href" {
+                            let href = quick_xml::escape::unescape(attribute.value.as_ref())
+                                .map_err(|error| {
+                                    BootstrapParseError::Malformed(error.to_string())
+                                })?
+                                .trim()
+                                .to_string();
+                            push_candidate(&mut candidates, &mut seen, href)?;
+                        }
+                    }
+                }
+                if local == "loc" || local == "link" {
+                    capture = Some((local, depth, String::new()));
+                }
+            }
+            Event::Empty(element) => {
+                let tag = element.local_name();
+                let name = tag.as_ref();
+                let local = name.rsplit(':').next().unwrap_or(name).to_ascii_lowercase();
+                if local == "link" {
+                    for attribute in element.attributes().with_checks(true) {
+                        let attribute = attribute.map_err(|error| {
+                            BootstrapParseError::Malformed(error.to_string())
+                        })?;
+                        if attribute.key.local_name().as_ref() == "href" {
+                            let href = quick_xml::escape::unescape(attribute.value.as_ref())
+                                .map_err(|error| {
+                                    BootstrapParseError::Malformed(error.to_string())
+                                })?
+                                .trim()
+                                .to_string();
+                            push_candidate(&mut candidates, &mut seen, href)?;
+                        }
+                    }
+                }
+            }
+            Event::Text(text) => {
+                if let Some((_, _, captured)) = capture.as_mut() {
+                    captured.push_str(
+                        &text
+                            .xml_content(quick_xml::encoding::XmlVersion::Implicit1_0)
+                            .into_owned(),
+                    );
+                    if captured.len() > MAX_BOOTSTRAP_URL_BYTES {
+                        return Err(BootstrapParseError::Malformed(
+                            "candidate URL exceeds 4096 bytes".into(),
+                        ));
+                    }
+                }
+            }
+            Event::CData(text) => {
+                if let Some((_, _, captured)) = capture.as_mut() {
+                    captured.push_str(text.as_ref());
+                    if captured.len() > MAX_BOOTSTRAP_URL_BYTES {
+                        return Err(BootstrapParseError::Malformed(
+                            "candidate URL exceeds 4096 bytes".into(),
+                        ));
+                    }
+                }
+            }
+            Event::End(element) => {
+                let tag = element.local_name();
+                let name = tag.as_ref();
+                let local = name.rsplit(':').next().unwrap_or(name).to_ascii_lowercase();
+                if capture
+                    .as_ref()
+                    .is_some_and(|(captured_name, captured_depth, _)| {
+                        captured_name == &local && *captured_depth == depth
+                    })
+                {
+                    if let Some((_, _, value)) = capture.take() {
+                        push_candidate(&mut candidates, &mut seen, value.trim().to_string())?;
+                    }
+                }
+                depth = depth.saturating_sub(1);
+            }
+            _ => {}
+        }
+    }
+
+    if depth != 0 || capture.is_some() {
+        return Err(BootstrapParseError::Malformed(
+            "XML document ended with unclosed elements".into(),
+        ));
+    }
+    Ok(candidates)
+}
+
+fn push_candidate(
+    candidates: &mut Vec<String>,
+    seen: &mut HashSet<String>,
+    value: String,
+) -> Result<(), BootstrapParseError> {
+    if value.is_empty() {
+        return Ok(());
+    }
+    if value.len() > MAX_BOOTSTRAP_URL_BYTES {
+        return Err(BootstrapParseError::Malformed(
+            "candidate URL exceeds 4096 bytes".into(),
+        ));
+    }
+    if seen.insert(value.clone()) {
+        if candidates.len() >= MAX_DISCOVERY_CANDIDATES {
+            return Err(BootstrapParseError::TooManyCandidates);
+        }
+        candidates.push(value);
+    }
+    Ok(())
 }
 
 impl BootstrapManifest {
