@@ -2,7 +2,28 @@
 
 ## Implementation status
 
-The manifest-only bootstrap path is implemented in `src/crawler_bootstrap.rs`
+The manifest-first path and opt-in registered sitemap/feed discovery are
+implemented in `src/crawler_bootstrap.rs` and `src/crawler.rs`. The CLI
+accepts `--seed-manifest FILE --discover-registered-sources`. Discovery stays
+off unless this explicit flag is provided. The manifest-only bootstrap path is
+available with `--seed-manifest FILE` alone.
+
+The parser accepts sitemap `<loc>`, RSS `<link>` text, and Atom `<link
+href="...">` entries. It uses a bounded pull parser, rejects DTDs, never
+resolves external entities, caps nesting at 32 and events at 200,000, and
+deduplicates candidate strings. Each response is capped at 2 MiB and the
+discovery pass at 8 MiB total. Candidate fan-out is capped at 10,000 URLs.
+
+Every endpoint is fetched by the crawler's existing request client and policy
+path: public-DNS validation and address pinning, robots checks, host pacing,
+configured request timeout, no proxy, and no redirects. Only XML/RSS/Atom
+content types are accepted. Relative links are resolved against the registered
+endpoint, then re-normalized through the crawler and restricted to domains
+declared by the manifest. Endpoint failures and parse failures are isolated;
+manifest seeds survive and remain the fallback. No automatic retry is issued
+during bootstrap, avoiding repeated load against a failing source.
+
+
 and exposed by `yukki_crawl --seed-manifest FILE`. It enforces the 1 MiB
 manifest limit, version 1 schema, 256-source limit, per-source allowlists,
 16 discovery-endpoint limit, URL bounds, unique source IDs, and credential-free
