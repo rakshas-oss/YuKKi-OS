@@ -340,6 +340,7 @@ impl Crawler {
             ..BootstrapDiscoveryReport::default()
         };
         let mut seen = report.seed_urls.iter().cloned().collect::<HashSet<_>>();
+        let discovery_started = Instant::now();
         let discovery_bytes = AtomicUsize::new(0);
         let discovery_byte_limit = MAX_DISCOVERY_TOTAL_BYTES.min(self.inner.config.max_total_bytes);
 
@@ -350,6 +351,10 @@ impl Crawler {
                 .iter()
                 .chain(source.discovery.feeds.iter())
             {
+                if discovery_started.elapsed() >= MAX_DISCOVERY_PASS_TIMEOUT {
+                    report.timed_out = true;
+                    break 'sources;
+                }
                 report.endpoints_attempted = report.endpoints_attempted.saturating_add(1);
                 let endpoint_url = match Url::parse(endpoint) {
                     Ok(url) => match self.normalize_url(url) {
