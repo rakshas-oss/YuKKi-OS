@@ -32,8 +32,8 @@ jobs:
           import tomllib
           with open("Cargo.lock", "rb") as handle:
               lock = tomllib.load(handle)
-          versions = {p["name"]: p["version"] for p in lock["package"] if p["name"] in {"wasmtime", "pin-project-lite", "url"}}
-          expected = {"wasmtime": "51.0.1", "pin-project-lite": "0.2.19", "url": "2.5.9"}
+          versions = {p["name"]: p["version"] for p in lock["package"] if p["name"] in {"wasmtime", "pin-project-lite", "url", "quick-xml"}}
+          expected = {"wasmtime": "51.0.1", "pin-project-lite": "0.2.19", "url": "2.5.9", "quick-xml": "0.42.0"}
           for name, version in expected.items():
               if versions.get(name) != version:
                   raise SystemExit(f"Expected {name} {version}, got {versions.get(name)}")
