@@ -244,7 +244,7 @@ impl CrawlPageAttemptReservation {
                 (current < maximum).then_some(current + 1)
             })
             .is_ok();
-        acquired.then_some(Self {
+        acquired.then(|| Self {
             budget,
             committed: false,
         })
