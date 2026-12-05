@@ -1,0 +1,315 @@
+//! Bounded, manifest-first bootstrap for an otherwise empty crawler dataspace.
+//!
+//! This module performs no network I/O. It parses operator-supplied source
+//! metadata and returns explicit seed URLs plus the domains that the operator
+//! placed in the manifest. Every URL is still normalized by `Crawler` before
+//! admission and fetched through the crawler's normal DNS/robots/redirect policy.
+
+use serde::Deserialize;
+use std::{collections::HashSet, fs, path::Path};
+use thiserror::Error;
+
+pub const MAX_BOOTSTRAP_MANIFEST_BYTES: usize = 1024 * 1024;
+pub const MAX_BOOTSTRAP_SOURCES: usize = 256;
+pub const MAX_DISCOVERY_ENDPOINTS_PER_SOURCE: usize = 16;
+pub const MAX_BOOTSTRAP_URL_BYTES: usize = 4096;
+pub const MAX_BOOTSTRAP_ALLOWED_DOMAINS: usize = 256;
+
+#[derive(Debug, Error)]
+pub enum BootstrapManifestError {
+    #[error("cannot read bootstrap manifest: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("bootstrap manifest exceeds the 1 MiB size limit")]
+    TooLarge,
+    #[error("invalid bootstrap manifest: {0}")]
+    Invalid(String),
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BootstrapManifest {
+    pub version: u32,
+    pub sources: Vec<BootstrapSource>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BootstrapSource {
+    pub id: String,
+    pub kind: BootstrapSourceKind,
+    pub url: String,
+    pub allowed_domains: Vec<String>,
+    #[serde(default)]
+    pub discovery: BootstrapDiscovery,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BootstrapSourceKind {
+    Web,
+    Sitemap,
+    Feed,
+    Api,
+    DatasetManifest,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BootstrapDiscovery {
+    #[serde(default)]
+    pub sitemaps: Vec<String>,
+    #[serde(default)]
+    pub feeds: Vec<String>,
+}
+
+impl BootstrapManifest {
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, BootstrapManifestError> {
+        let metadata = fs::metadata(path.as_ref())?;
+        if metadata.len() > MAX_BOOTSTRAP_MANIFEST_BYTES as u64 {
+            return Err(BootstrapManifestError::TooLarge);
+        }
+        let bytes = fs::read(path)?;
+        if bytes.len() > MAX_BOOTSTRAP_MANIFEST_BYTES {
+            return Err(BootstrapManifestError::TooLarge);
+        }
+        let manifest: Self = serde_json::from_slice(&bytes)
+            .map_err(|error| BootstrapManifestError::Invalid(error.to_string()))?;
+        manifest.validate()?;
+        Ok(manifest)
+    }
+
+    pub fn validate(&self) -> Result<(), BootstrapManifestError> {
+        if self.version != 1 {
+            return Err(BootstrapManifestError::Invalid(format!(
+                "unsupported version {}; expected 1",
+                self.version
+            )));
+        }
+        if self.sources.len() > MAX_BOOTSTRAP_SOURCES {
+            return Err(BootstrapManifestError::Invalid(format!(
+                "source count exceeds {MAX_BOOTSTRAP_SOURCES}"
+            )));
+        }
+
+        let mut ids = HashSet::with_capacity(self.sources.len());
+        for source in &self.sources {
+            if source.id.is_empty()
+                || source.id.len() > 128
+                || !source.id.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
+                })
+                || !ids.insert(source.id.as_str())
+            {
+                return Err(BootstrapManifestError::Invalid(
+                    "source IDs must be unique, non-empty, and contain only ASCII letters, digits, '.', '_' or '-'"
+                        .into(),
+                ));
+            }
+            if source.allowed_domains.is_empty()
+                || source.allowed_domains.len() > MAX_BOOTSTRAP_ALLOWED_DOMAINS
+            {
+                return Err(BootstrapManifestError::Invalid(format!(
+                    "source {} must declare 1..={MAX_BOOTSTRAP_ALLOWED_DOMAINS} allowed domains",
+                    source.id
+                )));
+            }
+            let domains = source
+                .allowed_domains
+                .iter()
+                .map(|domain| {
+                    domain
+                        .trim()
+                        .trim_start_matches('.')
+                        .trim_end_matches('.')
+                        .to_ascii_lowercase()
+                })
+                .collect::<Vec<_>>();
+            if domains.iter().any(|domain| {
+                domain.is_empty()
+                    || domain.len() > 253
+                    || domain.contains('/')
+                    || domain.contains(':')
+                    || domain.contains('*')
+                    || domain.contains(' ')
+            }) {
+                return Err(BootstrapManifestError::Invalid(format!(
+                    "source {} contains an invalid allowed domain",
+                    source.id
+                )));
+            }
+
+            validate_source_url(&source.url, &domains, &source.id)?;
+            let endpoint_count = source
+                .discovery
+                .sitemaps
+                .len()
+                .saturating_add(source.discovery.feeds.len());
+            if endpoint_count > MAX_DISCOVERY_ENDPOINTS_PER_SOURCE {
+                return Err(BootstrapManifestError::Invalid(format!(
+                    "source {} exceeds {MAX_DISCOVERY_ENDPOINTS_PER_SOURCE} discovery endpoints",
+                    source.id
+                )));
+            }
+            for endpoint in source
+                .discovery
+                .sitemaps
+                .iter()
+                .chain(source.discovery.feeds.iter())
+            {
+                validate_source_url(endpoint, &domains, &source.id)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn allowed_domains(&self) -> Vec<String> {
+        let mut domains = self
+            .sources
+            .iter()
+            .flat_map(|source| source.allowed_domains.iter())
+            .map(|domain| {
+                domain
+                    .trim()
+                    .trim_start_matches('.')
+                    .trim_end_matches('.')
+                    .to_ascii_lowercase()
+            })
+            .collect::<Vec<_>>();
+        domains.sort();
+        domains.dedup();
+        domains
+    }
+
+    /// The primary source URLs are manifest seeds. Discovery endpoints are
+    /// metadata only and are not accidentally enqueued as crawl-page seeds.
+    pub fn seed_urls(&self) -> Vec<String> {
+        let mut seen = HashSet::new();
+        self.sources
+            .iter()
+            .filter_map(|source| {
+                let url = source.url.trim().to_string();
+                seen.insert(url.clone()).then_some(url)
+            })
+            .collect()
+    }
+}
+
+fn validate_source_url(
+    value: &str,
+    allowed_domains: &[String],
+    source_id: &str,
+) -> Result<(), BootstrapManifestError> {
+    if value.is_empty() || value.len() > MAX_BOOTSTRAP_URL_BYTES {
+        return Err(BootstrapManifestError::Invalid(format!(
+            "source {source_id} has an empty or oversized URL"
+        )));
+    }
+    let url = reqwest::Url::parse(value).map_err(|_| {
+        BootstrapManifestError::Invalid(format!("source {source_id} has an invalid URL"))
+    })?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(BootstrapManifestError::Invalid(format!(
+            "source {source_id} URLs must be credential-free HTTP/HTTPS"
+        )));
+    }
+    let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+    if host.is_empty()
+        || !allowed_domains.iter().any(|domain| {
+            host == *domain
+                || host
+                    .strip_suffix(domain)
+                    .is_some_and(|prefix| prefix.ends_with('.'))
+        })
+    {
+        return Err(BootstrapManifestError::Invalid(format!(
+            "source {source_id} URL host is outside its own allowlist"
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest() -> BootstrapManifest {
+        serde_json::from_str(
+            r#"{
+                "version": 1,
+                "sources": [{
+                    "id": "observations",
+                    "kind": "feed",
+                    "url": "https://data.example.org/observations.xml",
+                    "allowed_domains": ["data.example.org"],
+                    "discovery": {
+                        "sitemaps": [],
+                        "feeds": ["https://data.example.org/observations.xml"]
+                    }
+                }]
+            }"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn manifest_seeds_and_domains_are_deterministic() {
+        let value = manifest();
+        value.validate().unwrap();
+        assert_eq!(
+            value.seed_urls(),
+            vec!["https://data.example.org/observations.xml"]
+        );
+        assert_eq!(value.allowed_domains(), vec!["data.example.org"]);
+    }
+
+    #[test]
+    fn empty_manifest_is_a_valid_empty_bootstrap_state() {
+        let value: BootstrapManifest =
+            serde_json::from_str(r#"{"version":1,"sources":[]}"#).unwrap();
+        value.validate().unwrap();
+        assert!(value.seed_urls().is_empty());
+        assert!(value.allowed_domains().is_empty());
+    }
+
+    #[test]
+    fn duplicate_source_ids_are_rejected() {
+        let mut value = manifest();
+        value.sources.push(value.sources[0].clone());
+        assert!(value.validate().is_err());
+    }
+
+    #[test]
+    fn cross_origin_discovery_endpoints_are_rejected() {
+        let mut value = manifest();
+        value.sources[0]
+            .discovery
+            .feeds
+            .push("https://other.example.net/feed.xml".into());
+        assert!(value.validate().is_err());
+    }
+
+    #[test]
+    fn unsupported_versions_and_excessive_discovery_are_rejected() {
+        let mut value = manifest();
+        value.version = 2;
+        assert!(value.validate().is_err());
+
+        let mut value = manifest();
+        value.sources[0].discovery.feeds = vec!["https://data.example.org/feed".into(); 17];
+        assert!(value.validate().is_err());
+    }
+
+    #[test]
+    fn credentials_and_non_http_schemes_are_rejected() {
+        let mut value = manifest();
+        value.sources[0].url = "https://user:secret@data.example.org/".into();
+        assert!(value.validate().is_err());
+
+        let mut value = manifest();
+        value.sources[0].url = "file:///etc/passwd".into();
+        assert!(value.validate().is_err());
+    }
+}
