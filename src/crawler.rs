@@ -239,15 +239,26 @@ struct CrawlPageAttemptReservation {
 
 impl CrawlPageAttemptReservation {
     fn try_acquire(budget: Arc<AtomicUsize>, maximum: usize) -> Option<Self> {
-        let acquired = budget
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
-                (current < maximum).then_some(current + 1)
-            })
-            .is_ok();
-        acquired.then(|| Self {
-            budget,
-            committed: false,
-        })
+        let mut current = budget.load(Ordering::Acquire);
+        loop {
+            if current >= maximum {
+                return None;
+            }
+            match budget.compare_exchange_weak(
+                current,
+                current + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    return Some(Self {
+                        budget,
+                        committed: false,
+                    });
+                }
+                Err(observed) => current = observed,
+            }
+        }
     }
 
     fn commit(&mut self) {
@@ -1496,8 +1507,11 @@ mod tests {
     fn shared_page_attempt_reservation_enforces_process_limit() {
         let budget = Arc::new(AtomicUsize::new(0));
         let first = CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).unwrap();
+        assert_eq!(budget.load(Ordering::Acquire), 1);
         let mut second = CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).unwrap();
-        assert!(CrawlPageAttemptReservation::try_acquire(budget.clone(), 2).is_none());
+        assert_eq!(budget.load(Ordering::Acquire), 2);
+        let rejected = CrawlPageAttemptReservation::try_acquire(budget.clone(), 2);
+        assert!(rejected.is_none());
         assert_eq!(budget.load(Ordering::Acquire), 2);
 
         drop(first);
