@@ -5,9 +5,9 @@
 
 use crate::{
     crawler_bootstrap::{
-        parse_discovery_xml, BootstrapDiscoveryReport, BootstrapManifest,
-        MAX_DISCOVERY_CANDIDATES, MAX_DISCOVERY_ENDPOINTS_PER_MANIFEST,
-        MAX_DISCOVERY_REQUEST_TIMEOUT, MAX_DISCOVERY_RESPONSE_BYTES, MAX_DISCOVERY_TOTAL_BYTES,
+        parse_discovery_xml, BootstrapDiscoveryReport, BootstrapManifest, MAX_DISCOVERY_CANDIDATES,
+        MAX_DISCOVERY_ENDPOINTS_PER_MANIFEST, MAX_DISCOVERY_REQUEST_TIMEOUT,
+        MAX_DISCOVERY_RESPONSE_BYTES, MAX_DISCOVERY_TOTAL_BYTES,
     },
     crawler_data_exec::CrawlerDataExecutor,
     crawler_fabric::{CrawlFabricError, CrawlFrontierApi},
@@ -355,8 +355,7 @@ impl Crawler {
                     Ok(url) => match self.normalize_url(url) {
                         Ok(url) => url,
                         Err(_) => {
-                            report.endpoint_failures =
-                                report.endpoint_failures.saturating_add(1);
+                            report.endpoint_failures = report.endpoint_failures.saturating_add(1);
                             continue;
                         }
                     },
@@ -384,8 +383,7 @@ impl Crawler {
                 {
                     Ok(Ok(body)) => body,
                     Ok(Err(_)) | Err(_) => {
-                        report.endpoint_failures =
-                            report.endpoint_failures.saturating_add(1);
+                        report.endpoint_failures = report.endpoint_failures.saturating_add(1);
                         continue;
                     }
                 };
@@ -412,8 +410,7 @@ impl Crawler {
                     };
                     let host = resolved.host_str().unwrap_or_default();
                     if !manifest.domain_is_registered(host) {
-                        report.candidates_rejected =
-                            report.candidates_rejected.saturating_add(1);
+                        report.candidates_rejected = report.candidates_rejected.saturating_add(1);
                         continue;
                     }
                     let canonical = match self.normalize_url(resolved) {
@@ -431,8 +428,7 @@ impl Crawler {
                             continue;
                         }
                         report.seed_urls.push(canonical);
-                        report.candidates_admitted =
-                            report.candidates_admitted.saturating_add(1);
+                        report.candidates_admitted = report.candidates_admitted.saturating_add(1);
                     } else {
                         report.duplicates = report.duplicates.saturating_add(1);
                     }
@@ -496,9 +492,7 @@ impl Crawler {
                 | "application/rdf+xml"
                 | "application/feed+xml"
         ) {
-            return Err(format!(
-                "unsupported discovery content type: {media_type}"
-            ));
+            return Err(format!("unsupported discovery content type: {media_type}"));
         }
         if response
             .content_length()
