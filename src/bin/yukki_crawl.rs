@@ -10,8 +10,8 @@ use std::{
 use uuid::Uuid;
 
 use yukkios::{
-    crawler_bootstrap::BootstrapManifest,
     crawler::{merge_crawl_reports, Crawler, CrawlerConfig, CrawlerExecutionOutputSink},
+    crawler_bootstrap::BootstrapManifest,
     crawler_data_exec::{CrawlerDataExecutor, DEFAULT_DATA_EXEC_FUEL},
     CrawlFabricConfig, CrawlFrontierApi, CrawlerFabric, OverhauledCrawlFrontierClient,
     OverhauledCrawlFrontierConfig,
@@ -184,7 +184,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
             let configured = domains
                 .iter()
                 .map(|domain| {
-                    domain.trim().trim_start_matches('.').trim_end_matches('.').to_ascii_lowercase()
+                    domain
+                        .trim()
+                        .trim_start_matches('.')
+                        .trim_end_matches('.')
+                        .to_ascii_lowercase()
                 })
                 .collect::<Vec<_>>();
             for domain in &manifest_domains {
@@ -205,7 +209,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     config.allowed_domains = domains;
     if manifest.is_some() && seeds.is_empty() && !frontier_worker_only {
-        println!("Bootstrap empty: manifest contains no source seeds; no network requests were made.");
+        println!(
+            "Bootstrap empty: manifest contains no source seeds; no network requests were made."
+        );
         return Ok(());
     }
     let wasm_path = match wasm_path {
