@@ -138,12 +138,12 @@ The CLI exposes these opt-in switches:
 - `--frontier-worker-only` to work a frontier seeded by another process
 
 A worker invocation can opt into local YCE1 processing with
-\`--execute-wasm\`. The selected processor is compiled on that YuKKi node and
+`--execute-wasm`. The selected processor is compiled on that YuKKi node and
 runs after a successful fetch, against that page's bounded raw HTML bytes.
 Neither the page nor processor output is sent to Overhauled. Every worker that
 should process pages must be given the same approved processor artifact and
 matching execution settings; each node reports the processor SHA-256 in its
-page records. The seeder should omit \`--execute-wasm\`: processing is a worker
+page records. The seeder should omit `--execute-wasm`: processing is a worker
 responsibility.
 
 A worker invocation is:

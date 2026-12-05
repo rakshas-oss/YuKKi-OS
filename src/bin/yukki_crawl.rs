@@ -222,6 +222,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "--discover-registered-sources cannot be used in frontier-worker-only mode".into(),
         );
     }
+    if frontier_seed_only && execute_wasm_path.is_some() {
+        return Err(
+            "--execute-wasm is a worker-side stage; supply it to worker invocations, not --frontier-seed-only"
+                .into(),
+        );
+    }
     config.allowed_domains = domains;
     if manifest.is_some() && seeds.is_empty() && !frontier_worker_only {
         println!(
@@ -269,12 +275,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     if frontier_seed_only && fabric_workers.is_some() {
         return Err("--frontier-seed-only does not start workers; omit --fabric-workers".into());
-    }
-    if frontier_seed_only && execute_wasm_path.is_some() {
-        return Err(
-            "--execute-wasm is a worker-side stage; supply it to worker invocations, not --frontier-seed-only"
-                .into(),
-        );
     }
     if seeds.is_empty() && !frontier_worker_only {
         return Err(
