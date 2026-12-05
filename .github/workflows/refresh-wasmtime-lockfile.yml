@@ -50,10 +50,7 @@ jobs:
       - name: Install cargo-audit
         run: cargo +1.98.1 install cargo-audit --locked
       - name: Audit all independently resolved dependency graphs
-        run: cargo +1.98.1 run --locked --manifest-path /dev/null 2>/dev/null || true
-      - name: Run RustSec audit
         run: |
-          cargo +1.98.1 install cargo-audit --locked
           for lockfile in Cargo.lock guest-worker/Cargo.lock browser-wasm/Cargo.lock crawler-wasm/Cargo.lock; do
             test -f "$lockfile"
             cargo +1.98.1 audit --file "$lockfile" --deny warnings
