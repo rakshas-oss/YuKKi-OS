@@ -6,7 +6,8 @@
 use crate::{
     crawler_bootstrap::{
         parse_discovery_xml, BootstrapDiscoveryReport, BootstrapManifest,
-        MAX_DISCOVERY_RESPONSE_BYTES, MAX_DISCOVERY_TOTAL_BYTES,
+        MAX_DISCOVERY_CANDIDATES, MAX_DISCOVERY_ENDPOINTS_PER_MANIFEST,
+        MAX_DISCOVERY_REQUEST_TIMEOUT, MAX_DISCOVERY_RESPONSE_BYTES, MAX_DISCOVERY_TOTAL_BYTES,
     },
     crawler_data_exec::CrawlerDataExecutor,
     crawler_fabric::{CrawlFabricError, CrawlFrontierApi},
@@ -341,8 +342,9 @@ impl Crawler {
         };
         let mut seen = report.seed_urls.iter().cloned().collect::<HashSet<_>>();
         let discovery_bytes = AtomicUsize::new(0);
+        let discovery_byte_limit = MAX_DISCOVERY_TOTAL_BYTES.min(self.inner.config.max_total_bytes);
 
-        for source in &manifest.sources {
+        'sources: for source in &manifest.sources {
             for endpoint in source
                 .discovery
                 .sitemaps
@@ -365,18 +367,34 @@ impl Crawler {
                     }
                 };
 
-                let body = match self
-                    .fetch_discovery_document(&endpoint_url, &discovery_bytes)
-                    .await
+                if report.endpoints_attempted > MAX_DISCOVERY_ENDPOINTS_PER_MANIFEST
+                    || report.candidates_seen >= MAX_DISCOVERY_CANDIDATES
+                    || discovery_bytes.load(Ordering::Acquire) >= discovery_byte_limit
                 {
-                    Ok(body) => body,
-                    Err(_) => {
-                        // A failed endpoint must not discard manifest seeds or
-                        // discovery from other registered endpoints.
+                    break 'sources;
+                }
+                let body = match tokio::time::timeout(
+                    MAX_DISCOVERY_REQUEST_TIMEOUT,
+                    self.fetch_discovery_document(
+                        &endpoint_url,
+                        &discovery_bytes,
+                        discovery_byte_limit,
+                    ),
+                )
+                .await
+                {
+                    Ok(Ok(body)) => body,
+                    Ok(Err(_)) | Err(_) => {
                         report.endpoint_failures =
                             report.endpoint_failures.saturating_add(1);
                         continue;
                     }
+                };
+                /* DISCOVERY_FETCH_RESULT */
+                let body = match Ok::<Vec<u8>, String>(body) {
+                    Ok(body) => body,
+                    Ok(body) => body,
+                    Err(_) => unreachable!("the response was checked above"),
                 };
                 let candidates = match parse_discovery_xml(&body) {
                     Ok(candidates) => candidates,
@@ -387,6 +405,9 @@ impl Crawler {
                 };
 
                 for candidate in candidates {
+                    if report.candidates_seen >= MAX_DISCOVERY_CANDIDATES {
+                        break 'sources;
+                    }
                     report.candidates_seen = report.candidates_seen.saturating_add(1);
                     let resolved = match endpoint_url.join(&candidate) {
                         Ok(url) => url,
@@ -411,7 +432,7 @@ impl Crawler {
                         }
                     };
                     if seen.insert(canonical.clone()) {
-                        if report.seed_urls.len() >= crate::crawler_bootstrap::MAX_DISCOVERY_CANDIDATES
+                        if report.seed_urls.len() >= MAX_DISCOVERY_CANDIDATES
                         {
                             report.candidates_rejected =
                                 report.candidates_rejected.saturating_add(1);
@@ -433,6 +454,7 @@ impl Crawler {
         &self,
         url: &Url,
         discovery_bytes: &AtomicUsize,
+        discovery_byte_limit: usize,
     ) -> Result<Vec<u8>, String> {
         let host = url
             .host_str()
@@ -506,7 +528,7 @@ impl Crawler {
             if body.len().saturating_add(chunk.len()) > MAX_DISCOVERY_RESPONSE_BYTES {
                 return Err("discovery response exceeds 2 MiB".into());
             }
-            reserve_crawl_bytes(discovery_bytes, MAX_DISCOVERY_TOTAL_BYTES, chunk.len())
+            reserve_crawl_bytes(discovery_bytes, discovery_byte_limit, chunk.len())
                 .map_err(|error| error.to_string())?;
             body.extend_from_slice(&chunk);
         }
