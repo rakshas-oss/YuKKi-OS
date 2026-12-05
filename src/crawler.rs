@@ -414,7 +414,7 @@ impl Crawler {
                         }
                     };
                     let host = resolved.host_str().unwrap_or_default();
-                    if !manifest.domain_is_registered(host) {
+                    if !source.allows_host(host) {
                         report.candidates_rejected = report.candidates_rejected.saturating_add(1);
                         continue;
                     }

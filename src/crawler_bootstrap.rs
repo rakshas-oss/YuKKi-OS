@@ -176,7 +176,42 @@ pub fn parse_discovery_xml(bytes: &[u8]) -> Result<Vec<String>, BootstrapParseEr
             }
             Event::Text(text) => {
                 if let Some((_, _, captured)) = capture.as_mut() {
-                    captured.push_str(&text.xml_content(XmlVersion::Implicit1_0).into_owned());
+                    captured.push_str(&text.xml_content(XmlVersion::Implicit1_0));
+                    if captured.len() > MAX_BOOTSTRAP_URL_BYTES {
+                        return Err(BootstrapParseError::Malformed(
+                            "candidate URL exceeds 4096 bytes".into(),
+                        ));
+                    }
+                }
+            }
+            Event::GeneralRef(reference) => {
+                let value = if let Some(character) = reference
+                    .resolve_char_ref()
+                    .map_err(|error| BootstrapParseError::Malformed(error.to_string()))?
+                {
+                    if !is_valid_xml_character(character) {
+                        return Err(BootstrapParseError::Malformed(
+                            "XML contains an invalid character reference".into(),
+                        ));
+                    }
+                    character.to_string()
+                } else {
+                    match reference.as_ref() {
+                        "amp" => "&",
+                        "lt" => "<",
+                        "gt" => ">",
+                        "apos" => "'",
+                        "quot" => "\\"",
+                        _ => {
+                            return Err(BootstrapParseError::Malformed(
+                                "custom XML entities are not supported".into(),
+                            ));
+                        }
+                    }
+                    .to_string()
+                };
+                if let Some((_, _, captured)) = capture.as_mut() {
+                    captured.push_str(&value);
                     if captured.len() > MAX_BOOTSTRAP_URL_BYTES {
                         return Err(BootstrapParseError::Malformed(
                             "candidate URL exceeds 4096 bytes".into(),
@@ -222,6 +257,13 @@ pub fn parse_discovery_xml(bytes: &[u8]) -> Result<Vec<String>, BootstrapParseEr
     Ok(candidates)
 }
 
+fn is_valid_xml_character(character: char) -> bool {
+    matches!(character, '\u{9}' | '\u{a}' | '\u{d}')
+        || ('\u{20}'..='\u{d7ff}').contains(&character)
+        || ('\u{e000}'..='\u{fffd}').contains(&character)
+        || ('\u{10000}'..='\u{10ffff}').contains(&character)
+}
+
 fn push_candidate(
     candidates: &mut Vec<String>,
     seen: &mut HashSet<String>,
@@ -242,6 +284,25 @@ fn push_candidate(
         candidates.push(value);
     }
     Ok(())
+}
+
+impl BootstrapSource {
+    /// Keep discovery candidates inside this source's own allowlist. The
+    /// manifest-wide union is only for the crawler's initial admission policy.
+    pub fn allows_host(&self, host: &str) -> bool {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        self.allowed_domains.iter().any(|domain| {
+            let domain = domain
+                .trim()
+                .trim_start_matches('.')
+                .trim_end_matches('.')
+                .to_ascii_lowercase();
+            host == domain
+                || host
+                    .strip_suffix(&domain)
+                    .is_some_and(|prefix| prefix.ends_with('.'))
+        })
+    }
 }
 
 impl BootstrapManifest {
@@ -359,16 +420,6 @@ impl BootstrapManifest {
             }
         }
         Ok(())
-    }
-
-    pub fn domain_is_registered(&self, host: &str) -> bool {
-        let host = host.trim_end_matches('.').to_ascii_lowercase();
-        self.allowed_domains().iter().any(|domain| {
-            host == *domain
-                || host
-                    .strip_suffix(domain)
-                    .is_some_and(|prefix| prefix.ends_with('.'))
-        })
     }
 
     pub fn allowed_domains(&self) -> Vec<String> {
@@ -496,6 +547,15 @@ mod tests {
     }
 
     #[test]
+    fn parses_numeric_character_references_in_rss_links() {
+        let rss = br#"<rss><channel><item><link>https://data.example.org/a?x=1&#38;y=2</link></item></channel></rss>"#;
+        assert_eq!(
+            parse_discovery_xml(rss).unwrap(),
+            vec!["https://data.example.org/a?x=1&y=2"]
+        );
+    }
+
+    #[test]
     fn rejects_dtd_entities_malformed_and_deep_xml() {
         let dtd = br#"<!DOCTYPE rss [<!ENTITY x SYSTEM "file:///etc/passwd">]><rss>&x;</rss>"#;
         assert!(matches!(
@@ -527,6 +587,15 @@ mod tests {
         );
         let xml = format!("<urlset><url><loc>{long_url}</loc></url></urlset>");
         assert!(parse_discovery_xml(xml.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn discovery_scope_uses_each_sources_own_allowlist() {
+        let source = manifest().sources.remove(0);
+        assert!(source.allows_host("data.example.org"));
+        assert!(source.allows_host("sub.data.example.org"));
+        assert!(!source.allows_host("other.example.net"));
+        assert!(!source.allows_host("notdata.example.org"));
     }
 
     #[test]
