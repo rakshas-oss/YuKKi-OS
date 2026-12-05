@@ -5,7 +5,7 @@
 //! placed in the manifest. Every URL is still normalized by `Crawler` before
 //! admission and fetched through the crawler's normal DNS/robots/redirect policy.
 
-use quick_xml::{events::Event, reader::Reader};
+use quick_xml::{events::Event, reader::Reader, XmlVersion};
 use serde::Deserialize;
 use std::{collections::HashSet, fs, path::Path, time::Duration};
 use thiserror::Error;
@@ -178,7 +178,7 @@ pub fn parse_discovery_xml(bytes: &[u8]) -> Result<Vec<String>, BootstrapParseEr
                 if let Some((_, _, captured)) = capture.as_mut() {
                     captured.push_str(
                         &text
-                            .xml_content(quick_xml::encoding::XmlVersion::Implicit1_0)
+                            .xml_content(XmlVersion::Implicit1_0)
                             .into_owned(),
                     );
                     if captured.len() > MAX_BOOTSTRAP_URL_BYTES {

@@ -6,7 +6,8 @@
 use crate::{
     crawler_bootstrap::{
         parse_discovery_xml, BootstrapDiscoveryReport, BootstrapManifest, MAX_DISCOVERY_CANDIDATES,
-        MAX_DISCOVERY_ENDPOINTS_PER_MANIFEST, MAX_DISCOVERY_REQUEST_TIMEOUT,
+        MAX_DISCOVERY_ENDPOINTS_PER_MANIFEST, MAX_DISCOVERY_PASS_TIMEOUT,
+        MAX_DISCOVERY_REQUEST_TIMEOUT,
         MAX_DISCOVERY_RESPONSE_BYTES, MAX_DISCOVERY_TOTAL_BYTES,
     },
     crawler_data_exec::CrawlerDataExecutor,
