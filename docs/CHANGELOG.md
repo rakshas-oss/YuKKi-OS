@@ -1,49 +1,28 @@
-## Unreleased — distributed crawler frontier (feature branch)
+## v6.27.0 (tag preparation; tag/release pending)
 
-### Multi-worker scheduling
+### Distributed crawler workers and worker-local WASM
 
-- Add an opt-in bounded `CrawlerFabric` frontier for multiple crawler tasks on
-  one YuKKi host, with canonical URL deduplication, worker leases, expiry
-  fencing, bounded retries, per-host assignment pacing and a shared local byte
-  budget.
-- Add `CrawlFrontierApi` and an HTTPS mTLS client for the Overhauled-owned
-  `crawl-fabric/1` coordinator. The coordinator binds each client
-  certificate fingerprint to a tenant and worker ID; stale or foreign lease
-  tokens cannot complete reassigned work.
-- Add CLI modes for local multi-worker operation, remote multi-node operation,
-  seed-only submission and worker-only execution. A shared per-process page
-  attempt reservation prevents local worker count from multiplying
-  `--max-pages`; Overhauled's `--max-unique` is the cluster-wide URL ceiling.
-- Keep URL/DNS/robots policy, HTTP fetching, byte/time enforcement, NUMA
-  admission, page-memory handling and YCR1 WASM extraction in the YuKKi host.
-  Only URL metadata and lease lifecycle messages cross the coordinator link;
-  page HTML is never uploaded to Overhauled by this feature.
-- Preserve the default `Crawler::crawl()` path: it does not create a frontier
-  client, open coordinator connections, add scheduler-lock contention, or
-  insert a broker hop. Distributed mode is opt-in and adds bounded mTLS
-  control-plane exchanges for lease claim/completion, link batches and renewal.
-- Keep BRK1/BRK2, NXR1, MED1, YKMC and WSM1 wire identities unchanged.
+- Add bounded local-frontier worker scheduling and the mTLS client for Overhauled's `crawl-fabric/1` coordinator.
+- Add seed-only and worker-only CLI modes for coordinated multi-host crawls, with worker identity bound to a TLS client-certificate fingerprint.
+- Integrate opt-in YCE1 processing into local and remote Frontier workers through `--execute-wasm`. One processor context is shared across sibling tasks so run, concurrency and aggregate-output ceilings remain shared within each YuKKi process.
+- Keep URL validation, DNS pinning, robots policy, HTTP fetching, page-memory handling, YCR1 extraction and YCE1 processing on YuKKi workers. Only URL metadata and lease lifecycle messages cross the coordinator link; page bodies and processor outputs remain local.
+- Keep the ordinary `Crawler::crawl()` path unchanged and add no default coordinator or broker hop. Preserve BRK1/BRK2, NXR1, MED1, YKMC and WSM1 wire identities.
 
-### Current limits
+### Operational limits
 
-- The Overhauled coordinator is in-memory and loses frontier state on restart;
-  this is not a durable job queue or exactly-once execution service.
-- Download-byte limits remain per YuKKi worker process/node, not a single
-  aggregate byte budget across all nodes. The coordinator does bound
-  cluster-wide pending, in-flight and unique URL counts.
-- Saturated pending/unique limits stop further discovered-link fan-out for
-  that page rather than bypassing bounded admission.
-- Remote frontier mode is not yet combined with `--execute-wasm`.
-- The current Overhauled service coordinates URL leases; it does not route
-  page-fetch jobs through `ClassWorkerPool` or transfer page HTML. Existing
-  BRK worker queues remain a separate compute path for explicitly submitted
-  bounded workloads.
-- This section describes unreleased feature-branch work; it does not change
-  the published v6.26.0 release or claim CI qualification.
+- The Overhauled frontier is bounded but in-memory; coordinator restart loses queue and lease state.
+- Lease expiry and reassignment make processing at-least-once, not exactly-once. Side-effecting processors need idempotent output keys or duplicate-input tolerance.
+- YCE1 run, concurrency and output limits are per worker process, not cluster-wide. Download-byte limits are per YuKKi node; URL admission limits are coordinator-wide.
+- Overhauled's `CrawlWorkerDispatchAdapter` remains a separate API for application-supplied prepared work. It does not automatically execute crawler fetches or YCE1 page processors.
+
+### Version and publication boundary
+
+- Synchronize root Cargo, Cargo.lock package entry and Docker OCI label to 6.27.0. Cargo generates the lockfile update in the branch-refresh workflow.
+- v6.27.0 is a new minor-release candidate after published v6.26.0. Tag/GitHub Release, crates.io upload and OCI publication remain separate actions.
 
 ---
 
-## v6.26.0 (tag preparation; tag/release publication pending)
+## v6.26.0 (published 2026-12-04)
 
 ### Crawler page memory and broker interoperability
 
@@ -64,7 +43,7 @@
 ### Version and publication boundary
 
 - Align the root Cargo package, root Cargo.lock package entry and Docker OCI label to 6.26.0.
-- This entry prepares the next tag; v6.25.0 remains the latest published release until v6.26.0 is tagged and released. crates.io and GHCR publication remain separate.
+- The v6.26.0 tag and GitHub Release are published. crates.io and GHCR publication remain separate.
 
 ---
 ## v6.25.0 (published 2026-12-04)

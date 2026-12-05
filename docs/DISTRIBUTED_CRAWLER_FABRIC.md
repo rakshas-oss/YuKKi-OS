@@ -100,6 +100,10 @@ certificate and unique worker ID, using the same tenant/frontier and
 equivalent allowlist, depth, host-delay and page-size policies. The
 Overhauled service's configured max_unique_urls is the cluster-wide upper
 bound on distinct URLs. Set it to no more than the intended global page cap.
+For worker-side processing, add `--execute-wasm processors/normalize.wasm` to
+each worker-only invocation (not to the seeder). Use the same approved
+processor artifact and settings on all workers; the coordinator does not
+distribute processor artifacts or page contents.
 Do not start several hosts with the same TLS certificate unless they
 intentionally share one worker identity. On each host, `--fabric-workers`
 must not exceed `--concurrency`; this avoids leasing more pages than that
@@ -115,9 +119,9 @@ The Overhauled endpoint uses TLS 1.3 mutual authentication, a private server CA,
 - A coordinator request is required to acquire, renew and complete/fail each remote lease. Remote mode therefore adds control-plane latency per page. It does not add a broker request, raw-HTML upload, or serialization step to the YuKKi fetch/extraction path. Use local mode or the default mode for single-host crawls where coordinator latency offers no benefit.
 - The Overhauled frontier enforces per-host spacing between lease assignments. Each YuKKi process also retains its own per-host request gate. Because DNS, robots checks and network scheduling occur after a lease is granted, actual cross-host request start times can vary; this is a bounded scheduling heuristic, not a hard real-time rate shaper.
 - Page and crawl byte limits are enforced on each YuKKi worker. The current remote API does not perform a network round-trip for every response chunk, so max_total_bytes is a per-worker-node budget, not an aggregate byte counter across all remote hosts. The coordinator's unique-URL and in-flight limits remain cluster-wide.
-- The remote coordinator is currently in-memory. A process restart loses its frontier and active leases; it does not provide durable checkpoints or restart-safe exactly-once completion.
+- The remote coordinator is currently in-memory. A process restart loses its frontier and active leases; it does not provide durable checkpoints or restart-safe exactly-once completion. Lease expiry can trigger reassignment, so processing is at-least-once; side-effecting processors need idempotent output keys. YCE1 budgets are per worker process, not cluster-wide.
 - When a worker reports a page, its links are submitted to the bounded frontier in batches of eight. If the coordinator returns queue-full or unique-URL-limit, that page's remaining link fan-out is stopped rather than allowing a crawler worker to block indefinitely on an unbounded queue. Monitor the coordinator's pending/unique limits and size them for the workload.
-- The current distributed frontier mode cannot be combined with --execute-wasm; processor provenance and result sinks remain separately controlled by YuKKi-OS. Normal crawl_with_processor is unchanged.
+- Remote Frontier workers may opt into `--execute-wasm`. The selected YCE1 processor runs locally after a successful fetch; sibling tasks in one process share run, concurrency and aggregate-output budgets. Each worker should use the same approved processor artifact and verify its reported SHA-256.
 
 ## Failure and retry semantics
 

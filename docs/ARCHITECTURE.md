@@ -15,7 +15,7 @@ Its architectural pillars are:
 
 YuKKi-OS does not implement a complete general-purpose kernel or physically pin the Overhauled broker's worker threads. YuKKi-OS owns workload semantics, stable worker-class selection, spatial-affinity keys, deadlines and advisory preferred-NUMA hints. Its topology discovery/resolver contributes hints; Overhauled independently discovers the CPUs and memory nodes allowed to its broker process. Overhauled applies best-effort worker-thread affinity and verifies explicit BRK2 generic-compute payload placement through bounded Linux and Windows arenas; macOS verifies residency only, without claiming NUMA node placement. YuKKi-OS separately owns crawler page buffers: Windows verifies requested-node placement for touched pages, while macOS reports a resident-page snapshot. These two allocators have different owners and do not cover WASM linear memory, caller-owned datasets or accelerator memory. GPU/NPU placement and accelerator execution remain broker-owned.
 
-This document retains the published v6.25.0 release baseline and prepares v6.26.0 for tagging. The new implementation adds bounded native crawler page buffers on Windows and macOS plus the paired Overhauled Windows/macOS broker payload allocators. The Windows crawler verifies requested-node page placement; macOS verifies residency only. These additions preserve YKMC, BRK1/BRK2, NXR1 and WSM1 wire identities. TLS handoff remains separate from the ordinary broker listener; crates.io and OCI publication remain separate release actions.
+This document describes the v6.27.0 release candidate. It includes the merged distributed crawler integration: YuKKi provides local/remote worker orchestration and worker-local YCE1 execution; Overhauled provides the bounded mTLS URL coordinator and a separate adapter for explicitly prepared broker work. The v6.26.0 Windows/macOS crawler page-memory backends and paired broker payload allocators remain as previously released. The integration preserves YKMC, BRK1/BRK2, NXR1, MED1 and WSM1 wire identities. GitHub tagging, crates.io and OCI publication remain separate release actions.
 
 ## Bounded multivariate stream observation path
 
@@ -107,10 +107,12 @@ expired worker cannot complete a lease after reassignment.
 
 This feature is opt-in. `Crawler::crawl()` keeps its current single-process
 frontier and adds no remote control-plane traffic. Distributed mode adds small
-mTLS lease/control exchanges but keeps page data and extraction local. The
-coordinator is bounded and in-memory; it does not survive coordinator
-restarts as a durable job queue. The remote frontier mode currently does not
-combine with `--execute-wasm` per-page processor execution. See
+mTLS lease/control exchanges but keeps page data and extraction local.
+Frontier workers can also opt into `--execute-wasm`: the selected YCE1
+processor executes on the YuKKi worker after fetch and shares run, concurrency
+and aggregate-output budgets across sibling tasks in that process. The
+coordinator is bounded and in-memory; it does not survive restarts as durable
+job storage, and lease reassignment means processing is at-least-once. See
 [WASM_CRAWLER.md](WASM_CRAWLER.md) and
 [Overhauled's crawler frontier contract](https://github.com/rakshas-oss/overhauled/blob/main/docs/CRAWL_FRONTIER.md).
 
