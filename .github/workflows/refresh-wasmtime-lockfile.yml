@@ -57,7 +57,7 @@ jobs:
           with open("Cargo.lock", "rb") as handle:
               lock = tomllib.load(handle)
           versions = {p["name"]: p["version"] for p in lock["package"] if p["name"] in {"wasmtime", "url"}}
-          if versions.get("wasmtime") != "51.0.0":
+          if versions.get("wasmtime") != "51.0.1":
               raise SystemExit(f"Unexpected Wasmtime lock version: {versions.get('wasmtime')}")
           if versions.get("url") != "2.5.9":
               raise SystemExit(f"Unexpected url lock version: {versions.get('url')}")
