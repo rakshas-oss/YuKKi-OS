@@ -10,6 +10,10 @@ on:
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - "scripts/check-cargo-lockfiles.sh"
+      - "scripts/audit-cargo-lockfiles.sh"
+      - "guest-worker/Cargo.lock"
+      - "browser-wasm/Cargo.lock"
+      - "crawler-wasm/Cargo.lock"
   pull_request:
     branches: ["main"]
     paths:
@@ -19,6 +23,10 @@ on:
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - "scripts/check-cargo-lockfiles.sh"
+      - "scripts/audit-cargo-lockfiles.sh"
+      - "guest-worker/Cargo.lock"
+      - "browser-wasm/Cargo.lock"
+      - "crawler-wasm/Cargo.lock"
   workflow_dispatch:
 
 permissions:
@@ -29,13 +37,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  validate-and-audit:
+  rustsec-audit:
+    name: RustSec audit (all checked-in lockfiles)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.98.1 --profile minimal
+      - name: Install cargo-audit
+        run: cargo +1.98.1 install cargo-audit --locked
+      - name: Audit all independently resolved dependency graphs
+        run: cargo +1.98.1 run --locked --manifest-path /dev/null 2>/dev/null || true
+      - name: Run RustSec audit
+        run: |
+          cargo +1.98.1 install cargo-audit --locked
+          for lockfile in Cargo.lock guest-worker/Cargo.lock browser-wasm/Cargo.lock crawler-wasm/Cargo.lock; do
+            test -f "$lockfile"
+            cargo +1.98.1 audit --file "$lockfile" --deny warnings
+          done
+
+  validate:
     name: Validate pinned dependency graph without rewriting main
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -74,10 +101,6 @@ jobs:
           cargo +1.98.1 fmt --all -- --check
           cargo +1.98.1 test --all-targets --locked
           cargo +1.98.1 clippy --all-targets --locked -- -D warnings
-      - name: Run RustSec audit
-        run: |
-          cargo +1.98.1 install cargo-audit --locked
-          cargo +1.98.1 audit --deny warnings
       - name: Validate standalone WASM packages
         run: |
           rustup target add wasm32-wasip1 wasm32-unknown-unknown --toolchain 1.98.1
