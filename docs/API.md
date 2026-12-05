@@ -4,7 +4,7 @@ The published v6.26.0 release includes Windows/macOS crawler page-memory verific
 
 The published v6.24.0 release adds the deadline-aware authenticated WASM handoff client. `HandoffCallContext` carries one monotonic deadline and a cloneable cancellation signal across prepare, chunk transfer and activation. `HandoffSender::deploy_with_context` uses `DeadlineAwareHandoffTransport`; transport implementations must apply remaining time to socket operations and stop on cancellation. The legacy `deploy` API remains available but cannot bound a blocking transport. This is a client contract, not a built-in socket transport or hard preemption mechanism. See [execution latency isolation](EXECUTION_LATENCY_ISOLATION.md).
 
-The 6.24.0 candidate adds a deadline-aware authenticated WASM handoff client. `HandoffCallContext` carries one monotonic deadline and a cloneable cancellation signal across prepare, chunk transfer and activation. `HandoffSender::deploy_with_context` uses `DeadlineAwareHandoffTransport`; transport implementations must apply remaining time to socket operations and stop on cancellation. The legacy `deploy` API remains available but cannot bound a blocking transport. This is a client contract, not a built-in socket transport or hard preemption mechanism. See [execution latency isolation](EXECUTION_LATENCY_ISOLATION.md).
+
 
 The v6.27.0 candidate adds distributed crawler workers coordinated through Overhauled's `crawl-fabric/1` lease API. Worker-only processes can opt into local YCE1 processing with `--execute-wasm`; processor execution, fetched input and result sinks remain on each YuKKi node. See [distributed crawler frontier](DISTRIBUTED_CRAWLER_FABRIC.md) and [WASM crawler](WASM_CRAWLER.md).
 
