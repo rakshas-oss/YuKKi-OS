@@ -176,11 +176,7 @@ pub fn parse_discovery_xml(bytes: &[u8]) -> Result<Vec<String>, BootstrapParseEr
             }
             Event::Text(text) => {
                 if let Some((_, _, captured)) = capture.as_mut() {
-                    captured.push_str(
-                        &text
-                            .xml_content(XmlVersion::Implicit1_0)
-                            .into_owned(),
-                    );
+                    captured.push_str(&text.xml_content(XmlVersion::Implicit1_0).into_owned());
                     if captured.len() > MAX_BOOTSTRAP_URL_BYTES {
                         return Err(BootstrapParseError::Malformed(
                             "candidate URL exceeds 4096 bytes".into(),
