@@ -301,9 +301,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
         }
         eprintln!(
-            "Crawler bootstrap: endpoints={} endpoint_failures={} parse_errors={} candidates={} admitted={} rejected={} duplicates={}",
+            "Crawler bootstrap: endpoints={} endpoint_failures={} timed_out={} parse_errors={} candidates={} admitted={} rejected={} duplicates={}",
             bootstrap.endpoints_attempted,
             bootstrap.endpoint_failures,
+            bootstrap.timed_out,
             bootstrap.parse_errors,
             bootstrap.candidates_seen,
             bootstrap.candidates_admitted,
