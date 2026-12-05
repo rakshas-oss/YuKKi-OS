@@ -277,7 +277,8 @@ mod tests {
     #[test]
     fn duplicate_source_ids_are_rejected() {
         let mut value = manifest();
-        value.sources.push(value.sources[0].clone());
+        let duplicate = value.sources[0].clone();
+        value.sources.push(duplicate);
         assert!(value.validate().is_err());
     }
 
