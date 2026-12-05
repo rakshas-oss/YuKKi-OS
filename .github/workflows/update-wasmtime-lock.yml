@@ -8,7 +8,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: refresh-wasmtime-lock-{github.ref{"}"}
+  group: refresh-wasmtime-lock-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
