@@ -352,6 +352,9 @@ impl CrawlerFabric {
         if values.is_empty() {
             return Ok(0);
         }
+        if values.len() > self.inner.config.max_unique_urls {
+            return Err(CrawlFabricError::UniqueUrlLimit);
+        }
         if depth > self.inner.config.max_depth {
             return Err(CrawlFabricError::DepthLimit);
         }
