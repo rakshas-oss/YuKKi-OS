@@ -1,5 +1,28 @@
 # Empty-dataspace bootstrap
 
+## Implementation status
+
+The manifest-only bootstrap path is implemented in `src/crawler_bootstrap.rs`
+and exposed by `yukki_crawl --seed-manifest FILE`. It enforces the 1 MiB
+manifest limit, version 1 schema, 256-source limit, per-source allowlists,
+16 discovery-endpoint limit, URL bounds, unique source IDs, and credential-free
+HTTP/HTTPS URLs. Primary source URLs become crawl seeds; discovery endpoints
+are validated metadata only and are not enqueued as pages.
+
+If the manifest contains no sources and no command-line seeds, the CLI exits
+cleanly without network access. If CLI `--allow-domain` values are supplied,
+they must cover every domain declared by the manifest. If none are supplied,
+the manifest's explicit source allowlists become the crawler allowlist; normal
+public-address validation, DNS pinning, robots, redirect refusal, pacing, and
+byte/time limits still apply.
+
+Registered sitemap/feed fetching and XML/RSS/Atom parsing are **not yet
+implemented**. Until that follow-up lands, the operational behavior is
+manifest-only; the discovery endpoint fields are parsed and validated but
+never fetched. This is intentional fail-closed behavior, not an implicit
+open-web discovery mode.
+
+
 This document defines the bounded bootstrap path for a crawler whose shared
 dataspace has no usable records and whose frontier has no pending work. It
 does not change the default `Crawler::crawl()` path.
