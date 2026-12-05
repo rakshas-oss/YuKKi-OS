@@ -8,7 +8,8 @@ accepts `--seed-manifest FILE --discover-registered-sources`. Discovery stays
 off unless this explicit flag is provided. The manifest-only bootstrap path is
 available with `--seed-manifest FILE` alone.
 
-The parser accepts sitemap `<loc>`, RSS `<link>` text, and Atom `<link
+The overall discovery pass stops after five minutes and each registered request
+is limited to ten seconds. The parser accepts sitemap `<loc>`, RSS `<link>` text, and Atom `<link
 href="...">` entries. It uses a bounded pull parser, rejects DTDs, never
 resolves external entities, caps nesting at 32 and events at 200,000, and
 deduplicates candidate strings. Each response is capped at 2 MiB and the
