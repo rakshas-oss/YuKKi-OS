@@ -64,7 +64,7 @@ fn usage() {
         "Usage: yukki_crawl --seed URL --allow-domain DOMAIN --wasm FILE [options]\n\
          Options:\n\
            --seed URL                  Seed URL (repeatable)\n\
-           --allow-domain DOMAIN       Allowed DNS domain/subdomains (repeatable)\n\
+           --seed-manifest FILE        Bounded JSON source manifest (manifest-only bootstrap)\\n\\\n           --allow-domain DOMAIN       Allowed DNS domain/subdomains (repeatable)\n\
            --wasm FILE                 Compiled crawler-wasm extractor guest (.wasm)\n\
            --output FILE               JSON report path (default crawl-report.json)\n\
            --execute-wasm FILE         Explicitly run this processor on each fetched page\n\
