@@ -7,7 +7,7 @@
 
 use quick_xml::{events::Event, reader::Reader};
 use serde::Deserialize;
-use std::{collections::HashSet, fs, path::Path};
+use std::{collections::HashSet, fs, path::Path, time::Duration};
 use thiserror::Error;
 
 pub const MAX_BOOTSTRAP_MANIFEST_BYTES: usize = 1024 * 1024;
@@ -67,6 +67,8 @@ pub struct BootstrapDiscovery {
 pub const MAX_DISCOVERY_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_DISCOVERY_TOTAL_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_DISCOVERY_CANDIDATES: usize = 10_000;
+pub const MAX_DISCOVERY_ENDPOINTS_PER_MANIFEST: usize = 256;
+pub const MAX_DISCOVERY_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_XML_DEPTH: usize = 32;
 pub const MAX_XML_EVENTS: usize = 200_000;
 
@@ -277,6 +279,22 @@ impl BootstrapManifest {
         if self.sources.len() > MAX_BOOTSTRAP_SOURCES {
             return Err(BootstrapManifestError::Invalid(format!(
                 "source count exceeds {MAX_BOOTSTRAP_SOURCES}"
+            )));
+        }
+        let total_discovery_endpoints = self
+            .sources
+            .iter()
+            .map(|source| {
+                source
+                    .discovery
+                    .sitemaps
+                    .len()
+                    .saturating_add(source.discovery.feeds.len())
+            })
+            .fold(0usize, usize::saturating_add);
+        if total_discovery_endpoints > MAX_DISCOVERY_ENDPOINTS_PER_MANIFEST {
+            return Err(BootstrapManifestError::Invalid(format!(
+                "manifest exceeds {MAX_DISCOVERY_ENDPOINTS_PER_MANIFEST} discovery endpoints"
             )));
         }
 
