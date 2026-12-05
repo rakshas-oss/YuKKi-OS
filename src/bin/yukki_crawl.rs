@@ -64,7 +64,9 @@ fn usage() {
         "Usage: yukki_crawl --seed URL --allow-domain DOMAIN --wasm FILE [options]\n\
          Options:\n\
            --seed URL                  Seed URL (repeatable)\n\
-           --seed-manifest FILE        Bounded JSON source manifest (manifest-only bootstrap)\\n\\\n           --allow-domain DOMAIN       Allowed DNS domain/subdomains (repeatable)\n\
+           --seed-manifest FILE        Bounded JSON source manifest\n\
+           --discover-registered-sources Fetch registered sitemap/feed endpoints (opt-in)\n\
+           --allow-domain DOMAIN       Allowed DNS domain/subdomains (repeatable)\n\
            --wasm FILE                 Compiled crawler-wasm extractor guest (.wasm)\n\
            --output FILE               JSON report path (default crawl-report.json)\n\
            --execute-wasm FILE         Explicitly run this processor on each fetched page\n\
@@ -99,6 +101,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut seeds = Vec::new();
     let mut domains = Vec::new();
     let mut seed_manifest_path = None;
+    let mut discover_registered_sources = false;
     let mut wasm_path = None;
     let mut execute_wasm_path = None;
     let mut execution_output_dir = "crawler-execution-output".to_string();
@@ -125,6 +128,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             "--seed" => seeds.push(value(&mut args, "--seed")?),
             "--seed-manifest" => seed_manifest_path = Some(value(&mut args, "--seed-manifest")?),
+            "--discover-registered-sources" => discover_registered_sources = true,
             "--allow-domain" => domains.push(value(&mut args, "--allow-domain")?),
             "--wasm" => wasm_path = Some(value(&mut args, "--wasm")?),
             "--execute-wasm" => execute_wasm_path = Some(value(&mut args, "--execute-wasm")?),
@@ -207,6 +211,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
         seeds.extend(manifest.seed_urls());
     }
+    if discover_registered_sources && manifest.is_none() {
+        return Err("--discover-registered-sources requires --seed-manifest".into());
+    }
+    if discover_registered_sources && frontier_worker_only {
+        return Err("--discover-registered-sources cannot be used in frontier-worker-only mode".into());
+    }
     config.allowed_domains = domains;
     if manifest.is_some() && seeds.is_empty() && !frontier_worker_only {
         println!(
@@ -262,10 +272,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     let extractor_wasm = fs::read(&wasm_path)?;
     let crawler = Crawler::new(config.clone(), &extractor_wasm)?;
-    let frontier_seeds = seeds
-        .iter()
-        .map(|seed| crawler.normalize_seed_url(seed))
-        .collect::<Result<Vec<_>, _>>()?;
     if let Some(workers) = fabric_workers {
         if !(1..=128).contains(&workers) {
             return Err("--fabric-workers must be in 1..=128".into());
@@ -277,6 +283,37 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if (fabric_workers.is_some() || remote_requested) && execute_wasm_path.is_some() {
         return Err("frontier mode cannot yet be combined with --execute-wasm".into());
     }
+
+    if discover_registered_sources {
+        let bootstrap = crawler
+            .discover_registered_sources(manifest.as_ref().expect("manifest option was validated"))
+            .await?;
+        let discovered = bootstrap.seed_urls;
+        let mut existing = seeds.iter().cloned().collect::<std::collections::HashSet<_>>();
+        for seed in discovered {
+            if existing.insert(seed.clone()) {
+                seeds.push(seed);
+            }
+        }
+        eprintln!(
+            "Crawler bootstrap: endpoints={} endpoint_failures={} parse_errors={} candidates={} admitted={} rejected={} duplicates={}",
+            bootstrap.endpoints_attempted,
+            bootstrap.endpoint_failures,
+            bootstrap.parse_errors,
+            bootstrap.candidates_seen,
+            bootstrap.candidates_admitted,
+            bootstrap.candidates_rejected,
+            bootstrap.duplicates
+        );
+        if bootstrap.candidates_admitted == 0 {
+            eprintln!("Crawler bootstrap fallback: continuing with manifest and explicit CLI seeds only.");
+        }
+    }
+
+    let frontier_seeds = seeds
+        .iter()
+        .map(|seed| crawler.normalize_seed_url(seed))
+        .collect::<Result<Vec<_>, _>>()?;
 
     let remote_frontier = if remote_requested {
         let identity = fs::read(
