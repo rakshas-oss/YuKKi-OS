@@ -201,7 +201,7 @@ pub fn parse_discovery_xml(bytes: &[u8]) -> Result<Vec<String>, BootstrapParseEr
                         "lt" => "<",
                         "gt" => ">",
                         "apos" => "'",
-                        "quot" => "\\"",
+                        "quot" => "\"",
                         _ => {
                             return Err(BootstrapParseError::Malformed(
                                 "custom XML entities are not supported".into(),
