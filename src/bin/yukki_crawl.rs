@@ -172,20 +172,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    let wasm_path = match wasm_path {
-        Some(path) => path,
-        None => {
-            usage();
-            return Err("--wasm is required".into());
-        }
-    };
-    if execute_wasm_path.is_none() && (execution_output_dir_supplied || execution_fuel_supplied) {
-        return Err("--execution-output-dir and --execution-fuel require --execute-wasm".into());
-    }
-    if execute_wasm_path.is_some() && !(1..=1_000_000_000).contains(&execution_fuel) {
-        return Err("--execution-fuel must be in 1..=1000000000".into());
-    }
-
     let manifest = seed_manifest_path
         .as_deref()
         .map(BootstrapManifest::load)
@@ -222,6 +208,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
         println!("Bootstrap empty: manifest contains no source seeds; no network requests were made.");
         return Ok(());
     }
+    let wasm_path = match wasm_path {
+        Some(path) => path,
+        None => {
+            usage();
+            return Err("--wasm is required".into());
+        }
+    };
+    if execute_wasm_path.is_none() && (execution_output_dir_supplied || execution_fuel_supplied) {
+        return Err("--execution-output-dir and --execution-fuel require --execute-wasm".into());
+    }
+    if execute_wasm_path.is_some() && !(1..=1_000_000_000).contains(&execution_fuel) {
+        return Err("--execution-fuel must be in 1..=1000000000".into());
+    }
+
     let remote_values = [
         coordinator_url.is_some(),
         coordinator_identity.is_some(),
