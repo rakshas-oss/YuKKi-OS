@@ -10,6 +10,7 @@ use std::{
 use uuid::Uuid;
 
 use yukkios::{
+    crawler_bootstrap::BootstrapManifest,
     crawler::{merge_crawl_reports, Crawler, CrawlerConfig, CrawlerExecutionOutputSink},
     crawler_data_exec::{CrawlerDataExecutor, DEFAULT_DATA_EXEC_FUEL},
     CrawlFabricConfig, CrawlFrontierApi, CrawlerFabric, OverhauledCrawlFrontierClient,
@@ -97,6 +98,7 @@ fn value(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<String, 
 async fn main() -> Result<(), Box<dyn Error>> {
     let mut seeds = Vec::new();
     let mut domains = Vec::new();
+    let mut seed_manifest_path = None;
     let mut wasm_path = None;
     let mut execute_wasm_path = None;
     let mut execution_output_dir = "crawler-execution-output".to_string();
@@ -122,6 +124,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 return Ok(());
             }
             "--seed" => seeds.push(value(&mut args, "--seed")?),
+            "--seed-manifest" => seed_manifest_path = Some(value(&mut args, "--seed-manifest")?),
             "--allow-domain" => domains.push(value(&mut args, "--allow-domain")?),
             "--wasm" => wasm_path = Some(value(&mut args, "--wasm")?),
             "--execute-wasm" => execute_wasm_path = Some(value(&mut args, "--execute-wasm")?),
@@ -183,7 +186,42 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Err("--execution-fuel must be in 1..=1000000000".into());
     }
 
+    let manifest = seed_manifest_path
+        .as_deref()
+        .map(BootstrapManifest::load)
+        .transpose()?;
+    if let Some(manifest) = &manifest {
+        let manifest_domains = manifest.allowed_domains();
+        if domains.is_empty() {
+            domains.extend(manifest_domains);
+        } else {
+            let configured = domains
+                .iter()
+                .map(|domain| {
+                    domain.trim().trim_start_matches('.').trim_end_matches('.').to_ascii_lowercase()
+                })
+                .collect::<Vec<_>>();
+            for domain in &manifest_domains {
+                let permitted = configured.iter().any(|allowed| {
+                    domain == allowed
+                        || domain
+                            .strip_suffix(allowed)
+                            .is_some_and(|prefix| prefix.ends_with('.'))
+                });
+                if !permitted {
+                    return Err(format!(
+                        "manifest domain {domain} is broader than or outside the CLI --allow-domain policy"
+                    ).into());
+                }
+            }
+        }
+        seeds.extend(manifest.seed_urls());
+    }
     config.allowed_domains = domains;
+    if manifest.is_some() && seeds.is_empty() && !frontier_worker_only {
+        println!("Bootstrap empty: manifest contains no source seeds; no network requests were made.");
+        return Ok(());
+    }
     let remote_values = [
         coordinator_url.is_some(),
         coordinator_identity.is_some(),
@@ -200,8 +238,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "--frontier-seed-only and --frontier-worker-only are mutually exclusive".into(),
         );
     }
-    if frontier_worker_only && !seeds.is_empty() {
-        return Err("--frontier-worker-only cannot be combined with --seed; seed the shared frontier separately".into());
+    if frontier_worker_only && (!seeds.is_empty() || manifest.is_some()) {
+        return Err("--frontier-worker-only cannot be combined with --seed or --seed-manifest; seed the shared frontier separately".into());
     }
     if (frontier_seed_only || frontier_worker_only) && !remote_requested {
         return Err(
