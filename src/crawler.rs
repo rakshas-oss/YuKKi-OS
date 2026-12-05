@@ -4,6 +4,10 @@
 //! document and has no imports, WASI, sockets, filesystem, or secrets.
 
 use crate::{
+    crawler_bootstrap::{
+        parse_discovery_xml, BootstrapDiscoveryReport, BootstrapManifest,
+        MAX_DISCOVERY_RESPONSE_BYTES, MAX_DISCOVERY_TOTAL_BYTES,
+    },
     crawler_data_exec::CrawlerDataExecutor,
     crawler_fabric::{CrawlFabricError, CrawlFrontierApi},
     crawler_wasm::{CrawlerWasmError, WasmHtmlExtractor, MAX_CRAWLER_INPUT_BYTES},
@@ -316,6 +320,197 @@ impl Crawler {
     pub fn normalize_seed_url(&self, seed: &str) -> Result<String, CrawlerError> {
         let url = Url::parse(seed).map_err(|_| CrawlerError::InvalidSeed(seed.to_string()))?;
         self.normalize_url(url).map(|url| url.to_string())
+    }
+
+
+    /// Fetch explicitly registered sitemap/feed endpoints through the same
+    /// pinned-DNS, robots-aware, redirect-free HTTP path used by page fetches.
+    /// Discovery is an explicit bootstrap operation; ordinary `crawl()` does
+    /// not call it or incur its network and parsing cost.
+    pub async fn discover_registered_sources(
+        &self,
+        manifest: &BootstrapManifest,
+    ) -> Result<BootstrapDiscoveryReport, CrawlerError> {
+        manifest
+            .validate()
+            .map_err(|error| CrawlerError::InvalidConfig(error.to_string()))?;
+
+        let mut report = BootstrapDiscoveryReport {
+            seed_urls: manifest.seed_urls(),
+            ..BootstrapDiscoveryReport::default()
+        };
+        let mut seen = report.seed_urls.iter().cloned().collect::<HashSet<_>>();
+        let discovery_bytes = AtomicUsize::new(0);
+
+        for source in &manifest.sources {
+            for endpoint in source
+                .discovery
+                .sitemaps
+                .iter()
+                .chain(source.discovery.feeds.iter())
+            {
+                report.endpoints_attempted = report.endpoints_attempted.saturating_add(1);
+                let endpoint_url = match Url::parse(endpoint) {
+                    Ok(url) => match self.normalize_url(url) {
+                        Ok(url) => url,
+                        Err(_) => {
+                            report.endpoint_failures =
+                                report.endpoint_failures.saturating_add(1);
+                            continue;
+                        }
+                    },
+                    Err(_) => {
+                        report.endpoint_failures = report.endpoint_failures.saturating_add(1);
+                        continue;
+                    }
+                };
+
+                let body = match self
+                    .fetch_discovery_document(&endpoint_url, &discovery_bytes)
+                    .await
+                {
+                    Ok(body) => body,
+                    Err(_) => {
+                        // A failed endpoint must not discard manifest seeds or
+                        // discovery from other registered endpoints.
+                        report.endpoint_failures =
+                            report.endpoint_failures.saturating_add(1);
+                        continue;
+                    }
+                };
+                let candidates = match parse_discovery_xml(&body) {
+                    Ok(candidates) => candidates,
+                    Err(_) => {
+                        report.parse_errors = report.parse_errors.saturating_add(1);
+                        continue;
+                    }
+                };
+
+                for candidate in candidates {
+                    report.candidates_seen = report.candidates_seen.saturating_add(1);
+                    let resolved = match endpoint_url.join(&candidate) {
+                        Ok(url) => url,
+                        Err(_) => {
+                            report.candidates_rejected =
+                                report.candidates_rejected.saturating_add(1);
+                            continue;
+                        }
+                    };
+                    let host = resolved.host_str().unwrap_or_default();
+                    if !manifest.domain_is_registered(host) {
+                        report.candidates_rejected =
+                            report.candidates_rejected.saturating_add(1);
+                        continue;
+                    }
+                    let canonical = match self.normalize_url(resolved) {
+                        Ok(url) => url.to_string(),
+                        Err(_) => {
+                            report.candidates_rejected =
+                                report.candidates_rejected.saturating_add(1);
+                            continue;
+                        }
+                    };
+                    if seen.insert(canonical.clone()) {
+                        if report.seed_urls.len() >= crate::crawler_bootstrap::MAX_DISCOVERY_CANDIDATES
+                        {
+                            report.candidates_rejected =
+                                report.candidates_rejected.saturating_add(1);
+                            continue;
+                        }
+                        report.seed_urls.push(canonical);
+                        report.candidates_admitted =
+                            report.candidates_admitted.saturating_add(1);
+                    } else {
+                        report.duplicates = report.duplicates.saturating_add(1);
+                    }
+                }
+            }
+        }
+        Ok(report)
+    }
+
+    async fn fetch_discovery_document(
+        &self,
+        url: &Url,
+        discovery_bytes: &AtomicUsize,
+    ) -> Result<Vec<u8>, String> {
+        let host = url
+            .host_str()
+            .ok_or_else(|| "discovery URL has no host".to_string())?
+            .to_string();
+        let port = url
+            .port_or_known_default()
+            .ok_or_else(|| "discovery URL has no known port".to_string())?;
+        let client = self
+            .client_for(&host, port)
+            .await
+            .map_err(|error| error.to_string())?;
+        let robots = self
+            .robots_policy(url, &client)
+            .await
+            .map_err(|error| error.to_string())?;
+        if robots.deny_all || !robots.is_allowed(url.path()) {
+            return Err(CrawlerError::RobotsDenied.to_string());
+        }
+
+        self.throttle_domain(&host).await;
+        let response = client
+            .get(url.clone())
+            .send()
+            .await
+            .map_err(|error| CrawlerError::Request(error.to_string()).to_string())?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(format!(
+                "discovery endpoint returned HTTP {status}; redirects are not followed"
+            ));
+        }
+        let media_type = response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .map(str::trim)
+            .map(str::to_ascii_lowercase)
+            .ok_or_else(|| "discovery endpoint omitted a valid Content-Type".to_string())?;
+        if !matches!(
+            media_type.as_str(),
+            "application/xml"
+                | "text/xml"
+                | "application/rss+xml"
+                | "application/atom+xml"
+                | "application/rdf+xml"
+                | "application/feed+xml"
+        ) {
+            return Err(format!(
+                "unsupported discovery content type: {media_type}"
+            ));
+        }
+        if response
+            .content_length()
+            .is_some_and(|length| length > MAX_DISCOVERY_RESPONSE_BYTES as u64)
+        {
+            return Err("discovery response exceeds 2 MiB".into());
+        }
+
+        let mut body = Vec::with_capacity(
+            response
+                .content_length()
+                .and_then(|length| usize::try_from(length).ok())
+                .unwrap_or(8192)
+                .min(MAX_DISCOVERY_RESPONSE_BYTES),
+        );
+        let mut stream = response.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|error| error.to_string())?;
+            if body.len().saturating_add(chunk.len()) > MAX_DISCOVERY_RESPONSE_BYTES {
+                return Err("discovery response exceeds 2 MiB".into());
+            }
+            reserve_crawl_bytes(discovery_bytes, MAX_DISCOVERY_TOTAL_BYTES, chunk.len())
+                .map_err(|error| error.to_string())?;
+            body.extend_from_slice(&chunk);
+        }
+        Ok(body)
     }
 
     /// Crawl allowlisted domains without executing the fetched documents.
