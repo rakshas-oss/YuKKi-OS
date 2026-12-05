@@ -215,7 +215,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Err("--discover-registered-sources requires --seed-manifest".into());
     }
     if discover_registered_sources && frontier_worker_only {
-        return Err("--discover-registered-sources cannot be used in frontier-worker-only mode".into());
+        return Err(
+            "--discover-registered-sources cannot be used in frontier-worker-only mode".into(),
+        );
     }
     config.allowed_domains = domains;
     if manifest.is_some() && seeds.is_empty() && !frontier_worker_only {
@@ -289,7 +291,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .discover_registered_sources(manifest.as_ref().expect("manifest option was validated"))
             .await?;
         let discovered = bootstrap.seed_urls;
-        let mut existing = seeds.iter().cloned().collect::<std::collections::HashSet<_>>();
+        let mut existing = seeds
+            .iter()
+            .cloned()
+            .collect::<std::collections::HashSet<_>>();
         for seed in discovered {
             if existing.insert(seed.clone()) {
                 seeds.push(seed);
@@ -306,7 +311,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
             bootstrap.duplicates
         );
         if bootstrap.candidates_admitted == 0 {
-            eprintln!("Crawler bootstrap fallback: continuing with manifest and explicit CLI seeds only.");
+            eprintln!(
+                "Crawler bootstrap fallback: continuing with manifest and explicit CLI seeds only."
+            );
         }
     }
 
