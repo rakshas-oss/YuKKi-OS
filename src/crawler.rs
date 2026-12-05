@@ -581,11 +581,8 @@ impl Crawler {
         processor: CrawlerDataExecutor,
         output_sink: Arc<dyn CrawlerExecutionOutputSink>,
     ) -> Result<CrawlReport, CrawlerError> {
-        self.crawl_with_processor_context(
-            seeds,
-            CrawlerPageProcessor::new(processor, output_sink),
-        )
-        .await
+        self.crawl_with_processor_context(seeds, CrawlerPageProcessor::new(processor, output_sink))
+            .await
     }
 
     /// Crawl with a reusable processor context so sibling worker tasks share
@@ -630,21 +627,13 @@ impl Crawler {
         max_pages: usize,
         process_page_budget: Arc<AtomicUsize>,
     ) -> Result<CrawlReport, CrawlerError> {
-        self.crawl_with_fabric_execution(
-            fabric,
-            worker_id,
-            max_pages,
-            process_page_budget,
-            None,
-        )
-        .await
+        self.crawl_with_fabric_execution(fabric, worker_id, max_pages, process_page_budget, None)
+            .await
     }
 
     /// Run a Frontier worker with an operator-selected YCE1 processor.
     /// Sibling tasks receive clones of one context and share its budgets.
-    pub async fn crawl_with_fabric_processor_budget<
-        F: CrawlFrontierApi + Clone + 'static,
-    >(
+    pub async fn crawl_with_fabric_processor_budget<F: CrawlFrontierApi + Clone + 'static>(
         &self,
         fabric: &F,
         worker_id: &str,

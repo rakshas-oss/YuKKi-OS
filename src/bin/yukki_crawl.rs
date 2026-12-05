@@ -521,7 +521,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             failed,
             execution_output_dir
         );
-        eprintln!("Processor artifact: {}", processor_path.display());
+        eprintln!("Processor artifact: {}", processor_path);
     }
 
     let serialized = serde_json::to_vec_pretty(&report)?;
