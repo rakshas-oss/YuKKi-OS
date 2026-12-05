@@ -162,14 +162,11 @@ pub fn parse_discovery_xml(bytes: &[u8]) -> Result<Vec<String>, BootstrapParseEr
                 let local = name.rsplit(':').next().unwrap_or(name).to_ascii_lowercase();
                 if local == "link" {
                     for attribute in element.attributes().with_checks(true) {
-                        let attribute = attribute.map_err(|error| {
-                            BootstrapParseError::Malformed(error.to_string())
-                        })?;
+                        let attribute = attribute
+                            .map_err(|error| BootstrapParseError::Malformed(error.to_string()))?;
                         if attribute.key.local_name().as_ref() == "href" {
                             let href = quick_xml::escape::unescape(attribute.value.as_ref())
-                                .map_err(|error| {
-                                    BootstrapParseError::Malformed(error.to_string())
-                                })?
+                                .map_err(|error| BootstrapParseError::Malformed(error.to_string()))?
                                 .trim()
                                 .to_string();
                             push_candidate(&mut candidates, &mut seen, href)?;
