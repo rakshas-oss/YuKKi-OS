@@ -349,7 +349,7 @@ impl RtpPacketizer {
             self.next_sequence = self.next_sequence.wrapping_add(1);
             self.packet_count = self.packet_count.wrapping_add(1);
             self.octet_count = self.octet_count.wrapping_add(
-                (end - offset).min(u32::MAX as usize) as u32
+                fragment.len().min(u32::MAX as usize) as u32
             );
             packets.push(encoded);
             offset = end;
@@ -576,7 +576,7 @@ mod tests {
             extension: None, padding_bytes: 0, payload: vec![0x11, 0x22, 0x33],
         };
         let expected = [0x80,0xe0,0x12,0x34,0x01,0x02,0x03,0x04,0xaa,0xbb,0xcc,0xdd,0x11,0x22,0x33];
-        assert_eq!(packet.encode(1200).unwrap(), expected);
+        assert_eq!(packet.encode(1200).unwrap(), expected.to_vec());
         assert_eq!(RtpPacket::decode(&expected, 1200).unwrap(), packet);
         assert!(RtpPacket::decode(&expected[..11], 1200).is_err());
         let mut bad_version = expected;
