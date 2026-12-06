@@ -40,7 +40,7 @@ and interoperable browser playback require separate adapters.
 
 The native `rtp::YkrfReassembler` accepts decoded RTP packets and
 reconstructs one complete YKMC frame per instance. It supports out-of-order
-fragments and idempotent exact retransmission. It rejects conflicting sequence
+fragments and idempotent exact retransmission during an incomplete frame. It rejects conflicting sequence
 reuse, overlapping ranges, mixed SSRC/timestamps/frame lengths, incorrect
 marker placement, and oversized frames. Each instance uses an explicit bounded
 frame size and a 512-fragment ceiling; it is not a multi-frame jitter buffer.
