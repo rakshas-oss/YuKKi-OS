@@ -79,7 +79,9 @@ pub enum ChaosSchedulerRestoreError {
 impl std::fmt::Display for ChaosSchedulerRestoreError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::UnsupportedVersion => formatter.write_str("unsupported Chaos Scheduler checkpoint version"),
+            Self::UnsupportedVersion => {
+                formatter.write_str("unsupported Chaos Scheduler checkpoint version")
+            }
             Self::InvalidState => formatter.write_str("invalid Chaos Scheduler checkpoint state"),
         }
     }
@@ -356,5 +358,4 @@ mod tests {
         assert_eq!(context.next_tie_index(1), 0);
         assert_eq!(context.checkpoint(), before);
     }
-
 }
