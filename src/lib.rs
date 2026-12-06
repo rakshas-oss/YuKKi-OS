@@ -7,6 +7,8 @@ pub mod benchmark_dataset;
 pub mod broker_client;
 pub mod broker_discovery;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod chaos_scheduler;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod crawler;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crawler_bootstrap;

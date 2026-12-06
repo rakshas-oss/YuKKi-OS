@@ -52,6 +52,15 @@ int      oob_sync_check(uint64_t seq);
 void     oob_quarantine_node(const char *node_uuid);
 int      oob_is_quarantined(const char *node_uuid);
 
+/* Per-worker scheduling state. These functions are reentrant and do not touch
+ * the legacy process-global frame generator. */
+typedef struct {
+    double x, y, z;
+    double sigma, rho, beta;
+} ChaosSchedulerState;
+void chaos_scheduler_state_init(ChaosSchedulerState *state);
+double chaos_scheduler_tiebreak(ChaosSchedulerState *state);
+
 void chaos_engine_init(double sigma, double rho, double beta);
 void chaos_engine_reseed(double sigma, double rho, double beta,
                          double x0, double y0, double z0);

@@ -471,3 +471,18 @@ Tests cover the YCR1 ABI, import rejection, input ceilings, robots matching,
 public-IP filtering, configuration limits and summary calculations. Live
 network crawling and production throughput must be qualified against a
 controlled test server and explicitly authorized production domains.
+
+
+## Optional chaos-assisted lane tie-breaking
+
+The crawler can optionally use a per-thread Lorenz state from the native chaos
+engine to choose among NUMA admission lanes whose normalized active-load scores
+are exactly equal. It is disabled by default and is enabled explicitly through
+`Crawler::set_chaos_tiebreaker_enabled(true)`.
+
+The signal is not a load estimate, does not run in fetch/extraction/math loops,
+and cannot override queue pressure, the global concurrency semaphore, or
+NUMA locality scoring. The scheduler's state is caller-owned and thread-local;
+the legacy process-global frame generator is not used. If the signal is
+invalid, the deterministic first candidate is selected. Keep it disabled unless
+benchmarks show improved throughput or tail latency on the target workload.

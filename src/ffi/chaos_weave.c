@@ -19,6 +19,37 @@ static double sigma_param = 10.0;
 static double rho_param = 28.0;
 static double beta_param = 8.33333333333;
 
+/* Independent, caller-owned Lorenz state for scheduling hints. Unlike the
+ * legacy frame engine above, these functions have no shared mutable state. */
+void chaos_scheduler_state_init(ChaosSchedulerState *state) {
+    if (!state) return;
+    state->x = 0.1; state->y = 0.0; state->z = 0.0;
+    state->sigma = 10.0; state->rho = 28.0; state->beta = 8.33333333333;
+}
+
+double chaos_scheduler_tiebreak(ChaosSchedulerState *state) {
+    double dx, dy, dz;
+    const double dt = 0.001;
+    if (!state) return 0.0;
+    if (!isfinite(state->x) || !isfinite(state->y) || !isfinite(state->z) ||
+        !isfinite(state->sigma) || !isfinite(state->rho) || !isfinite(state->beta) ||
+        fabs(state->x) > 1e6 || fabs(state->y) > 1e6 || fabs(state->z) > 1e6) {
+        chaos_scheduler_state_init(state);
+    }
+    dx = state->sigma * (state->y - state->x);
+    dy = state->x * (state->rho - state->z) - state->y;
+    dz = state->x * state->y - state->beta * state->z;
+    state->x += dx * dt;
+    state->y += dy * dt;
+    state->z += dz * dt;
+    if (!isfinite(state->x) || !isfinite(state->y) || !isfinite(state->z)) {
+        chaos_scheduler_state_init(state);
+        return 0.0;
+    }
+    /* Bounded signal only: it is a tie-breaker, never a load estimate. */
+    return state->x / (1.0 + fabs(state->x));
+}
+
 void chaos_engine_init(double sigma, double rho, double beta) {
     if (!isfinite(sigma) || !isfinite(rho) || !isfinite(beta)) return;
     sigma_param = sigma; rho_param = rho; beta_param = beta;

@@ -31,6 +31,7 @@ pub struct CrawlerNumaAdvisor {
     lanes: Vec<Arc<Lane>>,
     numa_enabled: bool,
     max_concurrency: usize,
+    chaos_tiebreaker_enabled: std::sync::atomic::AtomicBool,
 }
 
 pub struct CrawlerNumaPermit {
@@ -103,6 +104,7 @@ impl CrawlerNumaAdvisor {
             lanes,
             numa_enabled: topology.numa_enabled,
             max_concurrency: concurrency,
+            chaos_tiebreaker_enabled: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -120,12 +122,35 @@ impl CrawlerNumaAdvisor {
     /// The load reservation is made before awaiting, preventing a burst of
     /// concurrent callers from all selecting the same apparently idle lane.
     pub async fn acquire(&self) -> CrawlerNumaPermit {
+        let minimum = self
+            .lanes
+            .iter()
+            .map(|lane| {
+                lane.active.load(Ordering::Relaxed).saturating_mul(1024) / lane.capacity.max(1)
+            })
+            .min()
+            .unwrap_or(0);
+        let tied = self
+            .lanes
+            .iter()
+            .filter(|lane| {
+                lane.active.load(Ordering::Relaxed).saturating_mul(1024) / lane.capacity.max(1)
+                    == minimum
+            })
+            .count();
+        let selected_tie = if self.chaos_tiebreaker_enabled.load(Ordering::Relaxed) {
+            crate::chaos_scheduler::next_tie_index(tied)
+        } else {
+            0
+        };
         let lane = self
             .lanes
             .iter()
-            .min_by_key(|lane| {
+            .filter(|lane| {
                 lane.active.load(Ordering::Relaxed).saturating_mul(1024) / lane.capacity.max(1)
+                    == minimum
             })
+            .nth(selected_tie)
             .expect("advisor always has a fallback lane")
             .clone();
         lane.active.fetch_add(1, Ordering::AcqRel);
@@ -150,6 +175,14 @@ impl CrawlerNumaAdvisor {
                 }
             }
         }
+    }
+
+    /// Enable the Lorenz signal only as a tie-breaker between equally loaded
+    /// lanes. Queue pressure and NUMA-locality scoring always take precedence.
+    /// Disabled by default; no page fetch or extraction work is affected.
+    pub fn set_chaos_tiebreaker_enabled(&self, enabled: bool) {
+        self.chaos_tiebreaker_enabled
+            .store(enabled, Ordering::Release);
     }
 
     pub fn snapshot(&self) -> Vec<CrawlerNumaSnapshot> {
