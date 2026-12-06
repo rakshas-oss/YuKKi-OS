@@ -654,6 +654,19 @@ resource boundaries.
   an origin client or relay automatically
 
 
+## Classical Chaos Engine
+
+The native Lorenz subsystem has a caller-owned, reentrant state API for
+scheduler hints and a separate legacy process-global frame API. The crawler
+uses the caller-owned API only as an opt-in tie-breaker after measured
+NUMA-lane load and capacity are exactly equal. Per-thread state and one-time
+rotation seeds avoid a shared atomic operation on each tie. The legacy global
+frame API remains single-owner and requires external synchronization if shared
+across threads. Numerical bounds, reset behavior, payload compatibility,
+benchmarks and qualification requirements are documented in
+[CHAOS_ENGINE.md](CHAOS_ENGINE.md). The signal is not a load estimate, compute
+accelerator, cryptographic primitive or Math Fabric kernel.
+
 ## NUMA, MPMC, and broker worker directives
 
 See [NUMA_MPMC_RUNTIME.md](NUMA_MPMC_RUNTIME.md) for YuKKi-OS topology discovery
