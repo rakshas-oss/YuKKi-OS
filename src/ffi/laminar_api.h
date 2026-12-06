@@ -52,15 +52,32 @@ int      oob_sync_check(uint64_t seq);
 void     oob_quarantine_node(const char *node_uuid);
 int      oob_is_quarantined(const char *node_uuid);
 
-/* Per-worker scheduling state. These functions are reentrant when each caller
- * owns a distinct state object and do not touch the legacy process-global
- * frame generator. The legacy chaos_engine_* / generate_lorenz_step /
- * weave_spatiotemporal_frame API is single-owner and needs external
- * synchronization if shared across threads. */
+/* Caller-owned Lorenz engine. Each instance is independent and reentrant
+ * when not concurrently mutated by multiple callers. State is caller-allocated
+ * and requires no heap allocation, locks, or global registry. */
 typedef struct {
     double x, y, z;
     double sigma, rho, beta;
-} ChaosSchedulerState;
+} ChaosEngineState;
+
+/* Compatibility alias: existing scheduler consumers keep their ABI. */
+typedef ChaosEngineState ChaosSchedulerState;
+
+void chaos_engine_state_init(ChaosEngineState *state);
+int chaos_engine_state_reseed(ChaosEngineState *state,
+                              double sigma, double rho, double beta,
+                              double x0, double y0, double z0);
+int chaos_engine_state_step(ChaosEngineState *state, double dt);
+int chaos_engine_state_resync(ChaosEngineState *state,
+                              double x, double y, double z);
+double chaos_engine_state_signal(ChaosEngineState *state);
+void chaos_engine_state_weave_frame(ChaosEngineState *state, uint64_t seq,
+                                    const uint8_t *payload_src,
+                                    SpatiotemporalFrame *out_frame);
+
+/* Legacy ABI wrappers use one shared compatibility instance. They preserve
+ * historical process-global semantics and require external synchronization
+ * when called concurrently. Prefer ChaosEngineState for new integrations. */
 void chaos_scheduler_state_init(ChaosSchedulerState *state);
 double chaos_scheduler_tiebreak(ChaosSchedulerState *state);
 
