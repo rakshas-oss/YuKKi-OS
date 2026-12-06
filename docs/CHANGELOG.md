@@ -1,4 +1,4 @@
-## v6.28.0 (tag preparation; tag/release pending)
+## v6.28.0 (published 2026-12-06)
 Date: 2026-12-06
 
 ### Replayable caller-owned Chaos Scheduler contexts
@@ -19,7 +19,7 @@ Date: 2026-12-06
 
 - Extend `chaos_scheduler_benchmark` to compare a simple round-robin reference, the thread-local compatibility wrapper, and caller-owned contexts across candidate counts, plus context creation, checkpoint/restore costs, and bounded rejection paths for unsupported versions and non-finite state.
 - Add the scheduler Criterion target to the native performance workflow. The microbenchmark is diagnostic only; end-to-end qualification still requires repeated pages/second, lane utilization, admission P50/P95/P99 and CPU-time measurements on the same topology.
-- Synchronize root Cargo metadata, the root Cargo.lock package entry and Docker OCI label to 6.28.0. The published v6.27.0 tag remains immutable; tag/release, crates.io upload and OCI publication are separate actions.
+- Synchronize root Cargo metadata, the root Cargo.lock package entry and Docker OCI label to 6.28.0. The v6.28.0 GitHub source release was published on 2026-12-06 and has no manually attached binary assets. crates.io upload and OCI publication remain separate actions.
 
 ---
 ## v6.27.0 (published 2026-12-05)
