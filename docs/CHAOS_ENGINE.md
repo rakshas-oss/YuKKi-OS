@@ -123,6 +123,50 @@ returns immediately without advancing the attractor.
 No broker operation, queue, allocation, background task, protocol field, or
 additional network hop is introduced by this feature.
 
+## Replayable scheduler contexts
+
+`ChaosSchedulerContext` is an additive, caller-owned scheduler stream. Create
+it with an explicit 64-bit rotation seed, use it only when selecting among
+equally ranked lanes, and checkpoint it when a reproducible scheduling trace
+is required. The context holds its own Lorenz state and seed; it does not use
+thread-local storage, a shared registry, a lock, or an atomic counter.
+
+`ChaosSchedulerCheckpoint` is a versioned field-based value containing the
+six numeric Lorenz fields and rotation seed. It derives Serde serialization,
+so callers can encode it as JSON or another supported format without dumping
+the native C struct's alignment or byte layout. Restore rejects unsupported
+versions and invalid, non-finite, or out-of-range numeric state before
+returning a context.
+
+`CrawlerNumaAdvisor::acquire_with_chaos_context` is the explicit NUMA
+admission entrypoint for a caller-owned context. It applies the context only
+when more than one lane has the same measured load/capacity score. The usual
+`acquire` method and the existing thread-local opt-in remain available; the
+feature remains disabled by default. A context never overrides measured load,
+lane capacity, the global semaphore ceiling, deadlines, or explicit placement.
+
+Replay requires the same initial checkpoint, candidate-count sequence,
+topology, and admission/load observations. The checkpoint does not capture
+external scheduler inputs or concurrent task timing, so it cannot reproduce
+an entire distributed crawler execution by itself. Floating-point results
+are expected to match in the same execution environment; cross-architecture
+bitwise identity is not promised. This is a logical scheduling replay aid,
+not a portable guarantee of identical physical NUMA placement.
+
+Example:
+
+```rust
+use yukkios::chaos_scheduler::ChaosSchedulerContext;
+
+let mut context = ChaosSchedulerContext::new(0xA11CE);
+let checkpoint = context.checkpoint();
+let encoded = serde_json::to_vec(&checkpoint)?;
+let decoded = serde_json::from_slice(&encoded)?;
+let mut resumed = ChaosSchedulerContext::restore(&decoded)?;
+let tie_index = resumed.next_tie_index(4);
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
 ## Compatibility and payload terminology
 
 The legacy frame payload transform retains its existing 16-byte XOR-compatible
