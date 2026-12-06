@@ -1,4 +1,28 @@
-## v6.27.0 (tag preparation; tag/release pending)
+## v6.28.0 (tag preparation; tag/release pending)
+Date: 2026-12-06
+
+### Replayable caller-owned Chaos Scheduler contexts
+
+- Add `ChaosSchedulerContext` with independent caller-owned Lorenz state and an explicit 64-bit rotation seed; retain the existing lazy thread-local compatibility wrapper.
+- Add versioned `ChaosSchedulerCheckpoint` values using named numeric fields and Serde rather than serializing the C struct's memory layout. Restore validates the version and all numeric state before returning a new context.
+- Add `CrawlerNumaAdvisor::acquire_with_chaos_context` for explicit replayable tie-breaking. The context is consulted only after measured queue/load and capacity ranking produces an exact tie.
+- Preserve the default `acquire()` path, disabled-by-default policy, broker and crawler transport, and BRK1/BRK2, NXR1, MED1, YKMC and WSM1 wire identities.
+
+### Heuristic limits and adversarial validation
+
+- Replay requires the same checkpoint, candidate-count sequence, topology, and measured admission/load observations. It does not recreate distributed task timing or guarantee cross-architecture bitwise identity.
+- Reject unknown checkpoint versions, non-finite/out-of-range state and malformed field sets; failed restore must not mutate a live context. Zero/one candidate requests must not advance state.
+- Verify that a lower-load lane still wins over a chaotic tie signal and that only equal measured lane scores consult the context.
+- Keep the signal out of fetch, parse, extraction, WASM, and Math Fabric numeric kernels. It adds no new queue, lock, allocation, broker hop, or per-step atomic increment to the caller-owned path.
+
+### Benchmark and release boundary
+
+- Extend `chaos_scheduler_benchmark` to compare a simple round-robin reference, the thread-local compatibility wrapper, and caller-owned contexts across candidate counts, plus context creation and checkpoint/restore costs.
+- Add the scheduler Criterion target to the native performance workflow. The microbenchmark is diagnostic only; end-to-end qualification still requires repeated pages/second, lane utilization, admission P50/P95/P99 and CPU-time measurements on the same topology.
+- Synchronize root Cargo metadata, the root Cargo.lock package entry and Docker OCI label to 6.28.0. The published v6.27.0 tag remains immutable; tag/release, crates.io upload and OCI publication are separate actions.
+
+---
+## v6.27.0 (published 2026-12-05)
 
 ### Distributed crawler workers and worker-local WASM
 
@@ -18,7 +42,7 @@
 ### Version and publication boundary
 
 - Synchronize root Cargo, Cargo.lock package entry and Docker OCI label to 6.27.0. Cargo generates the lockfile update in the branch-refresh workflow.
-- v6.27.0 is a new minor-release candidate after published v6.26.0. Tag/GitHub Release, crates.io upload and OCI publication remain separate actions.
+- v6.27.0 was published as a GitHub source release on 2026-12-05. crates.io upload and OCI publication remain separate actions.
 
 ---
 
