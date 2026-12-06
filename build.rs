@@ -1,6 +1,7 @@
 fn main() {
     // Watch the new C sources and headers so Cargo rebuilds when they change
     println!("cargo:rerun-if-changed=src/ffi/chaos_weave.c");
+    println!("cargo:rerun-if-changed=src/ffi/laminar_api.h");
     println!("cargo:rerun-if-changed=kernel/yukki_mesh.c");
     println!("cargo:rerun-if-changed=kernel/yukki_emcon.c");
     println!("cargo:rerun-if-changed=kernel/yukki_fhss.c");
