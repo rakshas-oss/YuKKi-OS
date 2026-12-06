@@ -111,12 +111,8 @@ mod tests {
             let b = unsafe { chaos_scheduler_tiebreak(&mut right) };
             assert!(a.is_finite() && (-1.0..=1.0).contains(&a));
             assert_eq!(a, b, "equal initial states must evolve identically");
-            assert!(
-                left.x.is_finite() && left.y.is_finite() && left.z.is_finite()
-            );
-            assert!(
-                left.x.abs() <= 1.0e6 && left.y.abs() <= 1.0e6 && left.z.abs() <= 1.0e6
-            );
+            assert!(left.x.is_finite() && left.y.is_finite() && left.z.is_finite());
+            assert!(left.x.abs() <= 1.0e6 && left.y.abs() <= 1.0e6 && left.z.abs() <= 1.0e6);
         }
     }
 
