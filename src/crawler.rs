@@ -345,6 +345,13 @@ impl Crawler {
         })
     }
 
+    /// Enable or disable the optional Lorenz tie-breaker for equally loaded
+    /// NUMA admission lanes. Disabled by default. This never overrides measured
+    /// lane load, explicit placement, or the global page semaphore.
+    pub fn set_chaos_tiebreaker_enabled(&self, enabled: bool) {
+        self.inner.numa_advisor.set_chaos_tiebreaker_enabled(enabled);
+    }
+
     /// Return the crawler's canonical, allowlisted representation of a seed.
     /// This is useful when submitting seeds to an external lease coordinator:
     /// the coordinator receives a canonical URL, while DNS and fetch authority
