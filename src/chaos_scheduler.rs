@@ -6,6 +6,11 @@
 //! Lorenz state, so the legacy global frame engine is never touched here.
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+// A cheap global rotation prevents identical per-thread initial attractor
+// states from repeatedly favouring the same lane during warm-up.
+static TIE_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
 
 #[repr(C)]
 struct ChaosSchedulerState {
@@ -43,9 +48,12 @@ pub fn next_tie_index(candidate_count: usize) -> usize {
         let Some(state) = slot.as_mut() else { return 0; };
         // The C routine is reentrant and receives only this thread's state.
         let signal = unsafe { chaos_scheduler_tiebreak(state) };
-        if !signal.is_finite() { return 0; }
-        let unit = ((signal.clamp(-1.0, 1.0) + 1.0) * 0.5) as f64;
-        ((unit * candidate_count as f64) as usize).min(candidate_count - 1)
+        let rotation = TIE_SEQUENCE.fetch_add(1, Ordering::Relaxed) % candidate_count;
+        if !signal.is_finite() { return rotation; }
+        let unit = (signal.clamp(-1.0, 1.0) + 1.0) * 0.5;
+        let chaos_offset = ((unit * candidate_count as f64) as usize)
+            .min(candidate_count - 1);
+        (rotation + chaos_offset) % candidate_count
     })
 }
 
