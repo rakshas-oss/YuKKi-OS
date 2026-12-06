@@ -18,6 +18,7 @@ on:
   pull_request:
     branches: ["main"]
     paths:
+      - "src/rtp.rs"
       - ".github/workflows/refresh-wasmtime-lockfile.yml"
       - "Cargo.toml"
       - "README.md"
