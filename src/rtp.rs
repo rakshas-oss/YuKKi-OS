@@ -239,9 +239,9 @@ impl YkrfFragment {
 
     pub fn decode(bytes: &[u8]) -> Result<Self, RtpError> {
         if bytes.len() <= YKRF_HEADER_BYTES
-            || bytes[..4] != YKRF_MAGIC
+            || bytes.get(..4) != Some(&YKRF_MAGIC[..])
             || bytes[4] != YKRF_VERSION
-            || bytes[5..8] != [0, 0, 0]
+            || bytes.get(5..8) != Some(&[0, 0, 0][..])
         {
             return Err(RtpError::InvalidFragment);
         }
@@ -509,8 +509,10 @@ pub async fn send_rtp_subscription(
     rtcp: Option<(Arc<UdpSocket>, SocketAddr)>,
     config: RtpSenderConfig,
 ) -> Result<RtpSenderStats, RtpError> {
-    if config.rtcp_interval.is_zero() || config.cname.is_empty() || config.cname.len() > 255 {
-        if rtcp.is_some() { return Err(RtpError::InvalidRtcpConfiguration); }
+    if rtcp.is_some()
+        && (config.rtcp_interval.is_zero() || config.cname.is_empty() || config.cname.len() > 255)
+    {
+        return Err(RtpError::InvalidRtcpConfiguration);
     }
     let mut packetizer = RtpPacketizer::new(config.packetizer)?;
     let mut stats = RtpSenderStats::default();
@@ -526,6 +528,7 @@ pub async fn send_rtp_subscription(
                 }
                 stats.chunks = stats.chunks.saturating_add(1);
                 stats.payload_octets = stats.payload_octets.saturating_add(encoded_len);
+                subscription.acknowledge_through(chunk.sequence_no)?;
                 if let Some((socket, destination)) = &rtcp {
                     if last_report.elapsed() >= config.rtcp_interval {
                         let report = packetizer.sender_report(&config.cname, SystemTime::now())?;
