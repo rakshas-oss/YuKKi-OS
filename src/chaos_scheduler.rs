@@ -288,4 +288,73 @@ mod tests {
             .collect();
         assert!(threads.into_iter().all(|thread| thread.join().unwrap()));
     }
+
+    #[test]
+    fn caller_owned_contexts_with_same_seed_replay_identically() {
+        let mut left = ChaosSchedulerContext::new(0xC0FFEE);
+        let mut right = ChaosSchedulerContext::new(0xC0FFEE);
+        for index in 0..10_000 {
+            let count = 2 + index % 15;
+            assert_eq!(left.next_tie_index(count), right.next_tie_index(count));
+        }
+    }
+
+    #[test]
+    fn caller_owned_context_checkpoint_roundtrips_and_replays() {
+        let mut uninterrupted = ChaosSchedulerContext::new(0x5EED_1234);
+        for index in 0..257 {
+            let count = 2 + index % 11;
+            let _ = uninterrupted.next_tie_index(count);
+        }
+
+        let checkpoint = uninterrupted.checkpoint();
+        let encoded = serde_json::to_vec(&checkpoint).expect("checkpoint serializes");
+        let decoded: ChaosSchedulerCheckpoint =
+            serde_json::from_slice(&encoded).expect("checkpoint deserializes");
+        let mut resumed =
+            ChaosSchedulerContext::restore(&decoded).expect("valid checkpoint restores");
+
+        for index in 0..2_048 {
+            let count = 2 + (index * 7) % 13;
+            assert_eq!(
+                uninterrupted.next_tie_index(count),
+                resumed.next_tie_index(count),
+                "restored context must continue the same tie sequence"
+            );
+        }
+    }
+
+    #[test]
+    fn caller_owned_context_rejects_invalid_checkpoints() {
+        let mut context = ChaosSchedulerContext::new(17);
+        let checkpoint = context.checkpoint();
+
+        let mut unsupported = checkpoint;
+        unsupported.version += 1;
+        assert_eq!(
+            ChaosSchedulerContext::restore(&unsupported).unwrap_err(),
+            ChaosSchedulerRestoreError::UnsupportedVersion
+        );
+
+        let mut invalid_state = checkpoint;
+        invalid_state.state.x = f64::NAN;
+        assert_eq!(
+            ChaosSchedulerContext::restore(&invalid_state).unwrap_err(),
+            ChaosSchedulerRestoreError::InvalidState
+        );
+
+        // Failed restores do not mutate the live caller-owned context.
+        assert_eq!(context.checkpoint(), checkpoint);
+        assert!(context.next_tie_index(4) < 4);
+    }
+
+    #[test]
+    fn zero_or_one_candidate_does_not_advance_caller_owned_context() {
+        let mut context = ChaosSchedulerContext::new(9);
+        let before = context.checkpoint();
+        assert_eq!(context.next_tie_index(0), 0);
+        assert_eq!(context.next_tie_index(1), 0);
+        assert_eq!(context.checkpoint(), before);
+    }
+
 }
