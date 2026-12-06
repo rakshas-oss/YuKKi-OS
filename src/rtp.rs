@@ -299,11 +299,10 @@ impl YkrfFragment {
 }
 
 const RTP_MAX_REASSEMBLY_FRAGMENTS: usize = 512;
-pub const RTP_DEFAULT_MAX_REASSEMBLY_FRAME_BYTES: usize =
-    MEDIA_MAX_CHUNK_BYTES
-        + crate::media_codec::MEDIA_CHUNK_HEADER_LEN
-        + crate::media_codec::MEDIA_MAX_STREAM_ID_BYTES
-        + crate::media_codec::MEDIA_MAX_CODEC_BYTES;
+pub const RTP_DEFAULT_MAX_REASSEMBLY_FRAME_BYTES: usize = MEDIA_MAX_CHUNK_BYTES
+    + crate::media_codec::MEDIA_CHUNK_HEADER_LEN
+    + crate::media_codec::MEDIA_MAX_STREAM_ID_BYTES
+    + crate::media_codec::MEDIA_MAX_CODEC_BYTES;
 
 #[derive(Debug)]
 struct ReceivedFragment {
@@ -334,9 +333,7 @@ pub struct YkrfReassembler {
 
 impl YkrfReassembler {
     pub fn new(max_frame_bytes: usize) -> Result<Self, RtpError> {
-        if max_frame_bytes == 0
-            || max_frame_bytes > RTP_DEFAULT_MAX_REASSEMBLY_FRAME_BYTES
-        {
+        if max_frame_bytes == 0 || max_frame_bytes > RTP_DEFAULT_MAX_REASSEMBLY_FRAME_BYTES {
             return Err(RtpError::InvalidReassemblyLimit);
         }
         Ok(Self {
@@ -405,7 +402,9 @@ impl YkrfReassembler {
 
         assembly.bytes[offset..end].copy_from_slice(&fragment.payload);
         assembly.covered[offset..end].fill(true);
-        assembly.received_bytes = assembly.received_bytes.saturating_add(fragment.payload.len());
+        assembly.received_bytes = assembly
+            .received_bytes
+            .saturating_add(fragment.payload.len());
         assembly.received_fragments.push(ReceivedFragment {
             sequence_number: packet.sequence_number,
             offset,
@@ -847,8 +846,8 @@ mod tests {
         assert_eq!(
             shared_fragment.encode().unwrap(),
             vec![
-                0x59, 0x4b, 0x52, 0x46, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00,
-                0x00, 0x00, 0x0b, 0x01, 0x02, 0x03,
+                0x59, 0x4b, 0x52, 0x46, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00,
+                0x00, 0x0b, 0x01, 0x02, 0x03,
             ]
         );
         assert_eq!(
@@ -910,11 +909,16 @@ mod tests {
             .iter()
             .map(|wire| RtpPacket::decode(wire, 256).unwrap())
             .collect::<Vec<_>>();
-        let mut reassembler =
-            YkrfReassembler::new(RTP_DEFAULT_MAX_REASSEMBLY_FRAME_BYTES).unwrap();
+        let mut reassembler = YkrfReassembler::new(RTP_DEFAULT_MAX_REASSEMBLY_FRAME_BYTES).unwrap();
 
-        assert!(reassembler.push_packet(decoded.last().unwrap()).unwrap().is_none());
-        assert!(reassembler.push_packet(decoded.last().unwrap()).unwrap().is_none());
+        assert!(reassembler
+            .push_packet(decoded.last().unwrap())
+            .unwrap()
+            .is_none());
+        assert!(reassembler
+            .push_packet(decoded.last().unwrap())
+            .unwrap()
+            .is_none());
         let mut completed = None;
         for packet in decoded[..decoded.len() - 1].iter().rev() {
             let result = reassembler.push_packet(packet).unwrap();
