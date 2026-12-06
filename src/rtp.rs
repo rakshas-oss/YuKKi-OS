@@ -646,11 +646,27 @@ mod tests {
             packet_count: 10, octet_count: 11, cname: "node-a".into(),
         };
         let bytes = report.encode_compound().unwrap();
-        assert_eq!(bytes[1], RTCP_SENDER_REPORT_TYPE);
-        assert_eq!(bytes[28 + 1], RTCP_SOURCE_DESCRIPTION_TYPE);
+        let expected = vec![
+            0x80, 200, 0, 6, 0, 0, 0, 7,
+            0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0,
+            0, 0, 0, 9, 0, 0, 0, 10, 0, 0, 0, 11,
+            0x81, 202, 0, 4, 0, 0, 0, 7, 1, 6,
+            b'n', b'o', b'd', b'e', b'-', b'a', 0, 0, 0,
+        ];
+        assert_eq!(bytes, expected);
         assert_eq!(RtcpReceiverReport::decode(&[0x80, RTCP_RECEIVER_REPORT_TYPE, 0, 1, 0,0,0,7]).unwrap().ssrc, 7);
         assert!(RtcpReceiverReport::decode(&[0x80, RTCP_RECEIVER_REPORT_TYPE, 0, 2, 0,0,0,7]).is_err());
-        assert!(report.clone().encode_compound().is_ok());
+
+        let receiver_report = [
+            0x81, RTCP_RECEIVER_REPORT_TYPE, 0, 7,
+            0, 0, 0, 7, 0, 0, 0, 8, 5, 0xff, 0xff, 0xfe,
+            0, 0, 1, 0, 0, 0, 0, 12, 0, 0, 0, 13, 0, 0, 0, 14,
+        ];
+        let decoded_rr = RtcpReceiverReport::decode(&receiver_report).unwrap();
+        assert_eq!(decoded_rr.ssrc, 7);
+        assert_eq!(decoded_rr.reports.len(), 1);
+        assert_eq!(decoded_rr.reports[0].cumulative_lost, -2);
+        assert_eq!(decoded_rr.reports[0].jitter, 12);
     }
 
     #[tokio::test]
