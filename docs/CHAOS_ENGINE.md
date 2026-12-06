@@ -6,19 +6,23 @@ estimator, or a general-purpose compute accelerator.
 
 ## Responsibilities
 
-The engine currently has two distinct interfaces:
+The engine exposes a caller-owned `ChaosEngineState` API for independent
+Lorenz streams. Each state contains its coordinates and parameters and can be
+initialized, reseeded, stepped, resynchronized, sampled for a bounded signal,
+or used to weave a frame. The API performs no heap allocation, locking, global
+registry lookup, or shared-state access. Distinct state objects may be used
+concurrently; callers must not mutate the same object concurrently.
 
-- The legacy frame API (`chaos_engine_init`, `chaos_engine_reseed`,
-  `generate_lorenz_step`, and `weave_spatiotemporal_frame`) maintains one
-  process-global state for compatibility with existing frame consumers.
-- The scheduler API (`ChaosSchedulerState`,
-  `chaos_scheduler_state_init`, and `chaos_scheduler_tiebreak`) operates on
-  caller-owned state. It is reentrant when each caller owns a distinct state
-  object and does not read or mutate the legacy frame state.
+The existing `chaos_engine_init`, `chaos_engine_reseed`,
+`generate_lorenz_step`, `weave_spatiotemporal_frame`, and
+`force_lorenz_resync` symbols remain as ABI-compatible wrappers over one
+legacy state instance. Their historical singleton semantics remain and
+concurrent access requires external synchronization. New integrations should
+use `ChaosEngineState` and the `chaos_engine_state_*` functions.
 
-The legacy global frame API is single-owner and must not be called concurrently
-without external synchronization. New concurrent consumers should use
-caller-owned state rather than sharing the global generator.
+The scheduler API retains its existing `ChaosSchedulerState` layout and
+symbols as a source/ABI compatibility alias over the same caller-owned engine
+implementation. It does not access the legacy frame instance.
 
 ## Numerical and safety contract
 
@@ -32,10 +36,10 @@ The current implementation uses a bounded, fixed Euler step:
   1,000,000.
 
 Invalid scheduler state is reset to the documented default Lorenz parameters
-and initial coordinates. Invalid legacy step input or invalid global state
-resets the legacy coordinates to the default origin state. Invalid
-initialization/reseed parameters are rejected without changing the active
-configuration. The scheduler signal is mapped to a finite bounded value in
+and initial coordinates. Invalid caller-owned step input resets that instance's coordinates; invalid
+state is fully reinitialized. Invalid reseed parameters are rejected
+transactionally without changing the active instance. Legacy wrapper step
+errors retain the historical coordinate-reset behavior. The scheduler signal is mapped to a finite bounded value in
 [-1, 1].
 
 The Euler integrator is intentionally retained for this scheduler-facing
@@ -99,8 +103,9 @@ regression.
 
 ## Current limitations
 
-- The legacy process-global frame generator remains single-owner for ABI
-  compatibility; it is not a concurrent multi-stream engine.
+- The legacy process-global compatibility instance remains single-owner;
+  callers needing concurrent frame streams must allocate separate
+  `ChaosEngineState` objects.
 - The scheduler primitive is a tie-break signal, not an adaptive control
   system. It does not learn from throughput or predict lane cost.
 - No SIMD, GPU, NPU, quantum, or Math Fabric acceleration is implemented.
