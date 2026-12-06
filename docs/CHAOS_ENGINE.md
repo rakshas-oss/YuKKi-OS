@@ -8,11 +8,11 @@ estimator, or a general-purpose compute accelerator.
 
 The engine currently has two distinct interfaces:
 
-- The legacy frame API (\`chaos_engine_init\`, \`chaos_engine_reseed\`,
-  \`generate_lorenz_step\`, and \`weave_spatiotemporal_frame\`) maintains one
+- The legacy frame API (`chaos_engine_init`, `chaos_engine_reseed`,
+  `generate_lorenz_step`, and `weave_spatiotemporal_frame`) maintains one
   process-global state for compatibility with existing frame consumers.
-- The scheduler API (\`ChaosSchedulerState\`,
-  \`chaos_scheduler_state_init\`, and \`chaos_scheduler_tiebreak\`) operates on
+- The scheduler API (`ChaosSchedulerState`,
+  `chaos_scheduler_state_init`, and `chaos_scheduler_tiebreak`) operates on
   caller-owned state. It is reentrant when each caller owns a distinct state
   object and does not read or mutate the legacy frame state.
 
@@ -68,26 +68,26 @@ output for wire compatibility. It is a lightweight payload mask, not
 encryption, a cryptographic binding, or a quantum/Pauli operation. Callers
 must not rely on it for confidentiality, authenticity, or integrity.
 
-The C function signatures and \`ChaosSchedulerState\` layout remain unchanged
+The C function signatures and `ChaosSchedulerState` layout remain unchanged
 by the hardening work. The new bounds are defensive runtime constraints.
 
 ## Validation and performance qualification
 
 Run the focused native tests and normal quality gates:
 
-\`\`\`sh
+```sh
 cargo test --locked chaos_scheduler
 cargo test --locked --test test_ffi_bindings
 cargo fmt --all -- --check
 cargo clippy --all-targets --locked -- -D warnings
-\`\`\`
+```
 
 Run the microbenchmark before enabling the tie-breaker in a production
 workload:
 
-\`\`\`sh
+```sh
 cargo bench --bench chaos_scheduler_benchmark
-\`\`\`
+```
 
 The benchmark compares the tie-break path with deterministic first-candidate
 selection for a four-lane exact tie. It is a microbenchmark, not a crawler
