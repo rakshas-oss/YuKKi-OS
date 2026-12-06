@@ -63,7 +63,36 @@ typedef struct {
 /* Compatibility alias: existing scheduler consumers keep their ABI. */
 typedef ChaosEngineState ChaosSchedulerState;
 
+#define CHAOS_ENGINE_SNAPSHOT_VERSION 1u
+
+typedef enum {
+    CHAOS_INTEGRATOR_EULER = 0,
+    CHAOS_INTEGRATOR_RK4 = 1
+} ChaosEngineIntegrator;
+
+typedef struct {
+    uint32_t version;
+    uint32_t struct_size;
+    ChaosEngineState state;
+} ChaosEngineSnapshot;
+
+typedef struct {
+    uint64_t euler_steps;
+    uint64_t rk4_steps;
+    uint64_t rejected_steps;
+    uint64_t state_recoveries;
+    uint64_t numerical_failures;
+} ChaosEngineDiagnostics;
+
 void chaos_engine_state_init(ChaosEngineState *state);
+void chaos_engine_diagnostics_init(ChaosEngineDiagnostics *diagnostics);
+int chaos_engine_state_snapshot(const ChaosEngineState *state,
+                                ChaosEngineSnapshot *snapshot);
+int chaos_engine_state_restore(ChaosEngineState *state,
+                               const ChaosEngineSnapshot *snapshot);
+int chaos_engine_state_step_ex(ChaosEngineState *state, double dt,
+                               ChaosEngineIntegrator integrator,
+                               ChaosEngineDiagnostics *diagnostics);
 int chaos_engine_state_reseed(ChaosEngineState *state,
                               double sigma, double rho, double beta,
                               double x0, double y0, double z0);
@@ -74,6 +103,11 @@ double chaos_engine_state_signal(ChaosEngineState *state);
 void chaos_engine_state_weave_frame(ChaosEngineState *state, uint64_t seq,
                                     const uint8_t *payload_src,
                                     SpatiotemporalFrame *out_frame);
+void chaos_engine_state_weave_frame_ex(ChaosEngineState *state, uint64_t seq,
+                                       const uint8_t *payload_src,
+                                       SpatiotemporalFrame *out_frame,
+                                       ChaosEngineIntegrator integrator,
+                                       ChaosEngineDiagnostics *diagnostics);
 
 /* Legacy ABI wrappers use one shared compatibility instance. They preserve
  * historical process-global semantics and require external synchronization
