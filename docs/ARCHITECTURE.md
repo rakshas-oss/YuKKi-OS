@@ -302,7 +302,11 @@ cache. Fan-out is bounded by the existing 128-connection bootstrap limit.
 
 C exports include:
 
-- Lorenz/chaos functions (`chaos_engine_init`, `chaos_engine_reseed`, `generate_lorenz_step`, `weave_spatiotemporal_frame`)
+- Caller-owned Lorenz engine functions (`chaos_engine_state_init`,
+  `chaos_engine_state_reseed`, `chaos_engine_state_step`,
+  `chaos_engine_state_weave_frame`) plus ABI-compatible singleton wrappers
+  (`chaos_engine_init`, `chaos_engine_reseed`, `generate_lorenz_step`,
+  `weave_spatiotemporal_frame`)
 - OOB helper functions (`oob_fnv1a_rolling_hash`, `oob_integrity_update`, `oob_sync_check`, `oob_quarantine_node`, `oob_is_quarantined`)
 
 These FFI APIs are currently library-side primitives; the node CLI path does not expose direct runtime commands for OOB quarantine management.
