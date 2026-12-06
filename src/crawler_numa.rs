@@ -122,21 +122,40 @@ impl CrawlerNumaAdvisor {
     /// The load reservation is made before awaiting, preventing a burst of
     /// concurrent callers from all selecting the same apparently idle lane.
     pub async fn acquire(&self) -> CrawlerNumaPermit {
-        let minimum = self.lanes.iter()
-            .map(|lane| lane.active.load(Ordering::Relaxed).saturating_mul(1024)
-                / lane.capacity.max(1))
-            .min().unwrap_or(0);
-        let tied = self.lanes.iter().filter(|lane| {
-            lane.active.load(Ordering::Relaxed).saturating_mul(1024)
-                / lane.capacity.max(1) == minimum
-        }).count();
+        let minimum = self
+            .lanes
+            .iter()
+            .map(|lane| {
+                lane.active.load(Ordering::Relaxed).saturating_mul(1024)
+                    / lane.capacity.max(1)
+            })
+            .min()
+            .unwrap_or(0);
+        let tied = self
+            .lanes
+            .iter()
+            .filter(|lane| {
+                lane.active.load(Ordering::Relaxed).saturating_mul(1024)
+                    / lane.capacity.max(1)
+                    == minimum
+            })
+            .count();
         let selected_tie = if self.chaos_tiebreaker_enabled.load(Ordering::Relaxed) {
             crate::chaos_scheduler::next_tie_index(tied)
-        } else { 0 };
-        let lane = self.lanes.iter().filter(|lane| {
-            lane.active.load(Ordering::Relaxed).saturating_mul(1024)
-                / lane.capacity.max(1) == minimum
-        }).nth(selected_tie).expect("advisor always has a fallback lane").clone();
+        } else {
+            0
+        };
+        let lane = self
+            .lanes
+            .iter()
+            .filter(|lane| {
+                lane.active.load(Ordering::Relaxed).saturating_mul(1024)
+                    / lane.capacity.max(1)
+                    == minimum
+            })
+            .nth(selected_tie)
+            .expect("advisor always has a fallback lane")
+            .clone();
         lane.active.fetch_add(1, Ordering::AcqRel);
         match lane.permits.clone().acquire_owned().await {
             Ok(permit) => CrawlerNumaPermit {
