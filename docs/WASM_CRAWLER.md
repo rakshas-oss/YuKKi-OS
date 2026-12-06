@@ -484,5 +484,9 @@ The signal is not a load estimate, does not run in fetch/extraction/math loops,
 and cannot override queue pressure, the global concurrency semaphore, or
 NUMA locality scoring. The scheduler's state is caller-owned and thread-local;
 the legacy process-global frame generator is not used. If the signal is
-invalid, the deterministic first candidate is selected. Keep it disabled unless
-benchmarks show improved throughput or tail latency on the target workload.
+invalid, the deterministic per-thread rotation is used. The worker's rotation
+seed is allocated once at thread initialization; no shared atomic increment
+occurs on each tie. Keep it disabled unless benchmarks show improved
+throughput or tail latency on the target workload. See
+[CHAOS_ENGINE.md](CHAOS_ENGINE.md) for numerical bounds, compatibility
+constraints and qualification guidance.
