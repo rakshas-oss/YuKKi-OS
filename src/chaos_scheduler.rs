@@ -87,10 +87,20 @@ mod tests {
     #[test]
     fn lorenz_signal_is_deterministic_bounded_and_recovers_invalid_state() {
         let mut left = ChaosSchedulerState {
-            x: 0.0, y: 0.0, z: 0.0, sigma: 0.0, rho: 0.0, beta: 0.0,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            sigma: 0.0,
+            rho: 0.0,
+            beta: 0.0,
         };
         let mut right = ChaosSchedulerState {
-            x: 0.0, y: 0.0, z: 0.0, sigma: 0.0, rho: 0.0, beta: 0.0,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            sigma: 0.0,
+            rho: 0.0,
+            beta: 0.0,
         };
         unsafe {
             chaos_scheduler_state_init(&mut left);
@@ -101,16 +111,24 @@ mod tests {
             let b = unsafe { chaos_scheduler_tiebreak(&mut right) };
             assert!(a.is_finite() && (-1.0..=1.0).contains(&a));
             assert_eq!(a, b, "equal initial states must evolve identically");
-            assert!(left.x.is_finite() && left.y.is_finite() && left.z.is_finite());
-            assert!(left.x.abs() <= 1.0e6 && left.y.abs() <= 1.0e6 && left.z.abs() <= 1.0e6);
+            assert!(
+                left.x.is_finite() && left.y.is_finite() && left.z.is_finite()
+            );
+            assert!(
+                left.x.abs() <= 1.0e6 && left.y.abs() <= 1.0e6 && left.z.abs() <= 1.0e6
+            );
         }
     }
 
     #[test]
     fn lorenz_signal_resets_non_finite_parameters() {
         let mut state = ChaosSchedulerState {
-            x: 1.0, y: 2.0, z: 3.0,
-            sigma: f64::INFINITY, rho: 28.0, beta: 8.0,
+            x: 1.0,
+            y: 2.0,
+            z: 3.0,
+            sigma: f64::INFINITY,
+            rho: 28.0,
+            beta: 8.0,
         };
         let signal = unsafe { chaos_scheduler_tiebreak(&mut state) };
         assert!(signal.is_finite() && (-1.0..=1.0).contains(&signal));
