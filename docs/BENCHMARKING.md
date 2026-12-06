@@ -102,6 +102,7 @@ crypto, and scheduler inventory includes:
 | `crypto_benchmarks` | `session_establishment_heuristic` | Synthetic combined key-generation, ECDH, cipher-construction, and message-encryption path |
 | `chaos_scheduler_benchmark` | `chaos_scheduler_tie_selection/*` | Round-robin reference, thread-local wrapper, and caller-owned exact-tie selection at 2/4/8/16/64 candidates |
 | `chaos_scheduler_benchmark` | `chaos_scheduler_checkpoint_*` | Caller-owned context creation, checkpoint copy, validated restore, and Serde JSON round-trip |
+| `chaos_scheduler_benchmark` | `chaos_scheduler_reject_*` | Cost of rejecting unsupported checkpoint versions and non-finite checkpoint state |
 
 The `adi_benchmarks` name is historical. Its current cases measure NXR1
 serialization and decoding; they do not run a complete ADI auto-tuning cycle.
@@ -132,8 +133,8 @@ The `chaos_scheduler_benchmark` suite measures a tie-selection primitive,
 not the NUMA advisor's full admission path. It compares a simple round-robin
 index reference with the existing thread-local compatibility wrapper and the
 new caller-owned context at candidate counts 2, 4, 8, 16 and 64. It also
-measures context construction, checkpoint copying, validated restore and
-Serde JSON round-trip.
+measures context construction, checkpoint copying, validated restore, Serde
+JSON round-trip, and strict rejection of unknown versions and non-finite state.
 
 Only invoke the Chaos signal after the ordinary scheduler has established an
 exact tie using measured lane pressure and capacity. The signal is not a load
