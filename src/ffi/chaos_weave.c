@@ -68,8 +68,11 @@ int chaos_engine_state_reseed(ChaosEngineState *state,
 int chaos_engine_state_step(ChaosEngineState *state, double dt) {
     double dx, dy, dz;
     if (!state) return -1;
-    if (!chaos_engine_state_valid(state) || !isfinite(dt) ||
-        dt == 0.0 || fabs(dt) > CHAOS_MAX_STEP) {
+    if (!chaos_engine_state_valid(state)) {
+        chaos_engine_state_init(state);
+        return -1;
+    }
+    if (!isfinite(dt) || dt == 0.0 || fabs(dt) > CHAOS_MAX_STEP) {
         chaos_engine_state_reset_coordinates(state);
         return -1;
     }
