@@ -652,7 +652,7 @@ mod tests {
             0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0,
             0, 0, 0, 9, 0, 0, 0, 10, 0, 0, 0, 11,
             0x81, 202, 0, 4, 0, 0, 0, 7, 1, 6,
-            b'n', b'o', b'd', b'e', b'-', b'a', 0, 0, 0,
+            b'n', b'o', b'd', b'e', b'-', b'a', 0, 0, 0, 0,
         ];
         assert_eq!(bytes, expected);
         assert_eq!(RtcpReceiverReport::decode(&[0x80, RTCP_RECEIVER_REPORT_TYPE, 0, 1, 0,0,0,7]).unwrap().ssrc, 7);
