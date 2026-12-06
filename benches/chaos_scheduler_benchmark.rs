@@ -1,0 +1,17 @@
+//! Microbenchmark for the optional classical Lorenz lane tie-breaker.
+//! This isolates tie selection overhead; it is not an end-to-end crawler benchmark.
+
+use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use yukkios::chaos_scheduler::next_tie_index;
+
+fn bench_chaos_tie_selection(c: &mut Criterion) {
+    c.bench_function("equal_lane_selection_without_chaos_4", |b| {
+        b.iter(|| black_box(0usize))
+    });
+    c.bench_function("equal_lane_selection_with_chaos_4", |b| {
+        b.iter(|| black_box(next_tie_index(black_box(4))))
+    });
+}
+
+criterion_group!(chaos_scheduler_benches, bench_chaos_tie_selection);
+criterion_main!(chaos_scheduler_benches);
