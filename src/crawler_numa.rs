@@ -126,8 +126,7 @@ impl CrawlerNumaAdvisor {
             .lanes
             .iter()
             .map(|lane| {
-                lane.active.load(Ordering::Relaxed).saturating_mul(1024)
-                    / lane.capacity.max(1)
+                lane.active.load(Ordering::Relaxed).saturating_mul(1024) / lane.capacity.max(1)
             })
             .min()
             .unwrap_or(0);
@@ -135,8 +134,7 @@ impl CrawlerNumaAdvisor {
             .lanes
             .iter()
             .filter(|lane| {
-                lane.active.load(Ordering::Relaxed).saturating_mul(1024)
-                    / lane.capacity.max(1)
+                lane.active.load(Ordering::Relaxed).saturating_mul(1024) / lane.capacity.max(1)
                     == minimum
             })
             .count();
@@ -149,8 +147,7 @@ impl CrawlerNumaAdvisor {
             .lanes
             .iter()
             .filter(|lane| {
-                lane.active.load(Ordering::Relaxed).saturating_mul(1024)
-                    / lane.capacity.max(1)
+                lane.active.load(Ordering::Relaxed).saturating_mul(1024) / lane.capacity.max(1)
                     == minimum
             })
             .nth(selected_tie)
@@ -184,7 +181,8 @@ impl CrawlerNumaAdvisor {
     /// lanes. Queue pressure and NUMA-locality scoring always take precedence.
     /// Disabled by default; no page fetch or extraction work is affected.
     pub fn set_chaos_tiebreaker_enabled(&self, enabled: bool) {
-        self.chaos_tiebreaker_enabled.store(enabled, Ordering::Release);
+        self.chaos_tiebreaker_enabled
+            .store(enabled, Ordering::Release);
     }
 
     pub fn snapshot(&self) -> Vec<CrawlerNumaSnapshot> {
