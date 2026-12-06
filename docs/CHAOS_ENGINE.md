@@ -1,5 +1,8 @@
 # Classical Chaos Engine
 
+This document describes the classical Chaos Engine and replayable scheduler
+context shipped in [YuKKi-OS v6.28.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.28.0).
+
 The Chaos Engine is a classical numerical subsystem built around the Lorenz
 system. It is not quantum hardware, a cryptographic primitive, a load
 estimator, or a general-purpose compute accelerator.

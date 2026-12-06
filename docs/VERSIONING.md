@@ -2,24 +2,24 @@
 
 ## Release state
 
-- **Latest published GitHub release:** [v6.27.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.27.0) (published 2026-12-05); verify attached assets on the release page.
-- **Next tag-preparation root Cargo package:** 6.28.0.
-- **Next tag-preparation Cargo.lock package entry:** 6.28.0; no dependency graph change is intended by this version-only bump.
-- **Next tag-preparation OCI image label:** 6.28.0; GHCR publication remains separate.
-- **Immutable-tag caveat:** v6.27.0 remains published and unchanged; v6.28.0 is a source-release candidate and has not been tagged or released.
+- **Latest published GitHub release:** [v6.28.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.28.0) (published 2026-12-06); no manually attached binary assets.
+- **Root Cargo package:** 6.28.0.
+- **Root Cargo.lock package entry:** 6.28.0; the release does not imply a dependency graph change.
+- **OCI image label:** 6.28.0; GHCR publication remains separate.
+- **Immutable-tag caveat:** v6.28.0 is published and immutable. crates.io upload and OCI publication are independent actions.
 - **Rust toolchain:** 1.98.1. **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor and WASI guest remain independently versioned at 0.1.0.
 - **External package publication:** crates.io and GHCR are not implied by a GitHub source release.
 
-## v6.28.0 tag-preparation assessment
+## v6.28.0 published release assessment
 
-The v6.28.0 candidate adds the caller-owned replayable Chaos Scheduler context and its explicit NUMA-admission entrypoint. A versioned, field-based checkpoint records the Lorenz state and 64-bit rotation seed; restore checks the checkpoint version and numeric state transactionally before returning a context.
+The published v6.28.0 release adds the caller-owned replayable Chaos Scheduler context and its explicit NUMA-admission entrypoint. A versioned, field-based checkpoint records the Lorenz state and 64-bit rotation seed; restore checks the checkpoint version and numeric state transactionally before returning a context.
 
 The context influences only exact ties after measured lane pressure and capacity ranking. It cannot override deadlines, capacity, explicit placement or global admission limits. The feature remains opt-in; the default crawler admission path, the legacy thread-local compatibility wrapper, network/worker mechanics and protocol identities remain compatible.
 
 Replay is conditional on the same checkpoint, candidate-count sequence, topology and measured admission observations. It does not capture concurrent distributed task timing or guarantee cross-architecture bitwise identity. The new Criterion suite measures tie-selection and checkpoint overhead in isolation; it is not an end-to-end crawler performance claim. Production enablement requires controlled same-host workload qualification.
 
-The root Cargo package, root Cargo.lock package entry and Docker OCI label are aligned at 6.28.0. The v6.27.0 tag remains immutable; tag/GitHub Release, crates.io upload and OCI publication are separate actions.
+The root Cargo package, root Cargo.lock package entry and Docker OCI label are aligned at 6.28.0. The v6.28.0 tag and GitHub Release are published and immutable; crates.io upload and OCI publication remain separate actions.
 
 
 ## v6.27.0 published release assessment
@@ -105,6 +105,9 @@ The v6.25.0 Git tag and GitHub Release were published on 2026-12-04. The release
 
 ## Published release history
 
+- v6.28.0 — published 2026-12-06; replayable caller-owned Chaos Scheduler contexts, versioned checkpoints, validated restore and adversarial scheduler benchmarks. No manually attached binary assets; crates.io and OCI publication remain separate.
+- v6.27.0 — published 2026-12-05; opt-in distributed crawler frontier workers and worker-local YCE1 processing through `--execute-wasm`.
+- v6.26.0 — published 2026-12-04; bounded cross-platform crawler page-memory backends and allocator evidence.
 - v6.25.0 — published 2026-12-04; NUMA-assisted crawler admission, supervised Linux Landlock/seccomp/cgroup-v2, Windows AppContainer/Job Object and macOS Seatbelt worker launch, plus native TLS 1.3 mTLS handoff client. No manually attached binary assets.
 - v6.24.0 — published 2026-12-01; deadline-aware authenticated WASM handoff client contract. No manually attached binary assets.
 
