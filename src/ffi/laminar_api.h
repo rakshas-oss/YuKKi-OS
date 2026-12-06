@@ -52,8 +52,11 @@ int      oob_sync_check(uint64_t seq);
 void     oob_quarantine_node(const char *node_uuid);
 int      oob_is_quarantined(const char *node_uuid);
 
-/* Per-worker scheduling state. These functions are reentrant and do not touch
- * the legacy process-global frame generator. */
+/* Per-worker scheduling state. These functions are reentrant when each caller
+ * owns a distinct state object and do not touch the legacy process-global
+ * frame generator. The legacy chaos_engine_* / generate_lorenz_step /
+ * weave_spatiotemporal_frame API is single-owner and needs external
+ * synchronization if shared across threads. */
 typedef struct {
     double x, y, z;
     double sigma, rho, beta;
