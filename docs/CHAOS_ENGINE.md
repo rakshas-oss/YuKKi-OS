@@ -196,13 +196,18 @@ workload:
 cargo bench --bench chaos_scheduler_benchmark
 ```
 
-The benchmark compares the tie-break path with deterministic first-candidate
-selection for a four-lane exact tie. It is a microbenchmark, not a crawler
-throughput claim. Qualification must also measure end-to-end pages/second,
+The benchmark compares a round-robin index reference, the thread-local
+compatibility wrapper, and caller-owned contexts across several candidate
+counts. It separately measures context creation, checkpoint copy, restore,
+and JSON round-trip. It is a microbenchmark, not a crawler throughput claim. Qualification must also measure end-to-end pages/second,
 lane utilization, P50/P95/P99 admission latency, and CPU time with the feature
 disabled and enabled on the target topology. Keep the feature disabled unless
 the measured workload shows a repeatable benefit without a tail-latency
 regression.
+
+Adversarial tests cover malformed/unknown checkpoint versions, non-finite
+state, failed-restore isolation, zero/one-candidate no-op behavior, and
+measured-lane-priority preservation.
 
 ## Current limitations
 
@@ -211,8 +216,7 @@ regression.
   `ChaosEngineState` objects.
 - The scheduler primitive is a tie-break signal, not an adaptive control
   system. It does not learn from throughput or predict lane cost.
-- Snapshot replay does not include the scheduler's thread-local rotation seed
-  or define a portable serialized checkpoint format.
+- `ChaosEngineSnapshot` remains an in-memory engine-state ABI snapshot and does not include scheduler rotation state. Use `ChaosSchedulerCheckpoint` for the versioned, field-based scheduler checkpoint and 64-bit rotation seed; replay still depends on matching external admission observations and does not promise cross-architecture bitwise identity.
 - No SIMD, GPU, NPU, quantum, or Math Fabric acceleration is implemented.
 - The microbenchmark does not replace full crawler and system-level
   qualification.
