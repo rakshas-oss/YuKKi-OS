@@ -669,7 +669,9 @@ frame API remains single-owner and requires external synchronization if shared
 across threads. Numerical bounds, reset behavior, payload compatibility,
 benchmarks and qualification requirements are documented in
 [CHAOS_ENGINE.md](CHAOS_ENGINE.md). The signal is not a load estimate, compute
-accelerator, cryptographic primitive or Math Fabric kernel.
+accelerator, cryptographic primitive or Math Fabric kernel. Caller-owned
+streams also support versioned in-memory checkpoints, opt-in RK4 integration,
+and explicitly requested diagnostics; Euler remains the default.
 
 ## NUMA, MPMC, and broker worker directives
 
