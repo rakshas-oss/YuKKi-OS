@@ -1064,7 +1064,9 @@ mod tests {
                 codec: "raw".into(),
             })
             .unwrap();
-        streams.append_chunk("cam-1", sample_chunk(32)).unwrap();
+        let mut initial_chunk = sample_chunk(32);
+        initial_chunk.sequence_no = 0;
+        streams.append_chunk("cam-1", initial_chunk).unwrap();
         streams.close_stream("cam-1").unwrap();
         let registry = StreamRegistry::new("node-a", streams).unwrap();
         let subscription = registry.tune_in("cam-1", 0).unwrap();
