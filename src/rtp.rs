@@ -155,8 +155,9 @@ impl RtpPacket {
             return Err(RtpError::InvalidRtpPacket);
         }
         let mut csrc = Vec::with_capacity(csrc_count);
-        for part in bytes[offset..offset + csrc_bytes].chunks_exact(4) {
-            csrc.push(u32::from_be_bytes(part.try_into().map_err(|_| RtpError::InvalidRtpPacket)?));
+        let (csrc_entries, _) = bytes[offset..offset + csrc_bytes].as_chunks::<4>();
+        for part in csrc_entries {
+            csrc.push(u32::from_be_bytes(*part));
         }
         offset += csrc_bytes;
 
