@@ -167,17 +167,24 @@ fn test_chaos_engine_reseed_parameters() {
     }
 }
 
-
 #[test]
 fn test_caller_owned_chaos_engines_are_independent() {
     let mut left = ChaosEngineState {
-        x: 0.0, y: 0.0, z: 0.0, sigma: 0.0, rho: 0.0, beta: 0.0,
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+        sigma: 0.0,
+        rho: 0.0,
+        beta: 0.0,
     };
     let mut right = left;
     unsafe {
         chaos_engine_state_init(&mut left);
         chaos_engine_state_init(&mut right);
-        assert_eq!(chaos_engine_state_reseed(&mut left, 12.0, 25.0, 8.0, 1.0, 2.0, 3.0), 0);
+        assert_eq!(
+            chaos_engine_state_reseed(&mut left, 12.0, 25.0, 8.0, 1.0, 2.0, 3.0),
+            0
+        );
         assert_eq!(chaos_engine_state_step(&mut left, 0.005), 0);
         assert_eq!(right.x, 0.1);
         assert_eq!(right.y, 0.0);
@@ -191,11 +198,19 @@ fn test_caller_owned_chaos_engines_are_independent() {
 #[test]
 fn test_caller_owned_chaos_invalid_reseed_is_transactional() {
     let mut state = ChaosEngineState {
-        x: 1.0, y: 2.0, z: 3.0, sigma: 10.0, rho: 28.0, beta: 8.33333333333,
+        x: 1.0,
+        y: 2.0,
+        z: 3.0,
+        sigma: 10.0,
+        rho: 28.0,
+        beta: 8.33333333333,
     };
     let before = state;
     unsafe {
-        assert_eq!(chaos_engine_state_reseed(&mut state, f64::NAN, 28.0, 8.0, 0.0, 0.0, 0.0), -1);
+        assert_eq!(
+            chaos_engine_state_reseed(&mut state, f64::NAN, 28.0, 8.0, 0.0, 0.0, 0.0),
+            -1
+        );
     }
     assert_eq!(state.x, before.x);
     assert_eq!(state.y, before.y);
@@ -208,14 +223,27 @@ fn test_caller_owned_chaos_invalid_reseed_is_transactional() {
 #[test]
 fn test_caller_owned_frame_weaving_preserves_stream_isolation() {
     let mut first = ChaosEngineState {
-        x: 0.1, y: 0.0, z: 0.0, sigma: 10.0, rho: 28.0, beta: 8.33333333333,
+        x: 0.1,
+        y: 0.0,
+        z: 0.0,
+        sigma: 10.0,
+        rho: 28.0,
+        beta: 8.33333333333,
     };
     let mut second = first;
     let payload = [0x11u8; 16];
     let mut frame = SpatiotemporalFrame {
-        seq_id: 0, x: 0.0, y: 0.0, z: 0.0,
-        u: 0.0, v: 0.0, w: 0.0, fluidity: 0.0,
-        drag: 0.0, divergence: 0.0, payload: [0; 16],
+        seq_id: 0,
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+        u: 0.0,
+        v: 0.0,
+        w: 0.0,
+        fluidity: 0.0,
+        drag: 0.0,
+        divergence: 0.0,
+        payload: [0; 16],
     };
     unsafe {
         chaos_engine_state_weave_frame(&mut first, 7, payload.as_ptr(), &mut frame);
