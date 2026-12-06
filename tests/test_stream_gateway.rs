@@ -161,7 +161,6 @@ async fn dashboard_page_is_public_but_data_routes_stay_protected() {
         .starts_with("HTTP/1.1 401"));
 }
 
-
 #[tokio::test]
 async fn authenticated_http_media_endpoint_streams_length_prefixed_ykmc() {
     let streams = Arc::new(LiveMediaStreams::new(MediaStreamConfig::default()).unwrap());
