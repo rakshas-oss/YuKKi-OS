@@ -325,7 +325,7 @@ struct FrameAssembly {
 }
 
 /// Bounded one-frame YKRF/1 receiver. Fragments may arrive out of order.
-/// Exact duplicate RTP packets are ignored; overlaps from different packets,
+/// Exact duplicate RTP packets during assembly are ignored; overlaps from different packets,
 /// conflicting duplicate sequence numbers and cross-frame interleaving fail.
 pub struct YkrfReassembler {
     max_frame_bytes: usize,
