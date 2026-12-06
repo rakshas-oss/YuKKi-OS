@@ -31,57 +31,113 @@ static int chaos_coordinates_valid(double x, double y, double z) {
            fabs(z) <= CHAOS_MAX_ABS_STATE;
 }
 
-static int chaos_scheduler_state_valid(const ChaosSchedulerState *state) {
+static int chaos_engine_state_valid(const ChaosEngineState *state) {
     return state &&
            chaos_coordinates_valid(state->x, state->y, state->z) &&
            chaos_parameters_valid(state->sigma, state->rho, state->beta);
 }
 
-static double x_state = 0.1;
-static double y_state = 0.0;
-static double z_state = 0.0;
-static double sigma_param = 10.0;
-static double rho_param = 28.0;
-static double beta_param = 8.33333333333;
-
-/* Independent, caller-owned Lorenz state for scheduling hints. Unlike the
- * legacy frame engine above, these functions have no shared mutable state. */
-void chaos_scheduler_state_init(ChaosSchedulerState *state) {
-    if (!state) return;
-    state->x = 0.1; state->y = 0.0; state->z = 0.0;
-    state->sigma = 10.0; state->rho = 28.0; state->beta = 8.33333333333;
+static void chaos_engine_state_reset_coordinates(ChaosEngineState *state) {
+    state->x = 0.1;
+    state->y = 0.0;
+    state->z = 0.0;
 }
 
-double chaos_scheduler_tiebreak(ChaosSchedulerState *state) {
+void chaos_engine_state_init(ChaosEngineState *state) {
+    if (!state) return;
+    state->sigma = 10.0;
+    state->rho = 28.0;
+    state->beta = 8.33333333333;
+    chaos_engine_state_reset_coordinates(state);
+}
+
+int chaos_engine_state_reseed(ChaosEngineState *state,
+                              double sigma, double rho, double beta,
+                              double x0, double y0, double z0) {
+    if (!state || !chaos_parameters_valid(sigma, rho, beta) ||
+        !chaos_coordinates_valid(x0, y0, z0)) return -1;
+    state->sigma = sigma;
+    state->rho = rho;
+    state->beta = beta;
+    state->x = x0;
+    state->y = y0;
+    state->z = z0;
+    return 0;
+}
+
+int chaos_engine_state_step(ChaosEngineState *state, double dt) {
     double dx, dy, dz;
-    if (!state) return 0.0;
-    if (!chaos_scheduler_state_valid(state)) chaos_scheduler_state_init(state);
+    if (!state) return -1;
+    if (!chaos_engine_state_valid(state) || !isfinite(dt) ||
+        dt == 0.0 || fabs(dt) > CHAOS_MAX_STEP) {
+        chaos_engine_state_reset_coordinates(state);
+        return -1;
+    }
     dx = state->sigma * (state->y - state->x);
     dy = state->x * (state->rho - state->z) - state->y;
     dz = state->x * state->y - state->beta * state->z;
-    state->x += dx * CHAOS_SCHEDULER_STEP;
-    state->y += dy * CHAOS_SCHEDULER_STEP;
-    state->z += dz * CHAOS_SCHEDULER_STEP;
+    state->x += dx * dt;
+    state->y += dy * dt;
+    state->z += dz * dt;
     if (!chaos_coordinates_valid(state->x, state->y, state->z)) {
-        chaos_scheduler_state_init(state);
-        return 0.0;
+        chaos_engine_state_reset_coordinates(state);
+        return -1;
     }
-    /* Bounded advisory signal only; never a load or compute-cost estimate. */
+    return 0;
+}
+
+int chaos_engine_state_resync(ChaosEngineState *state,
+                              double x, double y, double z) {
+    if (!state || !chaos_coordinates_valid(x, y, z)) return -1;
+    if (!chaos_parameters_valid(state->sigma, state->rho, state->beta)) {
+        chaos_engine_state_init(state);
+    }
+    state->x = x;
+    state->y = y;
+    state->z = z;
+    return 0;
+}
+
+double chaos_engine_state_signal(ChaosEngineState *state) {
+    if (!state) return 0.0;
+    if (!chaos_engine_state_valid(state)) chaos_engine_state_init(state);
+    if (chaos_engine_state_step(state, CHAOS_SCHEDULER_STEP) != 0) return 0.0;
     return state->x / (1.0 + fabs(state->x));
 }
 
+/* The sole process-global object exists only for the historical ABI wrappers.
+ * New consumers should allocate ChaosEngineState in their own context. */
+static ChaosEngineState legacy_chaos_state = {
+    0.1, 0.0, 0.0, 10.0, 28.0, 8.33333333333
+};
+
+void chaos_scheduler_state_init(ChaosSchedulerState *state) {
+    chaos_engine_state_init(state);
+}
+
+double chaos_scheduler_tiebreak(ChaosSchedulerState *state) {
+    return chaos_engine_state_signal(state);
+}
+
+/* ABI-compatible singleton wrappers. These retain their historical shared
+ * state semantics and require external synchronization when used concurrently. */
 void chaos_engine_init(double sigma, double rho, double beta) {
     if (!chaos_parameters_valid(sigma, rho, beta)) return;
-    sigma_param = sigma; rho_param = rho; beta_param = beta;
-    x_state = 0.1; y_state = 0.0; z_state = 0.0;
+    (void)chaos_engine_state_reseed(&legacy_chaos_state, sigma, rho, beta,
+                                    0.1, 0.0, 0.0);
 }
 
 void chaos_engine_reseed(double sigma, double rho, double beta,
                          double x0, double y0, double z0) {
-    if (!chaos_parameters_valid(sigma, rho, beta) ||
-        !chaos_coordinates_valid(x0, y0, z0)) return;
-    sigma_param = sigma; rho_param = rho; beta_param = beta;
-    x_state = x0; y_state = y0; z_state = z0;
+    (void)chaos_engine_state_reseed(&legacy_chaos_state, sigma, rho, beta,
+                                    x0, y0, z0);
+}
+
+void generate_lorenz_step(double dt) {
+    if (chaos_engine_state_step(&legacy_chaos_state, dt) != 0) {
+        /* Preserve the old void API while making invalid input recover safely. */
+        chaos_engine_state_reset_coordinates(&legacy_chaos_state);
+    }
 }
 
 /* Legacy 16-byte payload compatibility transform (C99 compatible). */
@@ -89,7 +145,7 @@ int legacy_payload_bind(const uint8_t *raw_payload, size_t len, LegacyPayloadBin
     if (!raw_payload || !out_binding) return -1;
     out_binding->binding_tag = 0xAE509001;
     out_binding->binding_mode = 0x3; /* legacy mode marker */
-    
+
     for (int i = 0; i < 16; i++) {
         out_binding->payload_mask[i] = (i < (int)len) ? (raw_payload[i] ^ 0xA5) : 0x00;
     }
@@ -102,52 +158,45 @@ int unclonable_clifford_bind(const uint8_t *raw_payload, size_t len,
     return legacy_payload_bind(raw_payload, len, out_binding);
 }
 
-void generate_lorenz_step(double dt) {
-    double dx, dy, dz;
-    if (!isfinite(dt) || dt == 0.0 || fabs(dt) > CHAOS_MAX_STEP ||
-        !chaos_parameters_valid(sigma_param, rho_param, beta_param) ||
-        !chaos_coordinates_valid(x_state, y_state, z_state)) {
-        x_state = 0.1; y_state = 0.0; z_state = 0.0;
-        return;
-    }
-    dx = sigma_param * (y_state - x_state);
-    dy = x_state * (rho_param - z_state) - y_state;
-    dz = x_state * y_state - beta_param * z_state;
-    
-    x_state += dx * dt; y_state += dy * dt; z_state += dz * dt;
-    
-    if (!chaos_coordinates_valid(x_state, y_state, z_state)) {
-        x_state = 0.1; y_state = 0.0; z_state = 0.0;
-    }
-}
-
-void weave_spatiotemporal_frame(uint64_t seq, const uint8_t* payload_src, SpatiotemporalFrame* out_frame) {
-    if (!out_frame) return;
+void chaos_engine_state_weave_frame(ChaosEngineState *state, uint64_t seq,
+                                    const uint8_t *payload_src,
+                                    SpatiotemporalFrame *out_frame) {
+    double speed;
+    if (!state || !out_frame) return;
     if (payload_src) {
-        sigma_param = 10.0 + (payload_src[0] / 255.0);
-        rho_param   = 28.0 + (payload_src[1] / 255.0);
-        beta_param  =  8.0 + (payload_src[2] / 255.0);
+        double sigma = 10.0 + (payload_src[0] / 255.0);
+        double rho = 28.0 + (payload_src[1] / 255.0);
+        double beta = 8.0 + (payload_src[2] / 255.0);
+        /* Preserve per-frame parameter modulation without mutating other engines. */
+        if (!chaos_parameters_valid(sigma, rho, beta)) return;
+        state->sigma = sigma;
+        state->rho = rho;
+        state->beta = beta;
     }
-    generate_lorenz_step(0.005);
+    (void)chaos_engine_state_step(state, 0.005);
     out_frame->seq_id = seq;
-    out_frame->x = x_state;
-    out_frame->y = y_state;
-    out_frame->z = z_state;
-    out_frame->u = x_state * 0.125;
-    out_frame->v = y_state * 0.25;
-    out_frame->w = z_state * 0.5;
-    
-    double speed = sqrt(x_state * x_state + y_state * y_state + z_state * z_state);
+    out_frame->x = state->x;
+    out_frame->y = state->y;
+    out_frame->z = state->z;
+    out_frame->u = state->x * 0.125;
+    out_frame->v = state->y * 0.25;
+    out_frame->w = state->z * 0.5;
+    speed = sqrt(state->x * state->x + state->y * state->y + state->z * state->z);
     out_frame->fluidity = (float)(1.0 / (1.0 + exp(-speed / 10.0)));
     out_frame->drag = (float)(1.0f - out_frame->fluidity);
     out_frame->divergence = 0.0;
-    
     memset(out_frame->payload, 0, 16);
-    if (payload_src) { 
-        LegacyPayloadBinding secure_slab;
-        legacy_payload_bind(payload_src, 16, &secure_slab);
-        memcpy(out_frame->payload, secure_slab.payload_mask, 16); 
+    if (payload_src) {
+        LegacyPayloadBinding binding;
+        if (legacy_payload_bind(payload_src, 16, &binding) == 0) {
+            memcpy(out_frame->payload, binding.payload_mask, 16);
+        }
     }
+}
+
+void weave_spatiotemporal_frame(uint64_t seq, const uint8_t *payload_src,
+                                SpatiotemporalFrame *out_frame) {
+    chaos_engine_state_weave_frame(&legacy_chaos_state, seq, payload_src, out_frame);
 }
 
 /* ===========================================================================
@@ -258,8 +307,5 @@ int oob_is_quarantined(const char *node_uuid) {
  * provided (x, y, z) coordinates, triggering an immediate resynchronisation.
  */
 void force_lorenz_resync(double x, double y, double z) {
-    if (!chaos_coordinates_valid(x, y, z)) return;
-    x_state = x;
-    y_state = y;
-    z_state = z;
+    (void)chaos_engine_state_resync(&legacy_chaos_state, x, y, z);
 }
