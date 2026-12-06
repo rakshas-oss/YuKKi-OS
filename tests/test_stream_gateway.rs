@@ -226,4 +226,3 @@ async fn authenticated_http_media_endpoint_streams_length_prefixed_ykmc() {
     assert_eq!(chunk.payload, vec![9, 8, 7, 6]);
     server.abort();
 }
-
