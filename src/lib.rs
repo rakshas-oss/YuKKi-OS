@@ -52,6 +52,8 @@ pub mod temporal_spatial_scheduler;
 pub mod worker_policy;
 #[rustfmt::skip]
 pub mod stream_gateway;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod rtp;
 #[cfg(target_os = "linux")]
 pub mod linux_worker_sandbox;
 #[cfg(target_os = "macos")]
