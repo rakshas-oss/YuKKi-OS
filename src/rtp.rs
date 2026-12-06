@@ -598,6 +598,20 @@ mod tests {
         let wire = packet.encode(1200).unwrap();
         assert_eq!(RtpPacket::decode(&wire, 1200).unwrap(), packet);
         assert!(YkrfFragment::decode(&[0; 20]).is_err());
+        let shared_fragment = YkrfFragment {
+            frame_offset: 8,
+            frame_length: 11,
+            payload: vec![1, 2, 3],
+        };
+        assert_eq!(
+            shared_fragment.encode().unwrap(),
+            vec![
+                0x59, 0x4b, 0x52, 0x46, 0x01, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x0b,
+                0x01, 0x02, 0x03,
+            ]
+        );
+        assert_eq!(YkrfFragment::decode(&shared_fragment.encode().unwrap()).unwrap(), shared_fragment);
         assert!(YkrfFragment { frame_offset: 8, frame_length: 9, payload: vec![1,2] }.encode().is_err());
     }
 
@@ -611,6 +625,7 @@ mod tests {
         assert!(packets.len() > 1);
         let decoded = packets.iter().map(|raw| RtpPacket::decode(raw,256).unwrap()).collect::<Vec<_>>();
         assert_eq!(decoded[0].sequence_number, u16::MAX - 1);
+        assert_eq!(decoded[0].timestamp, 90_000);
         assert_eq!(decoded[1].sequence_number, u16::MAX);
         assert_eq!(decoded[2].sequence_number, 0);
         assert!(decoded.last().unwrap().marker);
