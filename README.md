@@ -478,3 +478,13 @@ GPL-3.0-only. See [LICENSE](LICENSE).
 ## Overhauled broker discovery
 
 YuKKi-OS nodes can advertise reachable Overhauled worker brokers through the authenticated peer mesh. Set `YUKKI_BROKER_ENDPOINT=host:port` and optionally `YUKKI_BROKER_CAPABILITIES=cpu,gpu,npu`. Discovery uses bounded leases and hop-limited gossip; it is not yet a Kademlia DHT. See [the broker service discovery guide](docs/BROKER_SERVICE_DISCOVERY.md) and [the cross-repository wire contract](docs/OVERHAULED_INTEROP.md).
+
+## Optional HTTP and RTP/RTCP media transports
+
+YuKKi-OS can expose continuous, authenticated HTTP delivery of length-prefixed
+YKMC v1 frames and can send those frames over RTP/UDP using the dynamic YKRF/1
+fragment envelope. RTCP sender reports and receiver-report parsing are
+available through the native RTP module. These paths are opt-in; the ordinary
+crawler and broker paths are unchanged. YKRF/1 is not a standard H.264/Opus
+payload format, and SRTP, RTSP, HLS/DASH/CMAF and codec-specific packetizers
+remain separate capabilities.

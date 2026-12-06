@@ -56,6 +56,8 @@ pub mod stream_gateway;
 pub mod linux_worker_sandbox;
 #[cfg(target_os = "macos")]
 pub mod macos_worker_sandbox;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod rtp;
 pub mod stream_observation;
 pub mod stream_registry;
 pub mod stream_relay;

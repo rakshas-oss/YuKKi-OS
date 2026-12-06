@@ -160,3 +160,69 @@ async fn dashboard_page_is_public_but_data_routes_stay_protected() {
         .await
         .starts_with("HTTP/1.1 401"));
 }
+
+#[tokio::test]
+async fn authenticated_http_media_endpoint_streams_length_prefixed_ykmc() {
+    let streams = Arc::new(LiveMediaStreams::new(MediaStreamConfig::default()).unwrap());
+    streams
+        .open_stream(MediaStreamMetadata {
+            stream_id: "camera-http".into(),
+            media_type: MediaType::Video,
+            codec: "raw".into(),
+        })
+        .unwrap();
+    streams
+        .append_chunk(
+            "camera-http",
+            MediaChunk {
+                stream_id: "camera-http".into(),
+                media_type: MediaType::Video,
+                codec: "raw".into(),
+                sequence_no: 0,
+                timestamp_ms: 125,
+                is_keyframe: true,
+                payload: vec![9, 8, 7, 6],
+            },
+        )
+        .unwrap();
+    streams.close_stream("camera-http").unwrap();
+    let registry = StreamRegistry::new("node-http", streams.clone()).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(serve(
+        listener,
+        streams,
+        registry,
+        GatewayAuth::Bearer(TOKEN.into()),
+    ));
+
+    let url = format!("http://{address}/v1/streams/camera-http/http?from=0");
+    let unauthenticated = reqwest::Client::new().get(&url).send().await.unwrap();
+    assert_eq!(unauthenticated.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+    let response = reqwest::Client::new()
+        .get(&url)
+        .header("Authorization", format!("Bearer {TOKEN}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        response.headers().get("content-type").unwrap(),
+        "application/vnd.yukki.media-chunks; version=1"
+    );
+    assert_eq!(
+        response.headers().get("x-yukki-media-framing").unwrap(),
+        "u32be-length-prefix + YKMC-v1"
+    );
+    let body = response.bytes().await.unwrap();
+    assert!(body.len() >= 4);
+    let frame_len = u32::from_be_bytes(body[..4].try_into().unwrap()) as usize;
+    assert_eq!(frame_len, body.len() - 4);
+    let chunk = MediaChunk::decode(&body[4..]).unwrap();
+    assert_eq!(chunk.stream_id, "camera-http");
+    assert_eq!(chunk.sequence_no, 0);
+    assert_eq!(chunk.timestamp_ms, 125);
+    assert_eq!(chunk.payload, vec![9, 8, 7, 6]);
+    server.abort();
+}

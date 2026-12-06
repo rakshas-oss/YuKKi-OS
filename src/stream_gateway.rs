@@ -8,7 +8,7 @@ use std::{
 use axum::extract::connect_info::Connected;
 use axum::serve::{IncomingStream, Listener};
 use axum::{
-    body::Bytes,
+    body::{Body, Bytes},
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         ConnectInfo, DefaultBodyLimit, Path, Query, State,
@@ -69,6 +69,8 @@ const REQUEST_BURST_GLOBAL: f64 = 300.0;
 const REQUEST_RATE_GLOBAL_PER_SEC: f64 = 100.0;
 const MAX_WEBSOCKETS_GLOBAL: usize = 64;
 const MAX_WEBSOCKETS_PER_CLIENT: usize = 4;
+const MAX_HTTP_MEDIA_SESSIONS: usize = 32;
+static HTTP_MEDIA_PERMITS: Semaphore = Semaphore::const_new(MAX_HTTP_MEDIA_SESSIONS);
 const EGRESS_BURST_GLOBAL_BYTES: f64 = 16.0 * 1024.0 * 1024.0;
 const EGRESS_RATE_GLOBAL_BYTES_PER_SEC: f64 = 64.0 * 1024.0 * 1024.0;
 const EGRESS_BURST_PER_CLIENT_BYTES: f64 = 4.0 * 1024.0 * 1024.0;
@@ -426,6 +428,7 @@ pub async fn serve_with_relay(
         .route("/v1/streams", get(list_streams))
         .route("/v1/streams/{id}", get(describe_stream))
         .route("/v1/streams/{id}/chunks", get(read_chunks))
+        .route("/v1/streams/{id}/http", get(http_media_stream))
         .route("/v1/streams/{id}/ws", get(websocket_tune_in))
         .route("/v1/data-streams", get(list_data_streams))
         .route(
@@ -847,6 +850,147 @@ async fn read_chunks(
         Err(MediaError::StreamNotFound(_)) => StatusCode::NOT_FOUND.into_response(),
         Err(_) => StatusCode::RANGE_NOT_SATISFIABLE.into_response(),
     }
+}
+
+struct HttpMediaSession {
+    subscription: Subscription,
+    relay: Option<Arc<StreamRelay>>,
+    stream_id: String,
+    flood_limiter: Arc<GatewayFloodLimiter>,
+    peer: IpAddr,
+    last_activity: Instant,
+    _permit: tokio::sync::SemaphorePermit<'static>,
+}
+
+async fn http_media_stream(
+    State(state): State<GatewayState>,
+    ConnectInfo(peer): ConnectInfo<PeerAddr>,
+    Path(id): Path<String>,
+    Query(query): Query<StreamQuery>,
+) -> Response {
+    let from = query.from.unwrap_or(0);
+    let permit = match HTTP_MEDIA_PERMITS.try_acquire() {
+        Ok(permit) => permit,
+        Err(_) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+    };
+
+    let result = match state.relay.clone() {
+        Some(relay) => {
+            let stream_id = id.clone();
+            let origin_permit = match ORIGIN_PULL_PERMITS.acquire().await {
+                Ok(permit) => permit,
+                Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            };
+            match tokio::task::spawn_blocking(move || {
+                let _permit = origin_permit;
+                relay.tune_in(&stream_id, from)
+            }).await {
+                Ok(Ok(subscription)) => Ok(subscription),
+                Ok(Err(RelayError::Registry(error))) => Err(error),
+                Ok(Err(RelayError::Upstream(_))) => {
+                    return StatusCode::BAD_GATEWAY.into_response();
+                }
+                _ => return StatusCode::BAD_REQUEST.into_response(),
+            }
+        }
+        None => state.registry.tune_in(&id, from),
+    };
+    let subscription = match result {
+        Ok(subscription) => subscription,
+        Err(RegistryError::StreamNotFound(_)) => return StatusCode::NOT_FOUND.into_response(),
+        Err(RegistryError::Invalid("remote stream subscription")) => {
+            return StatusCode::NOT_IMPLEMENTED.into_response();
+        }
+        Err(_) => return StatusCode::BAD_REQUEST.into_response(),
+    };
+
+    let session = HttpMediaSession {
+        subscription,
+        relay: state.relay,
+        stream_id: id,
+        flood_limiter: state.flood_limiter,
+        peer: peer.0.ip(),
+        last_activity: Instant::now(),
+        _permit: permit,
+    };
+    // Each body item is a 4-byte big-endian YKMC frame length followed by one
+    // complete YKMC v1 frame. Hyper supplies HTTP chunked transfer framing.
+    let stream = futures_util::stream::try_unfold(session, |mut session| async move {
+        loop {
+            if session.last_activity.elapsed() >= IDLE_TIMEOUT {
+                return Ok(None);
+            }
+            match session.subscription.next_chunk() {
+                Ok(SubscriptionRead::Chunk(chunk)) => {
+                    let sequence = chunk.sequence_no;
+                    let encoded = chunk.encode().map_err(|error| {
+                        io::Error::new(io::ErrorKind::InvalidData, error.to_string())
+                    })?;
+                    let length = u32::try_from(encoded.len()).map_err(|_| {
+                        io::Error::new(io::ErrorKind::InvalidData, "YKMC frame length overflow")
+                    })?;
+                    let mut framed = Vec::with_capacity(4 + encoded.len());
+                    framed.extend_from_slice(&length.to_be_bytes());
+                    framed.extend_from_slice(&encoded);
+                    if !session.flood_limiter.allow_egress_bytes(session.peer, framed.len()) {
+                        return Err(io::Error::new(
+                            io::ErrorKind::WouldBlock,
+                            "media stream egress budget exhausted",
+                        ));
+                    }
+                    session.subscription.acknowledge_through(sequence).map_err(|error| {
+                        io::Error::new(io::ErrorKind::InvalidData, error.to_string())
+                    })?;
+                    session.last_activity = Instant::now();
+                    return Ok(Some((Bytes::from(framed), session)));
+                }
+                Ok(SubscriptionRead::Waiting) => {
+                    if let Some(relay) = session
+                        .relay
+                        .clone()
+                        .filter(|candidate| candidate.is_mirror(&session.stream_id))
+                    {
+                        let stream_id = session.stream_id.clone();
+                        if let Ok(origin_permit) = ORIGIN_PULL_PERMITS.try_acquire() {
+                            let _ = tokio::task::spawn_blocking(move || {
+                                let _permit = origin_permit;
+                                relay.pump(&stream_id)
+                            }).await;
+                        }
+                    }
+                }
+                Ok(SubscriptionRead::Finished) => return Ok(None),
+                Ok(SubscriptionRead::Lagged) => {
+                    return Err(io::Error::other(
+                        "media subscription fell behind retained chunks",
+                    ));
+                }
+                Err(error) => {
+                    return Err(io::Error::other(error.to_string()));
+                }
+            }
+            tokio::time::sleep(STREAM_POLL_INTERVAL).await;
+        }
+    });
+    let mut response = Response::new(Body::from_stream(stream));
+    *response.status_mut() = StatusCode::OK;
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        "application/vnd.yukki.media-chunks; version=1".parse().expect("static media content type"),
+    );
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        "no-store".parse().expect("static cache-control header"),
+    );
+    response.headers_mut().insert(
+        "x-yukki-media-framing",
+        "u32be-length-prefix + YKMC-v1".parse().expect("static framing header"),
+    );
+    response.headers_mut().insert(
+        "x-content-type-options",
+        "nosniff".parse().expect("static nosniff header"),
+    );
+    response
 }
 
 async fn websocket_tune_in(

@@ -14,9 +14,11 @@ on:
       - "guest-worker/Cargo.lock"
       - "browser-wasm/Cargo.lock"
       - "crawler-wasm/Cargo.lock"
+      - "src/rtp.rs"
   pull_request:
     branches: ["main"]
     paths:
+      - "src/rtp.rs"
       - ".github/workflows/refresh-wasmtime-lockfile.yml"
       - "Cargo.toml"
       - "README.md"

@@ -17,6 +17,68 @@ let result = client.submit(&task).await?;
 ```
 
 
+## HTTP media delivery and RTP/RTCP
+
+YuKKi exposes two optional media transport paths over the existing bounded
+media store. Neither changes YKMC v1 or the broker protocol:
+
+- `GET /v1/streams/{id}/http?from={sequence}` streams a continuous HTTP
+  response using `application/vnd.yukki.media-chunks; version=1`. The body is
+  a sequence of 4-byte big-endian frame lengths followed by complete YKMC v1
+  frames. HTTP chunked transfer encoding is handled by the HTTP server.
+- `rtp::send_rtp_subscription` sends a caller-owned `Subscription` as RTP/UDP
+  with optional RTCP sender reports. The default datagram ceiling is 1,200
+  bytes. RTP sequence numbers wrap at 16 bits; RTP timestamps are computed
+  from the media timestamp and the configured clock rate.
+
+The RTP dynamic payload type carries **YKRF/1**, YuKKi's bounded fragmentation
+envelope for a complete encoded YKMC v1 frame. Each fragment contains the
+frame offset and total frame length; the RTP marker bit marks the final
+fragment. A receiver reassembles the YKMC frame before decoding it. This is
+not an H.264, H.265 or Opus RTP payload format. Codec-specific RTP packetizers
+and interoperable browser playback require separate adapters.
+
+The native `rtp::YkrfReassembler` accepts decoded RTP packets and
+reconstructs one complete YKMC frame per instance. It supports out-of-order
+fragments and idempotent exact retransmission during an incomplete frame. It rejects conflicting sequence
+reuse, overlapping ranges, mixed SSRC/timestamps/frame lengths, incorrect
+marker placement, and oversized frames. Each instance uses an explicit bounded
+frame size and a 512-fragment ceiling; it is not a multi-frame jitter buffer.
+Use separate instances for independent RTP sources and apply session timeouts
+at the caller boundary.
+
+RTCP sender reports include the NTP timestamp, current RTP timestamp, packet
+and payload-octet counters, plus an SDES CNAME. The library exposes bounded
+receiver-report parsing for loss/jitter feedback. The first sender slice does
+not implement RTCP feedback-driven congestion control, SRTP, RTSP signalling,
+or HLS/DASH/CMAF muxing.
+
+Example sender setup (the caller is responsible for authenticating and
+authorizing the control-plane subscription before opening the UDP session):
+
+```rust,ignore
+use std::{net::SocketAddr, sync::Arc, time::Duration};
+use tokio::net::UdpSocket;
+use yukkios::rtp::{send_rtp_subscription, RtpSenderConfig};
+
+let subscription = registry.tune_in("camera-1", 0)?;
+let rtp_socket = Arc::new(UdpSocket::bind("0.0.0.0:5004").await?);
+let rtcp_socket = Arc::new(UdpSocket::bind("0.0.0.0:5005").await?);
+let stats = send_rtp_subscription(
+    subscription,
+    rtp_socket,
+    "192.0.2.10:5004".parse::<SocketAddr>()?,
+    Some((rtcp_socket, "192.0.2.10:5005".parse()?)),
+    RtpSenderConfig { rtcp_interval: Duration::from_secs(5), ..Default::default() },
+).await?;
+```
+
+RTP/RTCP are not encrypted by this adapter. Use a trusted private network or
+protect the transport externally; do not expose UDP media ports to untrusted
+networks until SRTP/keying and RTCP admission are implemented. The HTTP route
+continues to use gateway bearer authentication, global connection limits and
+the existing per-peer/global egress budgets. Concurrent HTTP media sessions
+are capped separately at 32.
 ## Untrusted-source availability and flood limits
 
 The stream gateway does not require an executable-artifact publisher identity.
@@ -40,8 +102,11 @@ Current in-process defaults/hard limits include:
   control messages/second. Only one chunk may be awaiting acknowledgement
   per session; sessions close after 60 seconds without activity.
 - Stream egress is capped at a 16 MiB global burst and 64 MiB/second, with a
-  4 MiB per-peer burst and 8 MiB/second sustained rate. Both HTTP chunk-range
-  responses and WebSocket binary chunks consume this budget.
+  4 MiB per-peer burst and 8 MiB/second sustained rate. HTTP chunk-range,
+  continuous HTTP YKMC, and WebSocket binary responses consume this budget.
+- Continuous HTTP media sessions are capped at 32 concurrently; each session
+  closes after 60 seconds without media activity and acknowledges each emitted
+  chunk so retained storage can be reclaimed.
 - Remote origin socket operations are capped at eight concurrent pulls;
   each relay pull is rate-limited and asks for at most eight chunks.
 
