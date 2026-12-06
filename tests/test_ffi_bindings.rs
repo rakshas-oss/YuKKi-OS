@@ -14,7 +14,6 @@ struct ChaosEngineState {
     beta: f64,
 }
 
-
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct ChaosEngineSnapshot {
@@ -301,7 +300,6 @@ fn test_caller_owned_frame_weaving_preserves_stream_isolation() {
     assert_eq!(second.z, 0.0);
 }
 
-
 #[test]
 fn test_caller_owned_snapshot_restore_replays_identically() {
     let mut uninterrupted = ChaosEngineState {
@@ -352,12 +350,7 @@ fn test_caller_owned_snapshot_restore_replays_identically() {
                 0
             );
             assert_eq!(
-                chaos_engine_state_step_ex(
-                    &mut resumed,
-                    0.001,
-                    integrator,
-                    std::ptr::null_mut(),
-                ),
+                chaos_engine_state_step_ex(&mut resumed, 0.001, integrator, std::ptr::null_mut(),),
                 0
             );
         }
@@ -453,12 +446,7 @@ fn test_rk4_is_more_accurate_than_euler_for_short_step() {
             0
         );
         assert_eq!(
-            chaos_engine_state_step_ex(
-                &mut rk4,
-                0.01,
-                CHAOS_INTEGRATOR_RK4,
-                std::ptr::null_mut(),
-            ),
+            chaos_engine_state_step_ex(&mut rk4, 0.01, CHAOS_INTEGRATOR_RK4, std::ptr::null_mut(),),
             0
         );
         for _ in 0..1_000 {
@@ -499,40 +487,20 @@ fn test_optional_diagnostics_count_steps_and_rejections() {
         chaos_engine_state_init(&mut state);
         chaos_engine_diagnostics_init(&mut diagnostics);
         assert_eq!(
-            chaos_engine_state_step_ex(
-                &mut state,
-                0.001,
-                CHAOS_INTEGRATOR_EULER,
-                &mut diagnostics,
-            ),
+            chaos_engine_state_step_ex(&mut state, 0.001, CHAOS_INTEGRATOR_EULER, &mut diagnostics,),
             0
         );
         assert_eq!(
-            chaos_engine_state_step_ex(
-                &mut state,
-                0.001,
-                CHAOS_INTEGRATOR_RK4,
-                &mut diagnostics,
-            ),
+            chaos_engine_state_step_ex(&mut state, 0.001, CHAOS_INTEGRATOR_RK4, &mut diagnostics,),
             0
         );
         assert_eq!(
-            chaos_engine_state_step_ex(
-                &mut state,
-                0.0,
-                CHAOS_INTEGRATOR_EULER,
-                &mut diagnostics,
-            ),
+            chaos_engine_state_step_ex(&mut state, 0.0, CHAOS_INTEGRATOR_EULER, &mut diagnostics,),
             -1
         );
         state.x = f64::NAN;
         assert_eq!(
-            chaos_engine_state_step_ex(
-                &mut state,
-                0.001,
-                CHAOS_INTEGRATOR_EULER,
-                &mut diagnostics,
-            ),
+            chaos_engine_state_step_ex(&mut state, 0.001, CHAOS_INTEGRATOR_EULER, &mut diagnostics,),
             -1
         );
     }
@@ -561,12 +529,7 @@ fn test_diagnostics_counters_saturate_instead_of_wrapping() {
 
     unsafe {
         assert_eq!(
-            chaos_engine_state_step_ex(
-                &mut state,
-                0.001,
-                CHAOS_INTEGRATOR_EULER,
-                &mut diagnostics,
-            ),
+            chaos_engine_state_step_ex(&mut state, 0.001, CHAOS_INTEGRATOR_EULER, &mut diagnostics,),
             0
         );
     }
