@@ -205,9 +205,10 @@ disabled and enabled on the target topology. Keep the feature disabled unless
 the measured workload shows a repeatable benefit without a tail-latency
 regression.
 
-Adversarial tests cover malformed/unknown checkpoint versions, non-finite
-state, failed-restore isolation, zero/one-candidate no-op behavior, and
-measured-lane-priority preservation.
+Adversarial tests and microbenchmarks cover malformed/unknown checkpoint
+versions, non-finite state, failed-restore isolation, zero/one-candidate no-op
+behavior, and measured-lane-priority preservation. Rejection benchmarks assert
+the exact restore error rather than silently counting any failure as success.
 
 ## Current limitations
 
