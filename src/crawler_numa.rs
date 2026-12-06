@@ -4,6 +4,7 @@
 //! admission. They do not claim CPU affinity or memory binding: Tokio owns
 //! task placement, and the scheduler remains correct on portable/WASM targets.
 
+use crate::chaos_scheduler::ChaosSchedulerContext;
 use crate::numa::NumaTopology;
 use crate::worker_policy::WorkerDirective;
 use std::sync::{
@@ -122,6 +123,26 @@ impl CrawlerNumaAdvisor {
     /// The load reservation is made before awaiting, preventing a burst of
     /// concurrent callers from all selecting the same apparently idle lane.
     pub async fn acquire(&self) -> CrawlerNumaPermit {
+        self.acquire_with_context(None).await
+    }
+
+    /// Acquire a lane using a caller-owned deterministic Chaos Engine context.
+    ///
+    /// Calling this method explicitly opts into chaos tie-breaking for this
+    /// admission. The supplied context is used only when multiple lanes have
+    /// the same measured load/capacity score; it cannot override lane load or
+    /// capacity ranking. The context borrow ends before semaphore waiting.
+    pub async fn acquire_with_chaos_context(
+        &self,
+        context: &mut ChaosSchedulerContext,
+    ) -> CrawlerNumaPermit {
+        self.acquire_with_context(Some(context)).await
+    }
+
+    async fn acquire_with_context(
+        &self,
+        chaos_context: Option<&mut ChaosSchedulerContext>,
+    ) -> CrawlerNumaPermit {
         let minimum = self
             .lanes
             .iter()
@@ -138,10 +159,12 @@ impl CrawlerNumaAdvisor {
                     == minimum
             })
             .count();
-        let selected_tie = if self.chaos_tiebreaker_enabled.load(Ordering::Relaxed) {
-            crate::chaos_scheduler::next_tie_index(tied)
-        } else {
-            0
+        let selected_tie = match chaos_context {
+            Some(context) => context.next_tie_index(tied),
+            None if self.chaos_tiebreaker_enabled.load(Ordering::Relaxed) => {
+                crate::chaos_scheduler::next_tie_index(tied)
+            }
+            None => 0,
         };
         let lane = self
             .lanes
@@ -317,6 +340,50 @@ mod tests {
             0
         );
         assert!(advisor.snapshot().iter().all(|lane| lane.lane_capacity > 0));
+    }
+
+    #[tokio::test]
+    async fn caller_owned_chaos_context_replays_equal_lane_choices() {
+        let left_advisor = CrawlerNumaAdvisor::from_topology(topology(), 2);
+        let right_advisor = CrawlerNumaAdvisor::from_topology(topology(), 2);
+        let mut left_context = ChaosSchedulerContext::new(0xA11CE);
+        let mut right_context = ChaosSchedulerContext::new(0xA11CE);
+        let mut left_nodes = Vec::new();
+        let mut right_nodes = Vec::new();
+
+        // Releasing each permit returns both advisors to an exact two-lane
+        // tie, making the caller-owned context the only changing input.
+        for _ in 0..256 {
+            let left = left_advisor
+                .acquire_with_chaos_context(&mut left_context)
+                .await;
+            left_nodes.push(left.node_id());
+            drop(left);
+
+            let right = right_advisor
+                .acquire_with_chaos_context(&mut right_context)
+                .await;
+            right_nodes.push(right.node_id());
+            drop(right);
+        }
+
+        assert_eq!(left_nodes, right_nodes);
+        assert!(left_nodes.iter().all(|node| *node <= 1));
+        assert!(left_advisor.snapshot().iter().all(|lane| lane.active == 0));
+        assert!(right_advisor.snapshot().iter().all(|lane| lane.active == 0));
+    }
+
+    #[tokio::test]
+    async fn caller_owned_chaos_context_cannot_override_a_lower_load_lane() {
+        let advisor = CrawlerNumaAdvisor::from_topology(topology(), 4);
+        let occupied = advisor.acquire().await;
+        let mut context = ChaosSchedulerContext::new(u64::MAX);
+        let selected = advisor.acquire_with_chaos_context(&mut context).await;
+
+        assert_ne!(selected.node_id(), occupied.node_id());
+        drop(selected);
+        drop(occupied);
+        assert!(advisor.snapshot().iter().all(|lane| lane.active == 0));
     }
 
     #[test]

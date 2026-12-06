@@ -671,7 +671,9 @@ benchmarks and qualification requirements are documented in
 [CHAOS_ENGINE.md](CHAOS_ENGINE.md). The signal is not a load estimate, compute
 accelerator, cryptographic primitive or Math Fabric kernel. Caller-owned
 streams also support versioned in-memory checkpoints, opt-in RK4 integration,
-and explicitly requested diagnostics; Euler remains the default.
+and explicitly requested diagnostics; Euler remains the default. The scheduler
+also exposes caller-owned, serializable contexts and deterministic tie-sequence
+replay for explicitly managed NUMA admission.
 
 ## NUMA, MPMC, and broker worker directives
 

@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 static NEXT_THREAD_ROTATION: AtomicUsize = AtomicUsize::new(0);
 
 #[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct ChaosSchedulerState {
     x: f64,
     y: f64,
@@ -26,19 +27,183 @@ struct ChaosSchedulerState {
 extern "C" {
     fn chaos_scheduler_state_init(state: *mut ChaosSchedulerState);
     fn chaos_scheduler_tiebreak(state: *mut ChaosSchedulerState) -> f64;
+    fn chaos_engine_state_reseed(
+        state: *mut ChaosSchedulerState,
+        sigma: f64,
+        rho: f64,
+        beta: f64,
+        x0: f64,
+        y0: f64,
+        z0: f64,
+    ) -> i32;
 }
 
-struct ThreadChaosState {
+/// Versioned numeric state used by scheduler checkpoints.
+///
+/// These are named numeric fields, not a dump of the C struct's memory layout.
+/// A checkpoint can therefore be encoded with Serde without depending on
+/// platform byte order or C alignment.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChaosSchedulerStateSnapshot {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub sigma: f64,
+    pub rho: f64,
+    pub beta: f64,
+}
+
+/// Checkpoint for replaying an explicitly owned Chaos Engine scheduler stream.
+///
+/// The candidate-count sequence is supplied by the caller and is not stored
+/// here. Replaying the same sequence from the same checkpoint reproduces the
+/// same tie indices within the same floating-point execution environment.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChaosSchedulerCheckpoint {
+    pub version: u32,
+    pub rotation_seed: u64,
+    pub state: ChaosSchedulerStateSnapshot,
+}
+
+pub const CHAOS_SCHEDULER_CHECKPOINT_VERSION: u32 = 1;
+
+/// Errors returned when restoring a scheduler checkpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChaosSchedulerRestoreError {
+    UnsupportedVersion,
+    InvalidState,
+}
+
+impl std::fmt::Display for ChaosSchedulerRestoreError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnsupportedVersion => {
+                formatter.write_str("unsupported Chaos Scheduler checkpoint version")
+            }
+            Self::InvalidState => formatter.write_str("invalid Chaos Scheduler checkpoint state"),
+        }
+    }
+}
+
+impl std::error::Error for ChaosSchedulerRestoreError {}
+
+/// Caller-owned deterministic Chaos Engine state for scheduler tie-breaking.
+///
+/// This explicit context is suitable for worker-owned scheduling streams,
+/// test fixtures, and checkpoint/replay. It is independent of the default
+/// thread-local wrapper and requires no heap allocation, locks, or atomics.
+#[derive(Clone, Copy, Debug)]
+pub struct ChaosSchedulerContext {
     state: ChaosSchedulerState,
-    rotation_seed: usize,
+    rotation_seed: u64,
+}
+
+impl ChaosSchedulerContext {
+    /// Create an independent scheduler stream with a stable caller-selected seed.
+    pub fn new(rotation_seed: u64) -> Self {
+        let mut state = ChaosSchedulerState {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            sigma: 0.0,
+            rho: 0.0,
+            beta: 0.0,
+        };
+        // The C initializer writes only to this caller-owned state value.
+        unsafe {
+            chaos_scheduler_state_init(&mut state);
+        }
+        Self {
+            state,
+            rotation_seed,
+        }
+    }
+
+    /// Return a versioned, field-based checkpoint for explicit serialization.
+    pub fn checkpoint(&self) -> ChaosSchedulerCheckpoint {
+        ChaosSchedulerCheckpoint {
+            version: CHAOS_SCHEDULER_CHECKPOINT_VERSION,
+            rotation_seed: self.rotation_seed,
+            state: ChaosSchedulerStateSnapshot {
+                x: self.state.x,
+                y: self.state.y,
+                z: self.state.z,
+                sigma: self.state.sigma,
+                rho: self.state.rho,
+                beta: self.state.beta,
+            },
+        }
+    }
+
+    /// Restore a checkpoint after validating its version and all numeric state.
+    ///
+    /// Validation occurs in the C engine before a context is returned. Invalid
+    /// input never produces a partially initialized scheduler context.
+    pub fn restore(
+        checkpoint: &ChaosSchedulerCheckpoint,
+    ) -> Result<Self, ChaosSchedulerRestoreError> {
+        if checkpoint.version != CHAOS_SCHEDULER_CHECKPOINT_VERSION {
+            return Err(ChaosSchedulerRestoreError::UnsupportedVersion);
+        }
+
+        let mut state = ChaosSchedulerState {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            sigma: 0.0,
+            rho: 0.0,
+            beta: 0.0,
+        };
+        let status = unsafe {
+            chaos_engine_state_reseed(
+                &mut state,
+                checkpoint.state.sigma,
+                checkpoint.state.rho,
+                checkpoint.state.beta,
+                checkpoint.state.x,
+                checkpoint.state.y,
+                checkpoint.state.z,
+            )
+        };
+        if status != 0 {
+            return Err(ChaosSchedulerRestoreError::InvalidState);
+        }
+
+        Ok(Self {
+            state,
+            rotation_seed: checkpoint.rotation_seed,
+        })
+    }
+
+    /// Return a bounded tie index. A single candidate costs nothing and does
+    /// not advance this context's attractor.
+    pub fn next_tie_index(&mut self, candidate_count: usize) -> usize {
+        if candidate_count <= 1 {
+            return 0;
+        }
+
+        // The C routine is reentrant and receives only this context's state.
+        let signal = unsafe { chaos_scheduler_tiebreak(&mut self.state) };
+        let rotation = (self.rotation_seed % candidate_count as u64) as usize;
+        if !signal.is_finite() {
+            return rotation;
+        }
+        let unit = (signal.clamp(-1.0, 1.0) + 1.0) * 0.5;
+        let chaos_offset = ((unit * candidate_count as f64) as usize).min(candidate_count - 1);
+        (rotation + chaos_offset) % candidate_count
+    }
 }
 
 thread_local! {
-    static STATE: RefCell<Option<ThreadChaosState>> = const { RefCell::new(None) };
+    static STATE: RefCell<Option<ChaosSchedulerContext>> = const { RefCell::new(None) };
 }
 
-/// Return a bounded tie index. A single candidate costs nothing and does not
-/// advance the attractor. A failed/non-finite signal deterministically rotates.
+/// Return a bounded per-thread tie index for the existing scheduler API.
+///
+/// The legacy wrapper remains lazy and disabled consumers never call it.
+/// Its state and one-time seed are kept in thread-local storage.
 pub fn next_tie_index(candidate_count: usize) -> usize {
     if candidate_count <= 1 {
         return 0;
@@ -47,36 +212,12 @@ pub fn next_tie_index(candidate_count: usize) -> usize {
     STATE.with(|slot| {
         let mut slot = slot.borrow_mut();
         if slot.is_none() {
-            let mut state = ChaosSchedulerState {
-                x: 0.0,
-                y: 0.0,
-                z: 0.0,
-                sigma: 0.0,
-                rho: 0.0,
-                beta: 0.0,
-            };
-            // The C initializer writes only to this thread-local owned value.
-            unsafe {
-                chaos_scheduler_state_init(&mut state);
-            }
-            *slot = Some(ThreadChaosState {
-                state,
-                rotation_seed: NEXT_THREAD_ROTATION.fetch_add(1, Ordering::Relaxed),
-            });
+            let seed = NEXT_THREAD_ROTATION.fetch_add(1, Ordering::Relaxed) as u64;
+            *slot = Some(ChaosSchedulerContext::new(seed));
         }
-
-        let Some(worker) = slot.as_mut() else {
-            return 0;
-        };
-        // The C routine is reentrant and receives only this thread's state.
-        let signal = unsafe { chaos_scheduler_tiebreak(&mut worker.state) };
-        let rotation = worker.rotation_seed % candidate_count;
-        if !signal.is_finite() {
-            return rotation;
-        }
-        let unit = (signal.clamp(-1.0, 1.0) + 1.0) * 0.5;
-        let chaos_offset = ((unit * candidate_count as f64) as usize).min(candidate_count - 1);
-        (rotation + chaos_offset) % candidate_count
+        slot.as_mut()
+            .map(|context| context.next_tie_index(candidate_count))
+            .unwrap_or(0)
     })
 }
 
@@ -148,5 +289,73 @@ mod tests {
             .map(|_| std::thread::spawn(|| (0..64).all(|_| next_tie_index(7) < 7)))
             .collect();
         assert!(threads.into_iter().all(|thread| thread.join().unwrap()));
+    }
+
+    #[test]
+    fn caller_owned_contexts_with_same_seed_replay_identically() {
+        let mut left = ChaosSchedulerContext::new(0xC0FFEE);
+        let mut right = ChaosSchedulerContext::new(0xC0FFEE);
+        for index in 0..10_000 {
+            let count = 2 + index % 15;
+            assert_eq!(left.next_tie_index(count), right.next_tie_index(count));
+        }
+    }
+
+    #[test]
+    fn caller_owned_context_checkpoint_roundtrips_and_replays() {
+        let mut uninterrupted = ChaosSchedulerContext::new(0x5EED_1234);
+        for index in 0..257 {
+            let count = 2 + index % 11;
+            let _ = uninterrupted.next_tie_index(count);
+        }
+
+        let checkpoint = uninterrupted.checkpoint();
+        let encoded = serde_json::to_vec(&checkpoint).expect("checkpoint serializes");
+        let decoded: ChaosSchedulerCheckpoint =
+            serde_json::from_slice(&encoded).expect("checkpoint deserializes");
+        let mut resumed =
+            ChaosSchedulerContext::restore(&decoded).expect("valid checkpoint restores");
+
+        for index in 0..2_048 {
+            let count = 2 + (index * 7) % 13;
+            assert_eq!(
+                uninterrupted.next_tie_index(count),
+                resumed.next_tie_index(count),
+                "restored context must continue the same tie sequence"
+            );
+        }
+    }
+
+    #[test]
+    fn caller_owned_context_rejects_invalid_checkpoints() {
+        let mut context = ChaosSchedulerContext::new(17);
+        let checkpoint = context.checkpoint();
+
+        let mut unsupported = checkpoint;
+        unsupported.version += 1;
+        assert_eq!(
+            ChaosSchedulerContext::restore(&unsupported).unwrap_err(),
+            ChaosSchedulerRestoreError::UnsupportedVersion
+        );
+
+        let mut invalid_state = checkpoint;
+        invalid_state.state.x = f64::NAN;
+        assert_eq!(
+            ChaosSchedulerContext::restore(&invalid_state).unwrap_err(),
+            ChaosSchedulerRestoreError::InvalidState
+        );
+
+        // Failed restores do not mutate the live caller-owned context.
+        assert_eq!(context.checkpoint(), checkpoint);
+        assert!(context.next_tie_index(4) < 4);
+    }
+
+    #[test]
+    fn zero_or_one_candidate_does_not_advance_caller_owned_context() {
+        let mut context = ChaosSchedulerContext::new(9);
+        let before = context.checkpoint();
+        assert_eq!(context.next_tie_index(0), 0);
+        assert_eq!(context.next_tie_index(1), 0);
+        assert_eq!(context.checkpoint(), before);
     }
 }
