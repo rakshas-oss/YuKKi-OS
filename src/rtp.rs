@@ -49,6 +49,16 @@ pub enum RtpError {
     FrameTooLarge,
     #[error("invalid RTCP packet")]
     InvalidRtcpPacket,
+    #[error("invalid RTP frame reassembly limit")]
+    InvalidReassemblyLimit,
+    #[error("RTP fragments do not belong to the same frame")]
+    InconsistentFrame,
+    #[error("RTP frame contains too many fragments")]
+    TooManyFragments,
+    #[error("RTP fragments overlap")]
+    FragmentOverlap,
+    #[error("RTP sequence number was reused for different fragment data")]
+    ConflictingDuplicate,
     #[error("RTCP CNAME must contain 1..=255 bytes")]
     InvalidCname,
     #[error("RTCP socket and destination must be configured together")]
@@ -285,6 +295,131 @@ impl YkrfFragment {
             frame_length,
             payload,
         })
+    }
+}
+
+const RTP_MAX_REASSEMBLY_FRAGMENTS: usize = 512;
+pub const RTP_DEFAULT_MAX_REASSEMBLY_FRAME_BYTES: usize =
+    MEDIA_MAX_CHUNK_BYTES
+        + crate::media_codec::MEDIA_CHUNK_HEADER_LEN
+        + crate::media_codec::MEDIA_MAX_STREAM_ID_BYTES
+        + crate::media_codec::MEDIA_MAX_CODEC_BYTES;
+
+#[derive(Debug)]
+struct ReceivedFragment {
+    sequence_number: u16,
+    offset: usize,
+    length: usize,
+}
+
+#[derive(Debug)]
+struct FrameAssembly {
+    ssrc: u32,
+    timestamp: u32,
+    frame_length: usize,
+    bytes: Vec<u8>,
+    covered: Vec<bool>,
+    received_bytes: usize,
+    received_fragments: Vec<ReceivedFragment>,
+    marker_seen: bool,
+}
+
+/// Bounded one-frame YKRF/1 receiver. Fragments may arrive out of order.
+/// Exact duplicate RTP packets are ignored; overlaps from different packets,
+/// conflicting duplicate sequence numbers and cross-frame interleaving fail.
+pub struct YkrfReassembler {
+    max_frame_bytes: usize,
+    assembly: Option<FrameAssembly>,
+}
+
+impl YkrfReassembler {
+    pub fn new(max_frame_bytes: usize) -> Result<Self, RtpError> {
+        if max_frame_bytes == 0
+            || max_frame_bytes > RTP_DEFAULT_MAX_REASSEMBLY_FRAME_BYTES
+        {
+            return Err(RtpError::InvalidReassemblyLimit);
+        }
+        Ok(Self {
+            max_frame_bytes,
+            assembly: None,
+        })
+    }
+
+    pub fn reset(&mut self) {
+        self.assembly = None;
+    }
+
+    pub fn push_packet(&mut self, packet: &RtpPacket) -> Result<Option<Vec<u8>>, RtpError> {
+        let fragment = YkrfFragment::decode(&packet.payload)?;
+        let frame_length = fragment.frame_length as usize;
+        if frame_length > self.max_frame_bytes {
+            return Err(RtpError::FrameTooLarge);
+        }
+        let offset = fragment.frame_offset as usize;
+        let end = offset
+            .checked_add(fragment.payload.len())
+            .ok_or(RtpError::InvalidFragment)?;
+        if packet.marker != (end == frame_length) {
+            return Err(RtpError::InvalidFragment);
+        }
+
+        if self.assembly.is_none() {
+            self.assembly = Some(FrameAssembly {
+                ssrc: packet.ssrc,
+                timestamp: packet.timestamp,
+                frame_length,
+                bytes: vec![0; frame_length],
+                covered: vec![false; frame_length],
+                received_bytes: 0,
+                received_fragments: Vec::with_capacity(RTP_MAX_REASSEMBLY_FRAGMENTS),
+                marker_seen: false,
+            });
+        }
+        let assembly = self.assembly.as_mut().ok_or(RtpError::InvalidFragment)?;
+        if assembly.ssrc != packet.ssrc
+            || assembly.timestamp != packet.timestamp
+            || assembly.frame_length != frame_length
+        {
+            return Err(RtpError::InconsistentFrame);
+        }
+
+        if let Some(previous) = assembly
+            .received_fragments
+            .iter()
+            .find(|previous| previous.sequence_number == packet.sequence_number)
+        {
+            if previous.offset == offset
+                && previous.length == fragment.payload.len()
+                && assembly.bytes[offset..end] == fragment.payload
+            {
+                return Ok(None);
+            }
+            return Err(RtpError::ConflictingDuplicate);
+        }
+        if assembly.received_fragments.len() >= RTP_MAX_REASSEMBLY_FRAGMENTS {
+            return Err(RtpError::TooManyFragments);
+        }
+        if assembly.covered[offset..end].iter().any(|covered| *covered) {
+            return Err(RtpError::FragmentOverlap);
+        }
+
+        assembly.bytes[offset..end].copy_from_slice(&fragment.payload);
+        assembly.covered[offset..end].fill(true);
+        assembly.received_bytes = assembly.received_bytes.saturating_add(fragment.payload.len());
+        assembly.received_fragments.push(ReceivedFragment {
+            sequence_number: packet.sequence_number,
+            offset,
+            length: fragment.payload.len(),
+        });
+        if packet.marker {
+            assembly.marker_seen = true;
+        }
+
+        if assembly.received_bytes == assembly.frame_length && assembly.marker_seen {
+            let completed = self.assembly.take().ok_or(RtpError::InvalidFragment)?;
+            return Ok(Some(completed.bytes));
+        }
+        Ok(None)
     }
 }
 
@@ -760,6 +895,90 @@ mod tests {
             frame[start..start + fragment.payload.len()].copy_from_slice(&fragment.payload);
         }
         assert_eq!(MediaChunk::decode(&frame).unwrap(), chunk);
+    }
+
+    #[test]
+    fn ykrf_reassembler_handles_reordering_and_exact_duplicate_packets() {
+        let chunk = sample_chunk(4096);
+        let mut packetizer = RtpPacketizer::new(RtpPacketizerConfig {
+            max_datagram_bytes: 256,
+            ..Default::default()
+        })
+        .unwrap();
+        let packets = packetizer.packetize(&chunk).unwrap();
+        let decoded = packets
+            .iter()
+            .map(|wire| RtpPacket::decode(wire, 256).unwrap())
+            .collect::<Vec<_>>();
+        let mut reassembler =
+            YkrfReassembler::new(RTP_DEFAULT_MAX_REASSEMBLY_FRAME_BYTES).unwrap();
+
+        assert!(reassembler.push_packet(decoded.last().unwrap()).unwrap().is_none());
+        assert!(reassembler.push_packet(decoded.last().unwrap()).unwrap().is_none());
+        let mut completed = None;
+        for packet in decoded[..decoded.len() - 1].iter().rev() {
+            let result = reassembler.push_packet(packet).unwrap();
+            if result.is_some() {
+                completed = result;
+            }
+        }
+        let frame = completed.expect("out-of-order fragments complete the frame");
+        assert_eq!(MediaChunk::decode(&frame).unwrap(), chunk);
+    }
+
+    #[test]
+    fn ykrf_reassembler_rejects_overlap_interleaving_and_oversize() {
+        let mut reassembler = YkrfReassembler::new(64).unwrap();
+        let packet = |sequence_number, timestamp, offset, payload: &[u8], marker| RtpPacket {
+            marker,
+            payload_type: 96,
+            sequence_number,
+            timestamp,
+            ssrc: 7,
+            csrc: Vec::new(),
+            extension: None,
+            padding_bytes: 0,
+            payload: YkrfFragment {
+                frame_offset: offset,
+                frame_length: 8,
+                payload: payload.to_vec(),
+            }
+            .encode()
+            .unwrap(),
+        };
+
+        assert!(reassembler
+            .push_packet(&packet(1, 100, 0, &[1, 2, 3, 4], false))
+            .unwrap()
+            .is_none());
+        assert!(matches!(
+            reassembler.push_packet(&packet(2, 100, 2, &[3, 4, 5, 6], false)),
+            Err(RtpError::FragmentOverlap)
+        ));
+        assert!(matches!(
+            reassembler.push_packet(&packet(3, 101, 4, &[5, 6, 7, 8], true)),
+            Err(RtpError::InconsistentFrame)
+        ));
+
+        let mut oversized = packet(4, 100, 0, &[1, 2, 3, 4], false);
+        oversized.payload = YkrfFragment {
+            frame_offset: 0,
+            frame_length: 65,
+            payload: vec![1],
+        }
+        .encode()
+        .unwrap();
+        assert!(matches!(
+            reassembler.push_packet(&oversized),
+            Err(RtpError::FrameTooLarge)
+        ));
+
+        // A repeated sequence number may only retransmit identical fragment bytes.
+        let conflict = packet(1, 100, 0, &[9, 2, 3, 4], false);
+        assert!(matches!(
+            reassembler.push_packet(&conflict),
+            Err(RtpError::ConflictingDuplicate)
+        ));
     }
 
     #[test]
