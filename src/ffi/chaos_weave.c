@@ -3,14 +3,39 @@
 #include <string.h>
 #include <stdlib.h>
 
-/* Legacy-Safe Quantum Slab Descriptor */
+/* Legacy payload binding; compatibility transform, not cryptography. */
 #pragma pack(push, 1)
 typedef struct {
-    uint32_t q_slab_handle;
-    uint8_t  pauli_signature[16];
-    uint32_t active_basis;
-} UncloneableQuantumSlab;
+    uint32_t binding_tag;
+    uint8_t  payload_mask[16];
+    uint32_t binding_mode;
+} LegacyPayloadBinding;
 #pragma pack(pop)
+
+#define CHAOS_MAX_ABS_STATE 1.0e6
+#define CHAOS_MAX_PARAMETER 1.0e3
+#define CHAOS_MAX_STEP 0.01
+#define CHAOS_SCHEDULER_STEP 0.001
+
+static int chaos_parameters_valid(double sigma, double rho, double beta) {
+    return isfinite(sigma) && isfinite(rho) && isfinite(beta) &&
+           sigma > 0.0 && sigma <= CHAOS_MAX_PARAMETER &&
+           fabs(rho) <= CHAOS_MAX_PARAMETER &&
+           beta > 0.0 && beta <= CHAOS_MAX_PARAMETER;
+}
+
+static int chaos_coordinates_valid(double x, double y, double z) {
+    return isfinite(x) && isfinite(y) && isfinite(z) &&
+           fabs(x) <= CHAOS_MAX_ABS_STATE &&
+           fabs(y) <= CHAOS_MAX_ABS_STATE &&
+           fabs(z) <= CHAOS_MAX_ABS_STATE;
+}
+
+static int chaos_scheduler_state_valid(const ChaosSchedulerState *state) {
+    return state &&
+           chaos_coordinates_valid(state->x, state->y, state->z) &&
+           chaos_parameters_valid(state->sigma, state->rho, state->beta);
+}
 
 static double x_state = 0.1;
 static double y_state = 0.0;
@@ -29,64 +54,65 @@ void chaos_scheduler_state_init(ChaosSchedulerState *state) {
 
 double chaos_scheduler_tiebreak(ChaosSchedulerState *state) {
     double dx, dy, dz;
-    const double dt = 0.001;
     if (!state) return 0.0;
-    if (!isfinite(state->x) || !isfinite(state->y) || !isfinite(state->z) ||
-        !isfinite(state->sigma) || !isfinite(state->rho) || !isfinite(state->beta) ||
-        fabs(state->x) > 1e6 || fabs(state->y) > 1e6 || fabs(state->z) > 1e6) {
-        chaos_scheduler_state_init(state);
-    }
+    if (!chaos_scheduler_state_valid(state)) chaos_scheduler_state_init(state);
     dx = state->sigma * (state->y - state->x);
     dy = state->x * (state->rho - state->z) - state->y;
     dz = state->x * state->y - state->beta * state->z;
-    state->x += dx * dt;
-    state->y += dy * dt;
-    state->z += dz * dt;
-    if (!isfinite(state->x) || !isfinite(state->y) || !isfinite(state->z)) {
+    state->x += dx * CHAOS_SCHEDULER_STEP;
+    state->y += dy * CHAOS_SCHEDULER_STEP;
+    state->z += dz * CHAOS_SCHEDULER_STEP;
+    if (!chaos_coordinates_valid(state->x, state->y, state->z)) {
         chaos_scheduler_state_init(state);
         return 0.0;
     }
-    /* Bounded signal only: it is a tie-breaker, never a load estimate. */
+    /* Bounded advisory signal only; never a load or compute-cost estimate. */
     return state->x / (1.0 + fabs(state->x));
 }
 
 void chaos_engine_init(double sigma, double rho, double beta) {
-    if (!isfinite(sigma) || !isfinite(rho) || !isfinite(beta)) return;
+    if (!chaos_parameters_valid(sigma, rho, beta)) return;
     sigma_param = sigma; rho_param = rho; beta_param = beta;
     x_state = 0.1; y_state = 0.0; z_state = 0.0;
 }
 
 void chaos_engine_reseed(double sigma, double rho, double beta,
                          double x0, double y0, double z0) {
-    if (!isfinite(sigma) || !isfinite(rho) || !isfinite(beta) ||
-        !isfinite(x0) || !isfinite(y0) || !isfinite(z0)) return;
+    if (!chaos_parameters_valid(sigma, rho, beta) ||
+        !chaos_coordinates_valid(x0, y0, z0)) return;
     sigma_param = sigma; rho_param = rho; beta_param = beta;
     x_state = x0; y_state = y0; z_state = z0;
 }
 
-/* Information-Theoretic Clifford/Pauli Binding Simulation (C99 Compatible) */
-int unclonable_clifford_bind(const uint8_t *raw_msg, size_t len, UncloneableQuantumSlab *out_slab) {
-    if (!raw_msg || !out_slab) return -1;
-    out_slab->q_slab_handle = 0xAE509001;
-    out_slab->active_basis = 0x3; // X-Z anti-commuting cross-check
+/* Legacy 16-byte payload compatibility transform (C99 compatible). */
+int legacy_payload_bind(const uint8_t *raw_payload, size_t len, LegacyPayloadBinding *out_binding) {
+    if (!raw_payload || !out_binding) return -1;
+    out_binding->binding_tag = 0xAE509001;
+    out_binding->binding_mode = 0x3; /* legacy mode marker */
     
     for (int i = 0; i < 16; i++) {
-        out_slab->pauli_signature[i] = (i < (int)len) ? (raw_msg[i] ^ 0xA5) : 0x00;
+        out_binding->payload_mask[i] = (i < (int)len) ? (raw_payload[i] ^ 0xA5) : 0x00;
     }
     return 0;
 }
 
 void generate_lorenz_step(double dt) {
-    double dx = sigma_param * (y_state - x_state);
-    double dy = x_state * (rho_param - z_state) - y_state;
-    double dz = x_state * y_state - beta_param * z_state;
+    double dx, dy, dz;
+    if (!isfinite(dt) || dt == 0.0 || fabs(dt) > CHAOS_MAX_STEP ||
+        !chaos_parameters_valid(sigma_param, rho_param, beta_param) ||
+        !chaos_coordinates_valid(x_state, y_state, z_state)) {
+        x_state = 0.1; y_state = 0.0; z_state = 0.0;
+        return;
+    }
+    dx = sigma_param * (y_state - x_state);
+    dy = x_state * (rho_param - z_state) - y_state;
+    dz = x_state * y_state - beta_param * z_state;
     
     x_state += dx * dt; y_state += dy * dt; z_state += dz * dt;
     
-    /* Legacy fallback for math macros */
-    if (x_state != x_state || x_state > 1e308 || x_state < -1e308) x_state = 0.1;
-    if (y_state != y_state || y_state > 1e308 || y_state < -1e308) y_state = 0.0;
-    if (z_state != z_state || z_state > 1e308 || z_state < -1e308) z_state = 0.0;
+    if (!chaos_coordinates_valid(x_state, y_state, z_state)) {
+        x_state = 0.1; y_state = 0.0; z_state = 0.0;
+    }
 }
 
 void weave_spatiotemporal_frame(uint64_t seq, const uint8_t* payload_src, SpatiotemporalFrame* out_frame) {
@@ -112,9 +138,9 @@ void weave_spatiotemporal_frame(uint64_t seq, const uint8_t* payload_src, Spatio
     
     memset(out_frame->payload, 0, 16);
     if (payload_src) { 
-        UncloneableQuantumSlab secure_slab;
-        unclonable_clifford_bind(payload_src, 16, &secure_slab);
-        memcpy(out_frame->payload, secure_slab.pauli_signature, 16); 
+        LegacyPayloadBinding secure_slab;
+        legacy_payload_bind(payload_src, 16, &secure_slab);
+        memcpy(out_frame->payload, secure_slab.payload_mask, 16); 
     }
 }
 
@@ -226,6 +252,7 @@ int oob_is_quarantined(const char *node_uuid) {
  * provided (x, y, z) coordinates, triggering an immediate resynchronisation.
  */
 void force_lorenz_resync(double x, double y, double z) {
+    if (!chaos_coordinates_valid(x, y, z)) return;
     x_state = x;
     y_state = y;
     z_state = z;
