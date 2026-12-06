@@ -302,7 +302,11 @@ cache. Fan-out is bounded by the existing 128-connection bootstrap limit.
 
 C exports include:
 
-- Lorenz/chaos functions (`chaos_engine_init`, `chaos_engine_reseed`, `generate_lorenz_step`, `weave_spatiotemporal_frame`)
+- Caller-owned Lorenz engine functions (`chaos_engine_state_init`,
+  `chaos_engine_state_reseed`, `chaos_engine_state_step`,
+  `chaos_engine_state_weave_frame`) plus ABI-compatible singleton wrappers
+  (`chaos_engine_init`, `chaos_engine_reseed`, `generate_lorenz_step`,
+  `weave_spatiotemporal_frame`)
 - OOB helper functions (`oob_fnv1a_rolling_hash`, `oob_integrity_update`, `oob_sync_check`, `oob_quarantine_node`, `oob_is_quarantined`)
 
 These FFI APIs are currently library-side primitives; the node CLI path does not expose direct runtime commands for OOB quarantine management.
@@ -653,6 +657,19 @@ resource boundaries.
 - Remote stream relay requires application wiring; the CLI does not configure
   an origin client or relay automatically
 
+
+## Classical Chaos Engine
+
+The native Lorenz subsystem has a caller-owned, reentrant state API for
+scheduler hints and a separate legacy process-global frame API. The crawler
+uses the caller-owned API only as an opt-in tie-breaker after measured
+NUMA-lane load and capacity are exactly equal. Per-thread state and one-time
+rotation seeds avoid a shared atomic operation on each tie. The legacy global
+frame API remains single-owner and requires external synchronization if shared
+across threads. Numerical bounds, reset behavior, payload compatibility,
+benchmarks and qualification requirements are documented in
+[CHAOS_ENGINE.md](CHAOS_ENGINE.md). The signal is not a load estimate, compute
+accelerator, cryptographic primitive or Math Fabric kernel.
 
 ## NUMA, MPMC, and broker worker directives
 

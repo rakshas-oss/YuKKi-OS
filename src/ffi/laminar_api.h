@@ -52,12 +52,66 @@ int      oob_sync_check(uint64_t seq);
 void     oob_quarantine_node(const char *node_uuid);
 int      oob_is_quarantined(const char *node_uuid);
 
-/* Per-worker scheduling state. These functions are reentrant and do not touch
- * the legacy process-global frame generator. */
+/* Caller-owned Lorenz engine. Each instance is independent and reentrant
+ * when not concurrently mutated by multiple callers. State is caller-allocated
+ * and requires no heap allocation, locks, or global registry. */
 typedef struct {
     double x, y, z;
     double sigma, rho, beta;
-} ChaosSchedulerState;
+} ChaosEngineState;
+
+/* Compatibility alias: existing scheduler consumers keep their ABI. */
+typedef ChaosEngineState ChaosSchedulerState;
+
+#define CHAOS_ENGINE_SNAPSHOT_VERSION 1u
+
+typedef enum {
+    CHAOS_INTEGRATOR_EULER = 0,
+    CHAOS_INTEGRATOR_RK4 = 1
+} ChaosEngineIntegrator;
+
+typedef struct {
+    uint32_t version;
+    uint32_t struct_size;
+    ChaosEngineState state;
+} ChaosEngineSnapshot;
+
+typedef struct {
+    uint64_t euler_steps;
+    uint64_t rk4_steps;
+    uint64_t rejected_steps;
+    uint64_t state_recoveries;
+    uint64_t numerical_failures;
+} ChaosEngineDiagnostics;
+
+void chaos_engine_state_init(ChaosEngineState *state);
+void chaos_engine_diagnostics_init(ChaosEngineDiagnostics *diagnostics);
+int chaos_engine_state_snapshot(const ChaosEngineState *state,
+                                ChaosEngineSnapshot *snapshot);
+int chaos_engine_state_restore(ChaosEngineState *state,
+                               const ChaosEngineSnapshot *snapshot);
+int chaos_engine_state_step_ex(ChaosEngineState *state, double dt,
+                               ChaosEngineIntegrator integrator,
+                               ChaosEngineDiagnostics *diagnostics);
+int chaos_engine_state_reseed(ChaosEngineState *state,
+                              double sigma, double rho, double beta,
+                              double x0, double y0, double z0);
+int chaos_engine_state_step(ChaosEngineState *state, double dt);
+int chaos_engine_state_resync(ChaosEngineState *state,
+                              double x, double y, double z);
+double chaos_engine_state_signal(ChaosEngineState *state);
+void chaos_engine_state_weave_frame(ChaosEngineState *state, uint64_t seq,
+                                    const uint8_t *payload_src,
+                                    SpatiotemporalFrame *out_frame);
+void chaos_engine_state_weave_frame_ex(ChaosEngineState *state, uint64_t seq,
+                                       const uint8_t *payload_src,
+                                       SpatiotemporalFrame *out_frame,
+                                       ChaosEngineIntegrator integrator,
+                                       ChaosEngineDiagnostics *diagnostics);
+
+/* Legacy ABI wrappers use one shared compatibility instance. They preserve
+ * historical process-global semantics and require external synchronization
+ * when called concurrently. Prefer ChaosEngineState for new integrations. */
 void chaos_scheduler_state_init(ChaosSchedulerState *state);
 double chaos_scheduler_tiebreak(ChaosSchedulerState *state);
 

@@ -120,3 +120,7 @@ harness = false
 [[bench]]
 name = "multivariate_ingest_benchmark"
 harness = false
+
+[[bench]]
+name = "chaos_scheduler_benchmark"
+harness = false
