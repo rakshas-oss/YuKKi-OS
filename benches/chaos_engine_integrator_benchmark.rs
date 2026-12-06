@@ -28,6 +28,10 @@ struct ChaosEngineDiagnostics {
 const CHAOS_INTEGRATOR_EULER: i32 = 0;
 const CHAOS_INTEGRATOR_RK4: i32 = 1;
 
+// Cargo's standalone bench target does not inherit the native library
+// link directive from the package library target. Link the build.rs-produced
+// archive explicitly so this benchmark exercises the real C implementation.
+#[link(name = "yukki_native", kind = "static")]
 extern "C" {
     fn chaos_engine_state_step_ex(
         state: *mut ChaosEngineState,
