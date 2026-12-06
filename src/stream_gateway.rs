@@ -961,13 +961,12 @@ async fn http_media_stream(
                 }
                 Ok(SubscriptionRead::Finished) => return Ok(None),
                 Ok(SubscriptionRead::Lagged) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::Other,
+                    return Err(io::Error::other(
                         "media subscription fell behind retained chunks",
                     ));
                 }
                 Err(error) => {
-                    return Err(io::Error::new(io::ErrorKind::Other, error.to_string()));
+                    return Err(io::Error::other(error.to_string()));
                 }
             }
             tokio::time::sleep(STREAM_POLL_INTERVAL).await;
