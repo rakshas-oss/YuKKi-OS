@@ -38,6 +38,15 @@ fragment. A receiver reassembles the YKMC frame before decoding it. This is
 not an H.264, H.265 or Opus RTP payload format. Codec-specific RTP packetizers
 and interoperable browser playback require separate adapters.
 
+The native `rtp::YkrfReassembler` accepts decoded RTP packets and
+reconstructs one complete YKMC frame per instance. It supports out-of-order
+fragments and idempotent exact retransmission. It rejects conflicting sequence
+reuse, overlapping ranges, mixed SSRC/timestamps/frame lengths, incorrect
+marker placement, and oversized frames. Each instance uses an explicit bounded
+frame size and a 512-fragment ceiling; it is not a multi-frame jitter buffer.
+Use separate instances for independent RTP sources and apply session timeouts
+at the caller boundary.
+
 RTCP sender reports include the NTP timestamp, current RTP timestamp, packet
 and payload-octet counters, plus an SDES CNAME. The library exposes bounded
 receiver-report parsing for loss/jitter feedback. The first sender slice does
