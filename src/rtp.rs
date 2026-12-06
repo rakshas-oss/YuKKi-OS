@@ -333,6 +333,7 @@ impl RtpPacketizer {
                 frame_length,
                 payload: frame[offset..end].to_vec(),
             }.encode()?;
+            let fragment_octets = fragment.len();
             let marker = end == frame.len();
             let packet = RtpPacket {
                 marker,
@@ -349,7 +350,7 @@ impl RtpPacketizer {
             self.next_sequence = self.next_sequence.wrapping_add(1);
             self.packet_count = self.packet_count.wrapping_add(1);
             self.octet_count = self.octet_count.wrapping_add(
-                fragment.len().min(u32::MAX as usize) as u32
+                fragment_octets.min(u32::MAX as usize) as u32
             );
             packets.push(encoded);
             offset = end;
