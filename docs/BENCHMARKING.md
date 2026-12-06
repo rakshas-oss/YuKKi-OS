@@ -86,7 +86,8 @@ classification.
 
 ## 2. Native Criterion inventory
 
-The root `Cargo.toml` declares three Criterion harnesses:
+The root `Cargo.toml` declares several Criterion harnesses; the core data,
+crypto, and scheduler inventory includes:
 
 | Target | Benchmark ID | Timed operation |
 |---|---|---|
@@ -99,6 +100,9 @@ The root `Cargo.toml` declares three Criterion harnesses:
 | `crypto_benchmarks` | `chacha20_encrypt/{16,64,256,1024}` | ChaCha20-Poly1305 encryption at the fixture payload sizes |
 | `crypto_benchmarks` | `chacha20_decrypt/{16,64,256,1024}` | ChaCha20-Poly1305 decryption at the fixture payload sizes |
 | `crypto_benchmarks` | `session_establishment_heuristic` | Synthetic combined key-generation, ECDH, cipher-construction, and message-encryption path |
+| `chaos_scheduler_benchmark` | `chaos_scheduler_tie_selection/*` | Round-robin reference, thread-local wrapper, and caller-owned exact-tie selection at 2/4/8/16/64 candidates |
+| `chaos_scheduler_benchmark` | `chaos_scheduler_checkpoint_*` | Caller-owned context creation, checkpoint copy, validated restore, and Serde JSON round-trip |
+| `chaos_scheduler_benchmark` | `chaos_scheduler_reject_*` | Cost of rejecting unsupported checkpoint versions and non-finite checkpoint state |
 
 The `adi_benchmarks` name is historical. Its current cases measure NXR1
 serialization and decoding; they do not run a complete ADI auto-tuning cycle.
@@ -123,6 +127,22 @@ authenticated peer handshake, or a full session protocol. The
 production handshake benchmark. Nonce reuse is limited to this isolated
 benchmark fixture and must not be copied into production encryption code.
 
+### Chaos Scheduler heuristic scope
+
+The `chaos_scheduler_benchmark` suite measures a tie-selection primitive,
+not the NUMA advisor's full admission path. It compares a simple round-robin
+index reference with the existing thread-local compatibility wrapper and the
+new caller-owned context at candidate counts 2, 4, 8, 16 and 64. It also
+measures context construction, checkpoint copying, validated restore, Serde
+JSON round-trip, and strict rejection of unknown versions and non-finite state.
+
+Only invoke the Chaos signal after the ordinary scheduler has established an
+exact tie using measured lane pressure and capacity. The signal is not a load
+predictor or tile-cost estimator. A benchmark win in this microbenchmark does
+not establish improved crawl throughput or tail latency. Production
+qualification must compare the real crawler with the feature off/on on the
+same host, input, topology and concurrency, recording pages/second, lane
+utilization, admission P50/P95/P99, CPU time and run-to-run variation.
 ## 3. Run native benchmarks
 
 From the repository root:
@@ -135,11 +155,13 @@ cargo bench --locked
 cargo bench --locked --bench frame_benchmarks
 cargo bench --locked --bench adi_benchmarks
 cargo bench --locked --bench crypto_benchmarks
+cargo bench --locked --bench chaos_scheduler_benchmark
 
 # Filter to one benchmark ID.
 cargo bench --locked --bench frame_benchmarks -- nxr1_resolver_decode_and_component_dispatch_256b
 cargo bench --locked --bench adi_benchmarks -- adi_nxr1_encode_256b
 cargo bench --locked --bench crypto_benchmarks -- x25519_diffie_hellman
+cargo bench --locked --bench chaos_scheduler_benchmark -- chaos_scheduler_tie_selection
 ```
 
 Capture and compare baselines on the same host:
@@ -248,6 +270,7 @@ a shortened CI configuration:
 cargo bench --locked --bench frame_benchmarks -- --warm-up-time 1 --measurement-time 2 --sample-size 10
 cargo bench --locked --bench adi_benchmarks -- --warm-up-time 1 --measurement-time 2 --sample-size 10
 cargo bench --locked --bench crypto_benchmarks -- --warm-up-time 1 --measurement-time 2 --sample-size 10
+cargo bench --locked --bench chaos_scheduler_benchmark -- --warm-up-time 1 --measurement-time 2 --sample-size 10
 ```
 
 It runs each Criterion target explicitly so Criterion-only CLI flags are never forwarded to the library or ordinary binary test harnesses. It uploads `target/criterion/` as the `yukkios-native-criterion` artifact.

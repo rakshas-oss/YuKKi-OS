@@ -80,6 +80,7 @@ jobs:
           cargo bench --locked --bench frame_benchmarks -- --warm-up-time 1 --measurement-time 2 --sample-size 10
           cargo bench --locked --bench adi_benchmarks -- --warm-up-time 1 --measurement-time 2 --sample-size 10
           cargo bench --locked --bench crypto_benchmarks -- --warm-up-time 1 --measurement-time 2 --sample-size 10
+          cargo bench --locked --bench chaos_scheduler_benchmark -- --warm-up-time 1 --measurement-time 2 --sample-size 10
       - name: Upload native Criterion reports
         if: always()
         uses: actions/upload-artifact@v7
