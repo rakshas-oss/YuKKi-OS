@@ -374,6 +374,19 @@ mod tests {
     }
 
 
+    #[tokio::test]
+    async fn caller_owned_chaos_context_cannot_override_a_lower_load_lane() {
+        let advisor = CrawlerNumaAdvisor::from_topology(topology(), 4);
+        let occupied = advisor.acquire().await;
+        let mut context = ChaosSchedulerContext::new(u64::MAX);
+        let selected = advisor.acquire_with_chaos_context(&mut context).await;
+
+        assert_ne!(selected.node_id(), occupied.node_id());
+        drop(selected);
+        drop(occupied);
+        assert!(advisor.snapshot().iter().all(|lane| lane.active == 0));
+    }
+
     #[test]
     fn lane_capacities_never_exceed_global_concurrency() {
         let advisor = CrawlerNumaAdvisor::from_topology(topology(), 1);
