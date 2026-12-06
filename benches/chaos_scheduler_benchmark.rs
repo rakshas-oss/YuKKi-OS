@@ -70,14 +70,12 @@ fn bench_chaos_tie_selection(c: &mut Criterion) {
     });
     c.bench_function("chaos_scheduler_checkpoint_json_roundtrip", |b| {
         b.iter(|| {
-            let encoded = serde_json::to_vec(black_box(&checkpoint))
-                .expect("checkpoint serializes");
+            let encoded =
+                serde_json::to_vec(black_box(&checkpoint)).expect("checkpoint serializes");
             let decoded: yukkios::chaos_scheduler::ChaosSchedulerCheckpoint =
-                serde_json::from_slice(black_box(&encoded))
-                    .expect("checkpoint deserializes");
+                serde_json::from_slice(black_box(&encoded)).expect("checkpoint deserializes");
             black_box(
-                ChaosSchedulerContext::restore(&decoded)
-                    .expect("decoded checkpoint restores"),
+                ChaosSchedulerContext::restore(&decoded).expect("decoded checkpoint restores"),
             )
         });
     });
