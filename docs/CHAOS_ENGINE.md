@@ -98,13 +98,12 @@ chaos_engine_diagnostics_init(&diagnostics);
 
 /* Opt in to RK4 for this stream. */
 if (chaos_engine_state_step_ex(&state, 0.001, CHAOS_INTEGRATOR_RK4,
-                               &diagnostics) == 0) {
-    (void)chaos_engine_state_snapshot(&state, &checkpoint);
-}
-
-/* Restore only after version, size and state validation succeed. */
-if (chaos_engine_state_restore(&state, &checkpoint) == 0) {
-    /* Continue with the same integrator/time-step sequence. */
+                               &diagnostics) == 0 &&
+    chaos_engine_state_snapshot(&state, &checkpoint) == 0) {
+    /* Restore validates metadata and state before committing the copy. */
+    if (chaos_engine_state_restore(&state, &checkpoint) == 0) {
+        /* Continue with the same integrator/time-step sequence. */
+    }
 }
 ```
 
