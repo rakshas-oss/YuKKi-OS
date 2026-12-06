@@ -373,7 +373,6 @@ mod tests {
         assert!(right_advisor.snapshot().iter().all(|lane| lane.active == 0));
     }
 
-
     #[tokio::test]
     async fn caller_owned_chaos_context_cannot_override_a_lower_load_lane() {
         let advisor = CrawlerNumaAdvisor::from_topology(topology(), 4);
