@@ -230,7 +230,7 @@ fn test_caller_owned_frame_weaving_preserves_stream_isolation() {
         rho: 28.0,
         beta: 8.33333333333,
     };
-    let mut second = first;
+    let second = first;
     let payload = [0x11u8; 16];
     let mut frame = SpatiotemporalFrame {
         seq_id: 0,
