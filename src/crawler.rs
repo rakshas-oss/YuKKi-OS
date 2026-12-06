@@ -349,7 +349,9 @@ impl Crawler {
     /// NUMA admission lanes. Disabled by default. This never overrides measured
     /// lane load, explicit placement, or the global page semaphore.
     pub fn set_chaos_tiebreaker_enabled(&self, enabled: bool) {
-        self.inner.numa_advisor.set_chaos_tiebreaker_enabled(enabled);
+        self.inner
+            .numa_advisor
+            .set_chaos_tiebreaker_enabled(enabled);
     }
 
     /// Return the crawler's canonical, allowlisted representation of a seed.
