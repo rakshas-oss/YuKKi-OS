@@ -3,9 +3,7 @@
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use std::hint::black_box;
-use yukkios::chaos_scheduler::{
-    next_tie_index, ChaosSchedulerContext, ChaosSchedulerRestoreError,
-};
+use yukkios::chaos_scheduler::{next_tie_index, ChaosSchedulerContext, ChaosSchedulerRestoreError};
 
 fn bench_chaos_tie_selection(c: &mut Criterion) {
     let mut group = c.benchmark_group("chaos_scheduler_tie_selection");
@@ -84,24 +82,27 @@ fn bench_chaos_tie_selection(c: &mut Criterion) {
 
     let mut unsupported_version = checkpoint;
     unsupported_version.version = unsupported_version.version.wrapping_add(1);
-    c.bench_function("chaos_scheduler_reject_unsupported_checkpoint_version", |b| {
-        b.iter(|| {
-            match ChaosSchedulerContext::restore(black_box(&unsupported_version)) {
-                Err(ChaosSchedulerRestoreError::UnsupportedVersion) => black_box(true),
-                _ => panic!("unsupported checkpoint version was not rejected"),
-            }
-        });
-    });
+    c.bench_function(
+        "chaos_scheduler_reject_unsupported_checkpoint_version",
+        |b| {
+            b.iter(
+                || match ChaosSchedulerContext::restore(black_box(&unsupported_version)) {
+                    Err(ChaosSchedulerRestoreError::UnsupportedVersion) => black_box(true),
+                    _ => panic!("unsupported checkpoint version was not rejected"),
+                },
+            );
+        },
+    );
 
     let mut non_finite_state = checkpoint;
     non_finite_state.state.x = f64::NAN;
     c.bench_function("chaos_scheduler_reject_non_finite_checkpoint_state", |b| {
-        b.iter(|| {
-            match ChaosSchedulerContext::restore(black_box(&non_finite_state)) {
+        b.iter(
+            || match ChaosSchedulerContext::restore(black_box(&non_finite_state)) {
                 Err(ChaosSchedulerRestoreError::InvalidState) => black_box(true),
                 _ => panic!("non-finite checkpoint state was not rejected"),
-            }
-        });
+            },
+        );
     });
 }
 
