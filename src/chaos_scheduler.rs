@@ -87,9 +87,7 @@ mod tests {
     #[test]
     fn independent_threads_have_valid_tie_indices() {
         let threads: Vec<_> = (0..4)
-            .map(|_| {
-                std::thread::spawn(|| (0..64).all(|_| next_tie_index(7) < 7))
-            })
+            .map(|_| std::thread::spawn(|| (0..64).all(|_| next_tie_index(7) < 7)))
             .collect();
         assert!(threads.into_iter().all(|thread| thread.join().unwrap()));
     }
