@@ -3,14 +3,15 @@
 //! This is deliberately not an execution accelerator or a load estimator.
 //! The scheduler first ranks lanes using measured queue pressure and capacity;
 //! this signal only selects among exact ties. Each OS thread owns independent
-//! Lorenz state, so the legacy global frame engine is never touched.
+//! Lorenz state and a one-time rotation seed; the legacy global frame engine
+//! is never touched.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-// A cheap global rotation prevents identical per-thread initial attractor
-// states from repeatedly favouring the same lane during warm-up.
-static TIE_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
+// Allocate one stable rotation per worker thread. This avoids a contended
+// atomic increment on every scheduling tie.
+static NEXT_THREAD_ROTATION: AtomicUsize = AtomicUsize::new(0);
 
 #[repr(C)]
 struct ChaosSchedulerState {
@@ -27,8 +28,13 @@ extern "C" {
     fn chaos_scheduler_tiebreak(state: *mut ChaosSchedulerState) -> f64;
 }
 
+struct ThreadChaosState {
+    state: ChaosSchedulerState,
+    rotation_seed: usize,
+}
+
 thread_local! {
-    static STATE: RefCell<Option<ChaosSchedulerState>> = const { RefCell::new(None) };
+    static STATE: RefCell<Option<ThreadChaosState>> = const { RefCell::new(None) };
 }
 
 /// Return a bounded tie index. A single candidate costs nothing and does not
@@ -53,15 +59,18 @@ pub fn next_tie_index(candidate_count: usize) -> usize {
             unsafe {
                 chaos_scheduler_state_init(&mut state);
             }
-            *slot = Some(state);
+            *slot = Some(ThreadChaosState {
+                state,
+                rotation_seed: NEXT_THREAD_ROTATION.fetch_add(1, Ordering::Relaxed),
+            });
         }
 
-        let Some(state) = slot.as_mut() else {
+        let Some(worker) = slot.as_mut() else {
             return 0;
         };
         // The C routine is reentrant and receives only this thread's state.
-        let signal = unsafe { chaos_scheduler_tiebreak(state) };
-        let rotation = TIE_SEQUENCE.fetch_add(1, Ordering::Relaxed) % candidate_count;
+        let signal = unsafe { chaos_scheduler_tiebreak(&mut worker.state) };
+        let rotation = worker.rotation_seed % candidate_count;
         if !signal.is_finite() {
             return rotation;
         }
@@ -74,6 +83,41 @@ pub fn next_tie_index(candidate_count: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lorenz_signal_is_deterministic_bounded_and_recovers_invalid_state() {
+        let mut left = ChaosSchedulerState {
+            x: 0.0, y: 0.0, z: 0.0, sigma: 0.0, rho: 0.0, beta: 0.0,
+        };
+        let mut right = ChaosSchedulerState {
+            x: 0.0, y: 0.0, z: 0.0, sigma: 0.0, rho: 0.0, beta: 0.0,
+        };
+        unsafe {
+            chaos_scheduler_state_init(&mut left);
+            chaos_scheduler_state_init(&mut right);
+        }
+        for _ in 0..100_000 {
+            let a = unsafe { chaos_scheduler_tiebreak(&mut left) };
+            let b = unsafe { chaos_scheduler_tiebreak(&mut right) };
+            assert!(a.is_finite() && (-1.0..=1.0).contains(&a));
+            assert_eq!(a, b, "equal initial states must evolve identically");
+            assert!(left.x.is_finite() && left.y.is_finite() && left.z.is_finite());
+            assert!(left.x.abs() <= 1.0e6 && left.y.abs() <= 1.0e6 && left.z.abs() <= 1.0e6);
+        }
+    }
+
+    #[test]
+    fn lorenz_signal_resets_non_finite_parameters() {
+        let mut state = ChaosSchedulerState {
+            x: 1.0, y: 2.0, z: 3.0,
+            sigma: f64::INFINITY, rho: 28.0, beta: 8.0,
+        };
+        let signal = unsafe { chaos_scheduler_tiebreak(&mut state) };
+        assert!(signal.is_finite() && (-1.0..=1.0).contains(&signal));
+        assert_eq!(state.sigma, 10.0);
+        assert_eq!(state.rho, 28.0);
+        assert_eq!(state.beta, 8.33333333333);
+    }
 
     #[test]
     fn tie_index_is_bounded_and_single_candidate_is_zero() {
