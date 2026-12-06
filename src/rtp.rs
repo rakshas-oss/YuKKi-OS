@@ -90,9 +90,7 @@ impl RtpPacket {
         if self.payload_type > 127 || self.csrc.len() > 15 {
             return Err(RtpError::InvalidPayloadType);
         }
-        if self.extension.as_ref().is_some_and(|ext| ext.data.len() % 4 != 0)
-            || (self.extension.is_none() && self.padding_bytes != 0 && self.padding_bytes == 0)
-        {
+        if self.extension.as_ref().is_some_and(|ext| ext.data.len() % 4 != 0) {
             return Err(RtpError::InvalidRtpPacket);
         }
         let extension_bytes = self.extension.as_ref().map_or(0, |ext| 4 + ext.data.len());
