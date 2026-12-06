@@ -96,6 +96,12 @@ int legacy_payload_bind(const uint8_t *raw_payload, size_t len, LegacyPayloadBin
     return 0;
 }
 
+/* Retain the historical exported symbol for binary compatibility. */
+int unclonable_clifford_bind(const uint8_t *raw_payload, size_t len,
+                             LegacyPayloadBinding *out_binding) {
+    return legacy_payload_bind(raw_payload, len, out_binding);
+}
+
 void generate_lorenz_step(double dt) {
     double dx, dy, dz;
     if (!isfinite(dt) || dt == 0.0 || fabs(dt) > CHAOS_MAX_STEP ||
