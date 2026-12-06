@@ -26,28 +26,87 @@ implementation. It does not access the legacy frame instance.
 
 ## Numerical and safety contract
 
-The current implementation uses a bounded, fixed Euler step:
+The engine supports two explicit integration methods:
 
-- Scheduler tie-break step: 0.001.
-- Legacy frame step: caller supplied, with absolute value no greater than 0.01.
-- Lorenz parameters: finite values, positive sigma and beta, and absolute rho
-  no greater than 1,000; sigma and beta are capped at 1,000.
-- State coordinates must be finite and have absolute value no greater than
-  1,000,000.
+- **Euler** remains the default for `chaos_engine_state_step`,
+  `chaos_engine_state_weave_frame`, scheduler hints, and legacy wrappers.
+- **RK4** is opt-in through `chaos_engine_state_step_ex` and
+  `chaos_engine_state_weave_frame_ex`. It performs four derivative
+  evaluations per step and is intended for consumers that choose numerical
+  accuracy over the lower cost of Euler.
 
-Invalid scheduler state is reset to the documented default Lorenz parameters
-and initial coordinates. Invalid caller-owned step input resets that instance's coordinates; invalid
-state is fully reinitialized. Invalid reseed parameters are rejected
-transactionally without changing the active instance. Legacy wrapper step
-errors retain the historical coordinate-reset behavior. The scheduler signal is mapped to a finite bounded value in
-[-1, 1].
+Both methods retain the same finite-input and coordinate bounds. The absolute
+step size must not exceed 0.01. RK4 is not enabled in the crawler scheduler
+path and must not be substituted there without workload-specific benchmarking.
 
-The Euler integrator is intentionally retained for this scheduler-facing
-signal: it is inexpensive and only runs when the crawler has multiple NUMA
-lanes with exactly equal normalized active-load scores. This is not a claim
-that Euler integration is suitable for high-accuracy scientific simulation.
-A future scientific/numerical API would need an explicit integrator and
-accuracy contract rather than silently changing this scheduler primitive.
+Lorenz parameters must be finite, sigma and beta positive, and absolute rho
+no greater than 1,000; sigma and beta are capped at 1,000. State coordinates
+must be finite and have absolute value no greater than 1,000,000.
+
+Invalid caller-owned state is reinitialized to the documented defaults and the
+step is rejected. Invalid step sizes or integrator values reset coordinates
+and return an error. Invalid reseed parameters are rejected transactionally
+without changing the active instance. The scheduler signal remains mapped to
+a finite bounded value in [-1, 1].
+
+## Checkpoint and restore
+
+`ChaosEngineSnapshot` captures a validated copy of one caller-owned
+`ChaosEngineState`, together with a snapshot version and structure size.
+Restore checks both metadata fields and validates every state coordinate and
+parameter before changing the destination. Failed restores leave the
+destination unchanged.
+
+The snapshot covers the Lorenz coordinates and parameters only. It does not
+capture scheduler thread rotation seeds, caller-selected integrator policy,
+external time-step sequences, or diagnostics counters. To reproduce a run,
+the caller must restore the snapshot and continue with the same ordered
+integrator choices and time steps. Replay is expected to match within the same
+floating-point implementation and execution environment; bit-for-bit results
+across different architectures, compilers, or floating-point modes are not
+guaranteed.
+
+The C snapshot is an in-memory ABI structure, not a portable wire or disk
+format. Do not persist or transmit its raw bytes as a cross-version or
+cross-platform format. Applications needing durable checkpoints should encode
+the version and numeric fields explicitly, define byte order and floating-point
+representation, and protect the serialized data according to their trust
+boundary. The snapshot structure itself is not a cryptographic integrity
+mechanism.
+
+## Optional diagnostics
+
+Pass a caller-owned `ChaosEngineDiagnostics` pointer to the extended step or
+frame API to count Euler steps, RK4 steps, rejected steps, state recoveries,
+and numerical failures. Counters saturate rather than wrapping. Pass a null
+pointer to omit diagnostic counter updates; the standard scheduler and legacy
+wrappers do so. Diagnostics state is independent and must not be concurrently
+mutated by multiple callers without external synchronization.
+
+## API usage
+
+The extended APIs are additive. A caller can select RK4 and collect diagnostics
+without changing the default Euler path used by existing consumers:
+
+```c
+ChaosEngineState state;
+ChaosEngineDiagnostics diagnostics;
+ChaosEngineSnapshot checkpoint;
+
+chaos_engine_state_init(&state);
+chaos_engine_diagnostics_init(&diagnostics);
+
+/* Opt in to RK4 for this stream. */
+if (chaos_engine_state_step_ex(&state, 0.001, CHAOS_INTEGRATOR_RK4,
+                               &diagnostics) == 0) {
+    (void)chaos_engine_state_snapshot(&state, &checkpoint);
+}
+
+/* Restore only after version, size and state validation succeed. */
+if (chaos_engine_state_restore(&state, &checkpoint) == 0) {
+    /* Continue with the same integrator/time-step sequence. */
+}
+```
 
 ## Scheduling integration
 
@@ -72,8 +131,9 @@ output for wire compatibility. It is a lightweight payload mask, not
 encryption, a cryptographic binding, or a quantum/Pauli operation. Callers
 must not rely on it for confidentiality, authenticity, or integrity.
 
-The C function signatures and `ChaosSchedulerState` layout remain unchanged
-by the hardening work. The new bounds are defensive runtime constraints.
+The historical C wrapper signatures, `ChaosSchedulerState` alias, and
+`SpatiotemporalFrame` layout remain unchanged. The snapshot and extended
+integrator/diagnostics APIs are additive.
 
 ## Validation and performance qualification
 
@@ -108,6 +168,8 @@ regression.
   `ChaosEngineState` objects.
 - The scheduler primitive is a tie-break signal, not an adaptive control
   system. It does not learn from throughput or predict lane cost.
+- Snapshot replay does not include the scheduler's thread-local rotation seed
+  or define a portable serialized checkpoint format.
 - No SIMD, GPU, NPU, quantum, or Math Fabric acceleration is implemented.
 - The microbenchmark does not replace full crawler and system-level
   qualification.
