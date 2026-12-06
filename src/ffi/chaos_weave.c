@@ -65,27 +65,130 @@ int chaos_engine_state_reseed(ChaosEngineState *state,
     return 0;
 }
 
-int chaos_engine_state_step(ChaosEngineState *state, double dt) {
-    double dx, dy, dz;
-    if (!state) return -1;
+static void chaos_diagnostics_increment(uint64_t *counter) {
+    if (counter && *counter != UINT64_MAX) ++(*counter);
+}
+
+void chaos_engine_diagnostics_init(ChaosEngineDiagnostics *diagnostics) {
+    if (!diagnostics) return;
+    memset(diagnostics, 0, sizeof(*diagnostics));
+}
+
+static int chaos_lorenz_derivative(const ChaosEngineState *state,
+                                   double x, double y, double z,
+                                   double *dx, double *dy, double *dz) {
+    if (!state || !dx || !dy || !dz ||
+        !chaos_coordinates_valid(x, y, z)) return 0;
+    *dx = state->sigma * (y - x);
+    *dy = x * (state->rho - z) - y;
+    *dz = x * y - state->beta * z;
+    return isfinite(*dx) && isfinite(*dy) && isfinite(*dz);
+}
+
+int chaos_engine_state_step_ex(ChaosEngineState *state, double dt,
+                               ChaosEngineIntegrator integrator,
+                               ChaosEngineDiagnostics *diagnostics) {
+    double next_x, next_y, next_z;
+    double k1x, k1y, k1z;
+    double k2x, k2y, k2z;
+    double k3x, k3y, k3z;
+    double k4x, k4y, k4z;
+
+    if (!state) {
+        if (diagnostics) chaos_diagnostics_increment(&diagnostics->rejected_steps);
+        return -1;
+    }
     if (!chaos_engine_state_valid(state)) {
         chaos_engine_state_init(state);
+        if (diagnostics) {
+            chaos_diagnostics_increment(&diagnostics->state_recoveries);
+            chaos_diagnostics_increment(&diagnostics->rejected_steps);
+        }
         return -1;
     }
-    if (!isfinite(dt) || dt == 0.0 || fabs(dt) > CHAOS_MAX_STEP) {
+    if (!isfinite(dt) || dt == 0.0 || fabs(dt) > CHAOS_MAX_STEP ||
+        (integrator != CHAOS_INTEGRATOR_EULER &&
+         integrator != CHAOS_INTEGRATOR_RK4)) {
         chaos_engine_state_reset_coordinates(state);
+        if (diagnostics) chaos_diagnostics_increment(&diagnostics->rejected_steps);
         return -1;
     }
-    dx = state->sigma * (state->y - state->x);
-    dy = state->x * (state->rho - state->z) - state->y;
-    dz = state->x * state->y - state->beta * state->z;
-    state->x += dx * dt;
-    state->y += dy * dt;
-    state->z += dz * dt;
-    if (!chaos_coordinates_valid(state->x, state->y, state->z)) {
-        chaos_engine_state_reset_coordinates(state);
-        return -1;
+
+    if (integrator == CHAOS_INTEGRATOR_EULER) {
+        if (!chaos_lorenz_derivative(state, state->x, state->y, state->z,
+                                     &k1x, &k1y, &k1z)) goto numerical_failure;
+        next_x = state->x + dt * k1x;
+        next_y = state->y + dt * k1y;
+        next_z = state->z + dt * k1z;
+    } else {
+        if (!chaos_lorenz_derivative(state, state->x, state->y, state->z,
+                                     &k1x, &k1y, &k1z)) goto numerical_failure;
+        if (!chaos_lorenz_derivative(state,
+                state->x + 0.5 * dt * k1x,
+                state->y + 0.5 * dt * k1y,
+                state->z + 0.5 * dt * k1z,
+                &k2x, &k2y, &k2z)) goto numerical_failure;
+        if (!chaos_lorenz_derivative(state,
+                state->x + 0.5 * dt * k2x,
+                state->y + 0.5 * dt * k2y,
+                state->z + 0.5 * dt * k2z,
+                &k3x, &k3y, &k3z)) goto numerical_failure;
+        if (!chaos_lorenz_derivative(state,
+                state->x + dt * k3x,
+                state->y + dt * k3y,
+                state->z + dt * k3z,
+                &k4x, &k4y, &k4z)) goto numerical_failure;
+
+        next_x = state->x + (dt / 6.0) * (k1x + 2.0 * k2x + 2.0 * k3x + k4x);
+        next_y = state->y + (dt / 6.0) * (k1y + 2.0 * k2y + 2.0 * k3y + k4y);
+        next_z = state->z + (dt / 6.0) * (k1z + 2.0 * k2z + 2.0 * k3z + k4z);
     }
+
+    if (!chaos_coordinates_valid(next_x, next_y, next_z)) goto numerical_failure;
+
+    state->x = next_x;
+    state->y = next_y;
+    state->z = next_z;
+    if (diagnostics) {
+        if (integrator == CHAOS_INTEGRATOR_EULER) {
+            chaos_diagnostics_increment(&diagnostics->euler_steps);
+        } else {
+            chaos_diagnostics_increment(&diagnostics->rk4_steps);
+        }
+    }
+    return 0;
+
+numerical_failure:
+    chaos_engine_state_reset_coordinates(state);
+    if (diagnostics) {
+        chaos_diagnostics_increment(&diagnostics->numerical_failures);
+        chaos_diagnostics_increment(&diagnostics->rejected_steps);
+    }
+    return -1;
+}
+
+int chaos_engine_state_step(ChaosEngineState *state, double dt) {
+    return chaos_engine_state_step_ex(state, dt, CHAOS_INTEGRATOR_EULER, NULL);
+}
+
+int chaos_engine_state_snapshot(const ChaosEngineState *state,
+                                ChaosEngineSnapshot *snapshot) {
+    ChaosEngineSnapshot candidate;
+    if (!state || !snapshot || !chaos_engine_state_valid(state)) return -1;
+    candidate.version = CHAOS_ENGINE_SNAPSHOT_VERSION;
+    candidate.struct_size = (uint32_t)sizeof(candidate);
+    candidate.state = *state;
+    *snapshot = candidate;
+    return 0;
+}
+
+int chaos_engine_state_restore(ChaosEngineState *state,
+                               const ChaosEngineSnapshot *snapshot) {
+    if (!state || !snapshot ||
+        snapshot->version != CHAOS_ENGINE_SNAPSHOT_VERSION ||
+        snapshot->struct_size != (uint32_t)sizeof(*snapshot) ||
+        !chaos_engine_state_valid(&snapshot->state)) return -1;
+    *state = snapshot->state;
     return 0;
 }
 
@@ -161,22 +264,23 @@ int unclonable_clifford_bind(const uint8_t *raw_payload, size_t len,
     return legacy_payload_bind(raw_payload, len, out_binding);
 }
 
-void chaos_engine_state_weave_frame(ChaosEngineState *state, uint64_t seq,
-                                    const uint8_t *payload_src,
-                                    SpatiotemporalFrame *out_frame) {
+void chaos_engine_state_weave_frame_ex(ChaosEngineState *state, uint64_t seq,
+                                       const uint8_t *payload_src,
+                                       SpatiotemporalFrame *out_frame,
+                                       ChaosEngineIntegrator integrator,
+                                       ChaosEngineDiagnostics *diagnostics) {
     double speed;
     if (!state || !out_frame) return;
     if (payload_src) {
         double sigma = 10.0 + (payload_src[0] / 255.0);
         double rho = 28.0 + (payload_src[1] / 255.0);
         double beta = 8.0 + (payload_src[2] / 255.0);
-        /* Preserve per-frame parameter modulation without mutating other engines. */
         if (!chaos_parameters_valid(sigma, rho, beta)) return;
         state->sigma = sigma;
         state->rho = rho;
         state->beta = beta;
     }
-    (void)chaos_engine_state_step(state, 0.005);
+    (void)chaos_engine_state_step_ex(state, 0.005, integrator, diagnostics);
     out_frame->seq_id = seq;
     out_frame->x = state->x;
     out_frame->y = state->y;
@@ -195,6 +299,13 @@ void chaos_engine_state_weave_frame(ChaosEngineState *state, uint64_t seq,
             memcpy(out_frame->payload, binding.payload_mask, 16);
         }
     }
+}
+
+void chaos_engine_state_weave_frame(ChaosEngineState *state, uint64_t seq,
+                                    const uint8_t *payload_src,
+                                    SpatiotemporalFrame *out_frame) {
+    chaos_engine_state_weave_frame_ex(state, seq, payload_src, out_frame,
+                                      CHAOS_INTEGRATOR_EULER, NULL);
 }
 
 void weave_spatiotemporal_frame(uint64_t seq, const uint8_t *payload_src,
