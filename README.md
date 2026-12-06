@@ -1,4 +1,4 @@
-# YuKKi-OS v6.27.0
+# YuKKi-OS v6.28.0
 
 > **Coordinate the system. Connect the workload. Keep execution flexible.**
 >
@@ -9,6 +9,8 @@
 > **Paired broker release:** [Overhauled v1.16.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.16.0) · Published 2026-12-05 UTC. Both published source releases include the `crawl-fabric/1` distributed crawler integration.
 >
 > **v6.27.0 release:** includes opt-in local and multi-host crawler workers, worker-local YCE1 processing via `--execute-wasm`, and interoperability with the paired Overhauled coordinator. Registry and container-image publication remain separate.
+>
+> **Next source-release candidate:** v6.28.0 adds replayable caller-owned Chaos Scheduler contexts and expanded scheduler qualification. The Cargo package, lockfile root entry, and OCI version label are synchronized for this candidate; it is not yet tagged or published.
 
 YuKKi-OS brings together authenticated peer networking, workload coordination, bounded stream processing, WebAssembly execution, spatial and multivariate data paths, and interoperability with the separate [Overhauled](https://github.com/rakshas-oss/overhauled) broker. It is a distributed systems platform—not just an MPMC microkernel.
 
@@ -88,7 +90,7 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 ## Current baseline
 - **Latest published YuKKi-OS release:** v6.27.0 (2026-12-05 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.27.0). The paired broker release is [Overhauled v1.16.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.16.0).
 - **Release assets:** v6.27.0 has no manually attached binary assets; GitHub source archives are available.
-- **Release metadata:** root Cargo, Cargo.lock package and Docker OCI metadata are synchronized at 6.27.0; this does not imply crates.io or GHCR publication.
+- **Release metadata:** root Cargo, Cargo.lock package and Docker OCI metadata are synchronized at the 6.28.0 candidate version; the latest published source release remains v6.27.0. This does not imply crates.io or GHCR publication.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
@@ -98,6 +100,13 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 
 **Allocator-level memory verification:** Overhauled's generic BRK2 payload arena verifies placement on Linux (`move_pages`) and Windows/MSVC (`QueryWorkingSetEx`); macOS uses `mmap`/`mincore` for residency snapshots only and never claims NUMA locality. YuKKi-OS crawler buffers are separate: Windows verifies each touched page against its advisory node hint, while macOS reports resident-page evidence. Neither allocator places Wasmtime guest memory or caller-owned datasets. See [platform support](docs/PLATFORM_SUPPORT.md), [crawler page memory](docs/CRAWLER_PLATFORM_PAGE_MEMORY.md), and [BRK2 locality placement](docs/BRK2_LOCALITY_PLACEMENT_V1.md).
 
+## What's new in v6.28.0 (source-release candidate)
+
+- **Replayable scheduler contexts:** add caller-owned `ChaosSchedulerContext` with an explicit 64-bit rotation seed and versioned, field-based `ChaosSchedulerCheckpoint` serialization.
+- **Deterministic admission replay:** add `CrawlerNumaAdvisor::acquire_with_chaos_context` for reproducible tie decisions when measured lane load and capacity are equal.
+- **Adversarial restore validation:** reject unsupported checkpoint versions and invalid/non-finite state; keep a live context unchanged after failed restore. Zero- and one-candidate requests do not advance the attractor.
+- **Heuristic boundary:** Chaos is a tie-break only. It cannot outrank measured lane pressure, capacity, deadlines, or explicit placement; the normal crawler path remains unchanged and the feature remains opt-in.
+- **Performance evidence:** extend the Criterion microbenchmark across candidate counts, compatibility and caller-owned paths, and checkpoint operations. Microbenchmarks are not end-to-end crawler throughput claims; production enablement still requires same-host repeated workload measurements.
 ## What's new in v6.27.0 (published 2026-12-05 UTC)
 
 - **Distributed crawler frontier:** add opt-in local and multi-host worker scheduling through Overhauled's TLS 1.3 mTLS `crawl-fabric/1` coordinator.
