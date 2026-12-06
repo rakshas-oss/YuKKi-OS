@@ -19,6 +19,8 @@ pub mod crawler_fabric_client;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crawler_numa;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod chaos_scheduler;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod crawler_wasm;
 #[cfg(not(target_arch = "wasm32"))]
 pub use crawler_fabric::{
