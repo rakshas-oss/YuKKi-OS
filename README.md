@@ -4,13 +4,11 @@
 >
 > YuKKi-OS is a Rust platform for coordinating peers, streams, and sandboxed workloads. It supplies the control-plane and host-runtime pieces; compatible execution backends can be connected when a workload needs them.
 
-> **Latest published YuKKi-OS release:** [v6.27.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.27.0) · Published 2026-12-05 UTC. The GitHub Release provides source archives and has no manually attached binary assets; crates.io and OCI registry publication are separate.
+> **Latest published YuKKi-OS release:** [v6.28.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.28.0) · Published 2026-12-06 UTC. The GitHub Release provides source archives and has no manually attached binary assets; crates.io and OCI registry publication are separate.
 >
-> **Paired broker release:** [Overhauled v1.16.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.16.0) · Published 2026-12-05 UTC. Both published source releases include the `crawl-fabric/1` distributed crawler integration.
+> **Paired broker release:** [Overhauled v1.17.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.17.0) · Published 2026-12-06 UTC. Both repositories publish the `crawl-fabric/1` integration; Overhauled v1.17.0 additionally includes the Math Fabric subsystem.
 >
-> **v6.27.0 release:** includes opt-in local and multi-host crawler workers, worker-local YCE1 processing via `--execute-wasm`, and interoperability with the paired Overhauled coordinator. Registry and container-image publication remain separate.
->
-> **Next source-release candidate:** v6.28.0 adds replayable caller-owned Chaos Scheduler contexts and expanded scheduler qualification. The Cargo package, lockfile root entry, and OCI version label are synchronized for this candidate; it is not yet tagged or published.
+> **v6.28.0 release:** adds replayable caller-owned Chaos Scheduler contexts, versioned scheduler checkpoints, validated restore, and expanded scheduler qualification. The tie-break remains opt-in and is consulted only after measured lane scores are equal. External crate and OCI publication remain separate.
 
 YuKKi-OS brings together authenticated peer networking, workload coordination, bounded stream processing, WebAssembly execution, spatial and multivariate data paths, and interoperability with the separate [Overhauled](https://github.com/rakshas-oss/overhauled) broker. It is a distributed systems platform—not just an MPMC microkernel.
 
@@ -88,9 +86,9 @@ See [crawler fabric](docs/WASM_CRAWLER.md), [worker containment](docs/WASM_WORKE
 The release tag is a source/version reference; it does not mean that prebuilt binaries or every workspace package are published to a registry. Check the relevant package metadata and [package distribution guide](docs/PACKAGING.md) before choosing an installation path. YuKKi-OS is intended for development, validation, and deployment work; obtain an independent security review appropriate to your threat model before production use.
 
 ## Current baseline
-- **Latest published YuKKi-OS release:** v6.27.0 (2026-12-05 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.27.0). The paired broker release is [Overhauled v1.16.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.16.0).
-- **Release assets:** v6.27.0 has no manually attached binary assets; GitHub source archives are available.
-- **Release metadata:** root Cargo, Cargo.lock package and Docker OCI metadata are synchronized at the 6.28.0 candidate version; the latest published source release remains v6.27.0. This does not imply crates.io or GHCR publication.
+- **Latest published YuKKi-OS release:** v6.28.0 (2026-12-06 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.28.0). The paired broker release is [Overhauled v1.17.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.17.0).
+- **Release assets:** v6.28.0 has no manually attached binary assets; GitHub source archives are available.
+- **Release metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are synchronized at 6.28.0. This GitHub source release does not imply crates.io or GHCR publication.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
@@ -100,7 +98,7 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 
 **Allocator-level memory verification:** Overhauled's generic BRK2 payload arena verifies placement on Linux (`move_pages`) and Windows/MSVC (`QueryWorkingSetEx`); macOS uses `mmap`/`mincore` for residency snapshots only and never claims NUMA locality. YuKKi-OS crawler buffers are separate: Windows verifies each touched page against its advisory node hint, while macOS reports resident-page evidence. Neither allocator places Wasmtime guest memory or caller-owned datasets. See [platform support](docs/PLATFORM_SUPPORT.md), [crawler page memory](docs/CRAWLER_PLATFORM_PAGE_MEMORY.md), and [BRK2 locality placement](docs/BRK2_LOCALITY_PLACEMENT_V1.md).
 
-## What's new in v6.28.0 (source-release candidate)
+## What's new in v6.28.0 (published 2026-12-06 UTC)
 
 - **Replayable scheduler contexts:** add caller-owned `ChaosSchedulerContext` with an explicit 64-bit rotation seed and versioned, field-based `ChaosSchedulerCheckpoint` serialization.
 - **Deterministic admission replay:** add `CrawlerNumaAdvisor::acquire_with_chaos_context` for reproducible tie decisions when measured lane load and capacity are equal.
