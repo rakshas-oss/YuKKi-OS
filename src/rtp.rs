@@ -90,7 +90,11 @@ impl RtpPacket {
         if self.payload_type > 127 || self.csrc.len() > 15 {
             return Err(RtpError::InvalidPayloadType);
         }
-        if self.extension.as_ref().is_some_and(|ext| ext.data.len() % 4 != 0) {
+        if self
+            .extension
+            .as_ref()
+            .is_some_and(|ext| ext.data.len() % 4 != 0)
+        {
             return Err(RtpError::InvalidRtpPacket);
         }
         let extension_bytes = self.extension.as_ref().map_or(0, |ext| 4 + ext.data.len());
@@ -108,10 +112,12 @@ impl RtpPacket {
         let mut bytes = Vec::with_capacity(total);
         let padding = self.padding_bytes != 0;
         let extension = self.extension.is_some();
-        bytes.push((RTP_VERSION << 6)
-            | (u8::from(padding) << 5)
-            | (u8::from(extension) << 4)
-            | self.csrc.len() as u8);
+        bytes.push(
+            (RTP_VERSION << 6)
+                | (u8::from(padding) << 5)
+                | (u8::from(extension) << 4)
+                | self.csrc.len() as u8,
+        );
         bytes.push((u8::from(self.marker) << 7) | self.payload_type);
         bytes.extend_from_slice(&self.sequence_number.to_be_bytes());
         bytes.extend_from_slice(&self.timestamp.to_be_bytes());
@@ -147,10 +153,20 @@ impl RtpPacket {
         let payload_type = bytes[1] & 0x7f;
         let marker = bytes[1] & 0x80 != 0;
         let sequence_number = u16::from_be_bytes([bytes[2], bytes[3]]);
-        let timestamp = u32::from_be_bytes(bytes[4..8].try_into().map_err(|_| RtpError::InvalidRtpPacket)?);
-        let ssrc = u32::from_be_bytes(bytes[8..12].try_into().map_err(|_| RtpError::InvalidRtpPacket)?);
+        let timestamp = u32::from_be_bytes(
+            bytes[4..8]
+                .try_into()
+                .map_err(|_| RtpError::InvalidRtpPacket)?,
+        );
+        let ssrc = u32::from_be_bytes(
+            bytes[8..12]
+                .try_into()
+                .map_err(|_| RtpError::InvalidRtpPacket)?,
+        );
         let mut offset = RTP_HEADER_BYTES;
-        let csrc_bytes = csrc_count.checked_mul(4).ok_or(RtpError::InvalidRtpPacket)?;
+        let csrc_bytes = csrc_count
+            .checked_mul(4)
+            .ok_or(RtpError::InvalidRtpPacket)?;
         if offset > bytes.len() || csrc_bytes > bytes.len() - offset {
             return Err(RtpError::InvalidRtpPacket);
         }
@@ -246,8 +262,16 @@ impl YkrfFragment {
         {
             return Err(RtpError::InvalidFragment);
         }
-        let frame_offset = u32::from_be_bytes(bytes[8..12].try_into().map_err(|_| RtpError::InvalidFragment)?);
-        let frame_length = u32::from_be_bytes(bytes[12..16].try_into().map_err(|_| RtpError::InvalidFragment)?);
+        let frame_offset = u32::from_be_bytes(
+            bytes[8..12]
+                .try_into()
+                .map_err(|_| RtpError::InvalidFragment)?,
+        );
+        let frame_length = u32::from_be_bytes(
+            bytes[12..16]
+                .try_into()
+                .map_err(|_| RtpError::InvalidFragment)?,
+        );
         let payload = bytes[16..].to_vec();
         if frame_length == 0
             || frame_offset > frame_length
@@ -256,7 +280,11 @@ impl YkrfFragment {
         {
             return Err(RtpError::InvalidFragment);
         }
-        Ok(Self { frame_offset, frame_length, payload })
+        Ok(Self {
+            frame_offset,
+            frame_length,
+            payload,
+        })
     }
 }
 
@@ -315,13 +343,16 @@ impl RtpPacketizer {
 
     pub fn packetize(&mut self, chunk: &MediaChunk) -> Result<Vec<Vec<u8>>, RtpError> {
         let frame = chunk.encode()?;
-        if frame.len() > MEDIA_MAX_CHUNK_BYTES + crate::media_codec::MEDIA_CHUNK_HEADER_LEN
-            + crate::media_codec::MEDIA_MAX_STREAM_ID_BYTES
-            + crate::media_codec::MEDIA_MAX_CODEC_BYTES
+        if frame.len()
+            > MEDIA_MAX_CHUNK_BYTES
+                + crate::media_codec::MEDIA_CHUNK_HEADER_LEN
+                + crate::media_codec::MEDIA_MAX_STREAM_ID_BYTES
+                + crate::media_codec::MEDIA_MAX_CODEC_BYTES
         {
             return Err(RtpError::FrameTooLarge);
         }
-        let timestamp_delta = ((chunk.timestamp_ms as u128) * (self.config.clock_rate as u128) / 1000) as u32;
+        let timestamp_delta =
+            ((chunk.timestamp_ms as u128) * (self.config.clock_rate as u128) / 1000) as u32;
         let timestamp = self.config.timestamp_origin.wrapping_add(timestamp_delta);
         let max_fragment = self.config.max_datagram_bytes - RTP_HEADER_BYTES - YKRF_HEADER_BYTES;
         let frame_length = u32::try_from(frame.len()).map_err(|_| RtpError::FrameTooLarge)?;
@@ -333,7 +364,8 @@ impl RtpPacketizer {
                 frame_offset: u32::try_from(offset).map_err(|_| RtpError::FrameTooLarge)?,
                 frame_length,
                 payload: frame[offset..end].to_vec(),
-            }.encode()?;
+            }
+            .encode()?;
             let fragment_octets = fragment.len();
             let marker = end == frame.len();
             let packet = RtpPacket {
@@ -350,9 +382,9 @@ impl RtpPacketizer {
             let encoded = packet.encode(self.config.max_datagram_bytes)?;
             self.next_sequence = self.next_sequence.wrapping_add(1);
             self.packet_count = self.packet_count.wrapping_add(1);
-            self.octet_count = self.octet_count.wrapping_add(
-                fragment_octets.min(u32::MAX as usize) as u32
-            );
+            self.octet_count = self
+                .octet_count
+                .wrapping_add(fragment_octets.min(u32::MAX as usize) as u32);
             packets.push(encoded);
             offset = end;
         }
@@ -368,11 +400,16 @@ impl RtpPacketizer {
             packet_count: self.packet_count,
             octet_count: self.octet_count,
             cname: cname.to_string(),
-        }.encode_compound()
+        }
+        .encode_compound()
     }
 
-    pub fn packet_count(&self) -> u32 { self.packet_count }
-    pub fn octet_count(&self) -> u32 { self.octet_count }
+    pub fn packet_count(&self) -> u32 {
+        self.packet_count
+    }
+    pub fn octet_count(&self) -> u32 {
+        self.octet_count
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -405,8 +442,11 @@ impl RtcpSenderReport {
         sdes.push(self.cname.len() as u8);
         sdes.extend_from_slice(self.cname.as_bytes());
         sdes.push(0); // END item
-        while sdes.len() % 4 != 0 { sdes.push(0); }
-        let words_minus_one = u16::try_from(sdes.len() / 4 - 1).map_err(|_| RtpError::InvalidRtcpPacket)?;
+        while sdes.len() % 4 != 0 {
+            sdes.push(0);
+        }
+        let words_minus_one =
+            u16::try_from(sdes.len() / 4 - 1).map_err(|_| RtpError::InvalidRtcpPacket)?;
         sdes[2..4].copy_from_slice(&words_minus_one.to_be_bytes());
         bytes.extend_from_slice(&sdes);
         if bytes.len() > RTCP_MAX_COMPOUND_BYTES {
@@ -443,29 +483,64 @@ impl RtcpReceiverReport {
             return Err(RtpError::InvalidRtcpPacket);
         }
         let length = (usize::from(u16::from_be_bytes([bytes[2], bytes[3]])) + 1)
-            .checked_mul(4).ok_or(RtpError::InvalidRtcpPacket)?;
-        let expected = 8usize.checked_add(count.checked_mul(24).ok_or(RtpError::InvalidRtcpPacket)?)
+            .checked_mul(4)
+            .ok_or(RtpError::InvalidRtcpPacket)?;
+        let expected = 8usize
+            .checked_add(count.checked_mul(24).ok_or(RtpError::InvalidRtcpPacket)?)
             .ok_or(RtpError::InvalidRtcpPacket)?;
         if length != expected || bytes.len() != expected {
             return Err(RtpError::InvalidRtcpPacket);
         }
-        let ssrc = u32::from_be_bytes(bytes[4..8].try_into().map_err(|_| RtpError::InvalidRtcpPacket)?);
+        let ssrc = u32::from_be_bytes(
+            bytes[4..8]
+                .try_into()
+                .map_err(|_| RtpError::InvalidRtcpPacket)?,
+        );
         let mut reports = Vec::with_capacity(count);
         let mut offset = 8;
         for _ in 0..count {
-            let source_ssrc = u32::from_be_bytes(bytes[offset..offset+4].try_into().map_err(|_| RtpError::InvalidRtcpPacket)?);
-            let fraction_lost = bytes[offset+4];
-            let raw_lost = (i32::from(bytes[offset+5]) << 16)
-                | (i32::from(bytes[offset+6]) << 8)
-                | i32::from(bytes[offset+7]);
-            let cumulative_lost = if raw_lost & 0x0080_0000 != 0 { raw_lost | !0x00ff_ffff } else { raw_lost };
-            let extended_highest_sequence = u32::from_be_bytes(bytes[offset+8..offset+12].try_into().map_err(|_| RtpError::InvalidRtcpPacket)?);
-            let jitter = u32::from_be_bytes(bytes[offset+12..offset+16].try_into().map_err(|_| RtpError::InvalidRtcpPacket)?);
-            let last_sender_report = u32::from_be_bytes(bytes[offset+16..offset+20].try_into().map_err(|_| RtpError::InvalidRtcpPacket)?);
-            let delay_since_last_sender_report = u32::from_be_bytes(bytes[offset+20..offset+24].try_into().map_err(|_| RtpError::InvalidRtcpPacket)?);
+            let source_ssrc = u32::from_be_bytes(
+                bytes[offset..offset + 4]
+                    .try_into()
+                    .map_err(|_| RtpError::InvalidRtcpPacket)?,
+            );
+            let fraction_lost = bytes[offset + 4];
+            let raw_lost = (i32::from(bytes[offset + 5]) << 16)
+                | (i32::from(bytes[offset + 6]) << 8)
+                | i32::from(bytes[offset + 7]);
+            let cumulative_lost = if raw_lost & 0x0080_0000 != 0 {
+                raw_lost | !0x00ff_ffff
+            } else {
+                raw_lost
+            };
+            let extended_highest_sequence = u32::from_be_bytes(
+                bytes[offset + 8..offset + 12]
+                    .try_into()
+                    .map_err(|_| RtpError::InvalidRtcpPacket)?,
+            );
+            let jitter = u32::from_be_bytes(
+                bytes[offset + 12..offset + 16]
+                    .try_into()
+                    .map_err(|_| RtpError::InvalidRtcpPacket)?,
+            );
+            let last_sender_report = u32::from_be_bytes(
+                bytes[offset + 16..offset + 20]
+                    .try_into()
+                    .map_err(|_| RtpError::InvalidRtcpPacket)?,
+            );
+            let delay_since_last_sender_report = u32::from_be_bytes(
+                bytes[offset + 20..offset + 24]
+                    .try_into()
+                    .map_err(|_| RtpError::InvalidRtcpPacket)?,
+            );
             reports.push(RtcpReportBlock {
-                source_ssrc, fraction_lost, cumulative_lost, extended_highest_sequence,
-                jitter, last_sender_report, delay_since_last_sender_report,
+                source_ssrc,
+                fraction_lost,
+                cumulative_lost,
+                extended_highest_sequence,
+                jitter,
+                last_sender_report,
+                delay_since_last_sender_report,
             });
             offset += 24;
         }
@@ -525,7 +600,9 @@ pub async fn send_rtp_subscription(
                 let encoded_len = chunk.payload.len() as u64;
                 for packet in packetizer.packetize(&chunk)? {
                     let sent = rtp_socket.send_to(&packet, rtp_destination).await?;
-                    if sent != packet.len() { return Err(RtpError::PartialDatagram); }
+                    if sent != packet.len() {
+                        return Err(RtpError::PartialDatagram);
+                    }
                     stats.packets = stats.packets.saturating_add(1);
                 }
                 stats.chunks = stats.chunks.saturating_add(1);
@@ -535,7 +612,9 @@ pub async fn send_rtp_subscription(
                     if last_report.elapsed() >= config.rtcp_interval {
                         let report = packetizer.sender_report(&config.cname, SystemTime::now())?;
                         let sent = socket.send_to(&report, destination).await?;
-                        if sent != report.len() { return Err(RtpError::PartialDatagram); }
+                        if sent != report.len() {
+                            return Err(RtpError::PartialDatagram);
+                        }
                         last_report = Instant::now();
                     }
                 }
@@ -545,7 +624,9 @@ pub async fn send_rtp_subscription(
                 if let Some((socket, destination)) = &rtcp {
                     let report = packetizer.sender_report(&config.cname, SystemTime::now())?;
                     let sent = socket.send_to(&report, destination).await?;
-                    if sent != report.len() { return Err(RtpError::PartialDatagram); }
+                    if sent != report.len() {
+                        return Err(RtpError::PartialDatagram);
+                    }
                 }
                 return Ok(stats);
             }
@@ -557,8 +638,11 @@ pub async fn send_rtp_subscription(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::media_codec::{MediaType, MediaStreamMetadata};
-    use crate::{media_codec::LiveMediaStreams, media_codec::MediaStreamConfig, stream_registry::StreamRegistry};
+    use crate::media_codec::{MediaStreamMetadata, MediaType};
+    use crate::{
+        media_codec::LiveMediaStreams, media_codec::MediaStreamConfig,
+        stream_registry::StreamRegistry,
+    };
     use tokio::net::UdpSocket;
 
     fn sample_chunk(payload_len: usize) -> MediaChunk {
@@ -576,26 +660,46 @@ mod tests {
     #[test]
     fn rtp_rfc3550_header_roundtrip_and_rejects_malformed_lengths() {
         let packet = RtpPacket {
-            marker: true, payload_type: 96, sequence_number: 0x1234,
-            timestamp: 0x0102_0304, ssrc: 0xaabb_ccdd, csrc: vec![],
-            extension: None, padding_bytes: 0, payload: vec![0x11, 0x22, 0x33],
+            marker: true,
+            payload_type: 96,
+            sequence_number: 0x1234,
+            timestamp: 0x0102_0304,
+            ssrc: 0xaabb_ccdd,
+            csrc: vec![],
+            extension: None,
+            padding_bytes: 0,
+            payload: vec![0x11, 0x22, 0x33],
         };
-        let expected = [0x80,0xe0,0x12,0x34,0x01,0x02,0x03,0x04,0xaa,0xbb,0xcc,0xdd,0x11,0x22,0x33];
+        let expected = [
+            0x80, 0xe0, 0x12, 0x34, 0x01, 0x02, 0x03, 0x04, 0xaa, 0xbb, 0xcc, 0xdd, 0x11, 0x22,
+            0x33,
+        ];
         assert_eq!(packet.encode(1200).unwrap(), expected.to_vec());
         assert_eq!(RtpPacket::decode(&expected, 1200).unwrap(), packet);
         assert!(RtpPacket::decode(&expected[..11], 1200).is_err());
         let mut bad_version = expected;
         bad_version[0] = 0x40;
-        assert!(matches!(RtpPacket::decode(&bad_version, 1200), Err(RtpError::UnsupportedRtpVersion)));
+        assert!(matches!(
+            RtpPacket::decode(&bad_version, 1200),
+            Err(RtpError::UnsupportedRtpVersion)
+        ));
     }
 
     #[test]
     fn rtp_extension_padding_and_fragment_bounds_are_checked() {
         let packet = RtpPacket {
-            marker: false, payload_type: 100, sequence_number: 3,
-            timestamp: 9, ssrc: 4, csrc: vec![1,2],
-            extension: Some(RtpHeaderExtension { profile: 0xBEDE, data: vec![1,2,3,4] }),
-            padding_bytes: 4, payload: vec![5,6,7],
+            marker: false,
+            payload_type: 100,
+            sequence_number: 3,
+            timestamp: 9,
+            ssrc: 4,
+            csrc: vec![1, 2],
+            extension: Some(RtpHeaderExtension {
+                profile: 0xBEDE,
+                data: vec![1, 2, 3, 4],
+            }),
+            padding_bytes: 4,
+            payload: vec![5, 6, 7],
         };
         let wire = packet.encode(1200).unwrap();
         assert_eq!(RtpPacket::decode(&wire, 1200).unwrap(), packet);
@@ -608,35 +712,52 @@ mod tests {
         assert_eq!(
             shared_fragment.encode().unwrap(),
             vec![
-                0x59, 0x4b, 0x52, 0x46, 0x01, 0x00, 0x00, 0x00,
-                0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x0b,
-                0x01, 0x02, 0x03,
+                0x59, 0x4b, 0x52, 0x46, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00,
+                0x00, 0x00, 0x0b, 0x01, 0x02, 0x03,
             ]
         );
-        assert_eq!(YkrfFragment::decode(&shared_fragment.encode().unwrap()).unwrap(), shared_fragment);
-        assert!(YkrfFragment { frame_offset: 8, frame_length: 9, payload: vec![1,2] }.encode().is_err());
+        assert_eq!(
+            YkrfFragment::decode(&shared_fragment.encode().unwrap()).unwrap(),
+            shared_fragment
+        );
+        assert!(YkrfFragment {
+            frame_offset: 8,
+            frame_length: 9,
+            payload: vec![1, 2]
+        }
+        .encode()
+        .is_err());
     }
 
     #[test]
     fn ykrf_packetizer_fragments_ykmc_and_wraps_sequence_numbers() {
         let chunk = sample_chunk(4096);
         let mut packetizer = RtpPacketizer::new(RtpPacketizerConfig {
-            initial_sequence: u16::MAX - 1, max_datagram_bytes: 256, ..Default::default()
-        }).unwrap();
+            initial_sequence: u16::MAX - 1,
+            max_datagram_bytes: 256,
+            ..Default::default()
+        })
+        .unwrap();
         let packets = packetizer.packetize(&chunk).unwrap();
         assert!(packets.len() > 1);
-        let decoded = packets.iter().map(|raw| RtpPacket::decode(raw,256).unwrap()).collect::<Vec<_>>();
+        let decoded = packets
+            .iter()
+            .map(|raw| RtpPacket::decode(raw, 256).unwrap())
+            .collect::<Vec<_>>();
         assert_eq!(decoded[0].sequence_number, u16::MAX - 1);
         assert_eq!(decoded[0].timestamp, 90_000);
         assert_eq!(decoded[1].sequence_number, u16::MAX);
         assert_eq!(decoded[2].sequence_number, 0);
         assert!(decoded.last().unwrap().marker);
-        assert!(decoded[..decoded.len()-1].iter().all(|p| !p.marker));
-        let fragments = decoded.iter().map(|p| YkrfFragment::decode(&p.payload).unwrap()).collect::<Vec<_>>();
+        assert!(decoded[..decoded.len() - 1].iter().all(|p| !p.marker));
+        let fragments = decoded
+            .iter()
+            .map(|p| YkrfFragment::decode(&p.payload).unwrap())
+            .collect::<Vec<_>>();
         let mut frame = vec![0u8; fragments[0].frame_length as usize];
         for fragment in fragments {
             let start = fragment.frame_offset as usize;
-            frame[start..start+fragment.payload.len()].copy_from_slice(&fragment.payload);
+            frame[start..start + fragment.payload.len()].copy_from_slice(&fragment.payload);
         }
         assert_eq!(MediaChunk::decode(&frame).unwrap(), chunk);
     }
@@ -644,25 +765,64 @@ mod tests {
     #[test]
     fn rtcp_sender_report_is_compound_and_receiver_report_rejects_bad_lengths() {
         let report = RtcpSenderReport {
-            ssrc: 7, ntp_timestamp: 0x1234_5678_9abc_def0, rtp_timestamp: 9,
-            packet_count: 10, octet_count: 11, cname: "node-a".into(),
+            ssrc: 7,
+            ntp_timestamp: 0x1234_5678_9abc_def0,
+            rtp_timestamp: 9,
+            packet_count: 10,
+            octet_count: 11,
+            cname: "node-a".into(),
         };
         let bytes = report.encode_compound().unwrap();
         let expected = vec![
-            0x80, 200, 0, 6, 0, 0, 0, 7,
-            0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0,
-            0, 0, 0, 9, 0, 0, 0, 10, 0, 0, 0, 11,
-            0x81, 202, 0, 4, 0, 0, 0, 7, 1, 6,
-            b'n', b'o', b'd', b'e', b'-', b'a', 0, 0, 0, 0,
+            0x80, 200, 0, 6, 0, 0, 0, 7, 0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0, 0, 0, 0,
+            9, 0, 0, 0, 10, 0, 0, 0, 11, 0x81, 202, 0, 4, 0, 0, 0, 7, 1, 6, b'n', b'o', b'd', b'e',
+            b'-', b'a', 0, 0, 0, 0,
         ];
         assert_eq!(bytes, expected);
-        assert_eq!(RtcpReceiverReport::decode(&[0x80, RTCP_RECEIVER_REPORT_TYPE, 0, 1, 0,0,0,7]).unwrap().ssrc, 7);
-        assert!(RtcpReceiverReport::decode(&[0x80, RTCP_RECEIVER_REPORT_TYPE, 0, 2, 0,0,0,7]).is_err());
+        assert_eq!(
+            RtcpReceiverReport::decode(&[0x80, RTCP_RECEIVER_REPORT_TYPE, 0, 1, 0, 0, 0, 7])
+                .unwrap()
+                .ssrc,
+            7
+        );
+        assert!(
+            RtcpReceiverReport::decode(&[0x80, RTCP_RECEIVER_REPORT_TYPE, 0, 2, 0, 0, 0, 7])
+                .is_err()
+        );
 
         let receiver_report = [
-            0x81, RTCP_RECEIVER_REPORT_TYPE, 0, 7,
-            0, 0, 0, 7, 0, 0, 0, 8, 5, 0xff, 0xff, 0xfe,
-            0, 0, 1, 0, 0, 0, 0, 12, 0, 0, 0, 13, 0, 0, 0, 14,
+            0x81,
+            RTCP_RECEIVER_REPORT_TYPE,
+            0,
+            7,
+            0,
+            0,
+            0,
+            7,
+            0,
+            0,
+            0,
+            8,
+            5,
+            0xff,
+            0xff,
+            0xfe,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            12,
+            0,
+            0,
+            0,
+            13,
+            0,
+            0,
+            0,
+            14,
         ];
         let decoded_rr = RtcpReceiverReport::decode(&receiver_report).unwrap();
         assert_eq!(decoded_rr.ssrc, 7);
@@ -674,9 +834,13 @@ mod tests {
     #[tokio::test]
     async fn sender_emits_rtp_and_rtcp_to_loopback_udp_sockets() {
         let streams = Arc::new(LiveMediaStreams::new(MediaStreamConfig::default()).unwrap());
-        streams.open_stream(MediaStreamMetadata {
-            stream_id: "cam-1".into(), media_type: MediaType::Video, codec: "raw".into(),
-        }).unwrap();
+        streams
+            .open_stream(MediaStreamMetadata {
+                stream_id: "cam-1".into(),
+                media_type: MediaType::Video,
+                codec: "raw".into(),
+            })
+            .unwrap();
         streams.append_chunk("cam-1", sample_chunk(32)).unwrap();
         streams.close_stream("cam-1").unwrap();
         let registry = StreamRegistry::new("node-a", streams).unwrap();
@@ -689,16 +853,37 @@ mod tests {
         let rtp_addr = rtp_rx.local_addr().unwrap();
         let rtcp_addr = rtcp_rx.local_addr().unwrap();
         let task = tokio::spawn(send_rtp_subscription(
-            subscription, rtp_tx, rtp_addr, Some((rtcp_tx, rtcp_addr)),
-            RtpSenderConfig { rtcp_interval: Duration::from_millis(1), ..Default::default() }
+            subscription,
+            rtp_tx,
+            rtp_addr,
+            Some((rtcp_tx, rtcp_addr)),
+            RtpSenderConfig {
+                rtcp_interval: Duration::from_millis(1),
+                ..Default::default()
+            },
         ));
         let mut datagram = vec![0; 1200];
-        let received = tokio::time::timeout(Duration::from_secs(3), rtp_rx.recv_from(&mut datagram)).await.unwrap().unwrap().0;
+        let received =
+            tokio::time::timeout(Duration::from_secs(3), rtp_rx.recv_from(&mut datagram))
+                .await
+                .unwrap()
+                .unwrap()
+                .0;
         assert!(received > RTP_HEADER_BYTES);
-        assert_eq!(RtpPacket::decode(&datagram[..received],1200).unwrap().payload_type,96);
-        let report_len = tokio::time::timeout(Duration::from_secs(3), rtcp_rx.recv_from(&mut datagram)).await.unwrap().unwrap().0;
+        assert_eq!(
+            RtpPacket::decode(&datagram[..received], 1200)
+                .unwrap()
+                .payload_type,
+            96
+        );
+        let report_len =
+            tokio::time::timeout(Duration::from_secs(3), rtcp_rx.recv_from(&mut datagram))
+                .await
+                .unwrap()
+                .unwrap()
+                .0;
         assert!(report_len >= 28);
         assert_eq!(datagram[1], RTCP_SENDER_REPORT_TYPE);
-        assert_eq!(task.await.unwrap().unwrap().chunks,1);
+        assert_eq!(task.await.unwrap().unwrap().chunks, 1);
     }
 }
