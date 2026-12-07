@@ -111,6 +111,8 @@ jobs:
           assert ingestion["distributed_partitions"] == 2
           assert ingestion["planned_workspace_bytes"] > 0
           assert len(ingestion["source_digest_sha256"]) == 64
+          assert len(ingestion["matrix_digest_sha256"]) == 64
+          assert ingestion["matrix_digest_sha256"] != ingestion["source_digest_sha256"]
           assert solver["schema_version"] == 1
           assert solver["backend"] == "cpu_reference"
           assert solver["rows"] == ingestion["dimension"]
