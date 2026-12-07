@@ -53,7 +53,7 @@ independent production qualification.
 | Sparse CSR and CPU Lanczos | Implemented in Overhauled Math Fabric | Bounded CPU reference path with validation, reorthogonalization, residual and convergence reporting. |
 | Single-GPU sparse Lanczos | Implemented as optional CUDA path | Device-resident Krylov work; no automatic dispatch or crawler integration. |
 | Multi-GPU sparse SpMV | Implemented as opt-in primitives/session | Topology discovery, row partitioning, serialized/concurrent SpMV and persistent session support. |
-| Multi-GPU Lanczos | Not yet implemented | Krylov basis coordination, reductions and reorthogonalization across devices remain required. |
+| Multi-GPU Lanczos | Implemented in Overhauled as a correctness-first, opt-in solver | Uses persistent multi-GPU SpMV, with the Krylov basis and deterministic scalar reductions in bounded host workspace. It is not yet a fully device-resident Krylov implementation; physical multi-GPU runtime qualification remains required. |
 | Crawler-to-sparse-workload adapter | Not yet implemented | No automatic page/feed-to-CSR conversion or eigensolver submission is claimed. |
 | Multi-node distributed eigensolver | Not yet implemented | The distributed crawler frontier is not a distributed numerical solver. |
 | NPU eigensolver backend | Not yet implemented | Backend capability or broker selection interfaces do not prove a sparse eigensolver kernel exists for an NPU. |
@@ -69,8 +69,7 @@ Implementation references:
 - [Overhauled distributed crawler frontier contract](https://github.com/rakshas-oss/overhauled/blob/main/docs/CRAWL_FABRIC_V1.md)
 
 For the detailed state of CUDA sparse and multi-GPU APIs, use the Overhauled
-Math Fabric document as the implementation authority. In particular,
-persistent multi-GPU SpMV is not the same as a multi-GPU Lanczos eigensolver.
+Math Fabric document as the implementation authority. In particular, Overhauled now exposes an opt-in multi-GPU Lanczos largest-eigenpair solver on top of its persistent multi-GPU SpMV session. Its current implementation keeps the Krylov basis and scalar reductions in bounded host workspace while the partitioned sparse operator runs across participating GPUs; it is not yet a fully device-resident distributed Krylov implementation. See the Overhauled Math Fabric document for the API and exact execution boundary.
 
 ## 3. System architecture and ownership
 
@@ -306,18 +305,34 @@ can be replayed independently of network fetching.
 ### C. Numerical baseline
 
 Use the bounded CPU CSR/SpMV and CPU Lanczos reference as the correctness
-baseline. Compare supported single-GPU Lanczos on identical validated
-symmetric CSR inputs. Record residuals, convergence, eigenvalue agreement,
-iterations, median and tail latency, and workspace use.
+baseline. Compare supported single-GPU Lanczos and the opt-in multi-GPU
+Lanczos solver on identical validated symmetric CSR inputs. Record residuals,
+convergence, eigenvalue agreement, iterations, median and tail latency,
+host/device transfer cost and workspace use. For multi-GPU, clearly label
+whether the run is toolkit-only, skipped for lack of hardware, or executed on
+physical devices.
 
-### D. Multi-GPU primitives
+### D. Multi-GPU solver and primitives
 
-Evaluate topology discovery, partition planning, serialized and concurrent
-multi-GPU SpMV, and persistent-session apply separately. Require physical
-multi-GPU hardware for runtime claims. Toolkit compilation or a test skipped
-because no GPU is attached is not physical-device validation.
+The opt-in multi-GPU Lanczos solver now exists in Overhauled. Its current
+correctness-first execution path reuses persistent partitioned multi-GPU SpMV,
+while the Krylov basis, recurrence and deterministic reorthogonalization remain
+in bounded host workspace. Validate the solver separately from the underlying
+multi-GPU SpMV primitives:
 
-Do not call multi-GPU SpMV a multi-GPU eigensolver benchmark.
+- verify eigenvalue, Ritz residual and reconstructed eigenvector against CPU
+  reference results on a documented symmetric CSR suite;
+- exercise deterministic repeatability, cancellation, allocation limits,
+  device errors and cleanup;
+- run on physical systems with at least two visible CUDA devices and record
+  topology, interconnect, transfer cost and per-device memory use;
+- distinguish toolkit compilation and hardware-test skips from physical
+  multi-GPU runtime validation.
+
+The next performance increment is to move Krylov basis segments and
+orthogonalization onto devices and reduce deterministic partial scalars, only
+after the current host-coordinated path is physically qualified. Do not claim
+multi-node numerical execution or a speedup from solver availability alone.
 
 ### E. End-to-end experiment
 
@@ -408,16 +423,23 @@ queues/copies.
 **Exit:** repeatable physical-hardware measurements show correctness,
 convergence and workload-specific performance boundaries.
 
-### Phase 4 — multi-GPU iterative solver
+### Phase 4 — qualify and optimize multi-GPU Lanczos
 
-- Extend persistent multi-GPU SpMV into a complete iterative solver.
-- Add bounded distributed Krylov basis management and deterministic reduction
-  policy.
-- Define reorthogonalization, cancellation, device loss and cleanup behavior.
-- Add physical multi-GPU numerical tests and fault-injection coverage.
+- Qualify the implemented opt-in host-coordinated multi-GPU Lanczos solver on
+  physical systems with at least two CUDA devices.
+- Compare eigenpairs and residuals against the CPU reference across a
+  documented symmetric CSR matrix suite.
+- Extend fault-injection coverage for cancellation, allocation limits, device
+  errors, session teardown and output preservation.
+- Profile host/device staging and synchronization before changing the
+  execution model.
+- Then move Krylov basis segments and orthogonalization onto devices, retaining
+  deterministic reduction policy and bounded per-device/aggregate memory.
 
-**Exit:** multi-GPU eigenpairs match the CPU reference within declared
-tolerances across a documented matrix suite, with resource and failure tests.
+**Exit:** physical multi-GPU runs match the CPU reference within declared
+tolerances, pass resource/failure tests, and publish reproducible transfer,
+latency and memory measurements. A device-resident follow-on must demonstrate
+its own correctness and measured benefit.
 
 ### Phase 5 — multi-node numerical coordination
 
