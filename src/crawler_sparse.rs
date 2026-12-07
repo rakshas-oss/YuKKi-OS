@@ -242,7 +242,10 @@ mod tests {
 
     #[test]
     fn output_and_digest_are_repeatable() {
-        assert_eq!(build_gram_csr(CORPUS).unwrap(), build_gram_csr(CORPUS).unwrap());
+        assert_eq!(
+            build_gram_csr(CORPUS).unwrap(),
+            build_gram_csr(CORPUS).unwrap()
+        );
     }
 
     #[test]
@@ -259,9 +262,15 @@ mod tests {
     #[test]
     fn rejects_out_of_range_features_and_oversized_input() {
         let out_of_range = br#"{"schema_version":1,"source_id":"s","timestamp_ms":1,"features":[{"id":4096,"value":1.0}]}"#;
-        assert_eq!(build_gram_csr(out_of_range), Err(CrawlerSparseError::FeatureLimit));
+        assert_eq!(
+            build_gram_csr(out_of_range),
+            Err(CrawlerSparseError::FeatureLimit)
+        );
         let oversized = vec![b'x'; MAX_INPUT_BYTES + 1];
-        assert_eq!(build_gram_csr(&oversized), Err(CrawlerSparseError::InputSize));
+        assert_eq!(
+            build_gram_csr(&oversized),
+            Err(CrawlerSparseError::InputSize)
+        );
     }
 
     #[test]
