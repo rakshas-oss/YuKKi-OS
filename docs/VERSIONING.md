@@ -2,18 +2,18 @@
 
 ## Release state
 
-- **Latest published GitHub release:** [v6.29.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.29.0) (published 2026-12-07); no manually attached binary assets.
-- **Root Cargo package:** 6.30.0 (main-branch release candidate; not tagged).
-- **Root Cargo.lock package entry:** 6.30.0 (root package version only; dependency graph unchanged).
-- **OCI image label:** 6.30.0 (release candidate); GHCR publication remains separate.
-- **Immutable-tag caveat:** v6.29.0 is published and immutable. crates.io upload and OCI publication are independent actions.
+- **Latest published GitHub release:** [v6.30.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0) (published 2026-12-07); no manually attached binary assets.
+- **Root Cargo package:** 6.30.1 (patch candidate; not tagged).
+- **Root Cargo.lock package entry:** 6.30.1 (root package version only; dependency graph unchanged).
+- **OCI image label:** 6.30.1 (patch candidate); GHCR publication remains separate.
+- **Immutable-tag caveat:** v6.30.0 is published and immutable. crates.io upload and OCI publication are independent actions.
 - **Rust toolchain:** 1.98.1. **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor and WASI guest remain independently versioned at 0.1.0.
 - **External package publication:** crates.io and GHCR are not implied by a GitHub source release.
 
-## v6.30.0 candidate scope
+## v6.30.1 patch candidate scope
 
-The candidate coordinates the merged heterogeneous sparse-eigensolver work
+The patch candidate adds a deterministic end-to-end CPU benchmark harness for the Chaos Crawler structured-observation-to-eigenpair path
 without overstating the current distributed implementation. YuKKi-OS owns
 workload policy and coordination; Overhauled owns the optional accelerator
 solver execution and exact CPU residual verification. The candidate records
@@ -27,14 +27,14 @@ not yet implement authenticated numerical wire transport, remote SpMV, global
 vector exchange, complete multi-node Lanczos execution, cancellation or
 recovery. Those remain explicit follow-on milestones.
 
-The v6.30.0 candidate preserves the caller-owned replayable Chaos Scheduler
+The v6.30.1 candidate preserves the caller-owned replayable Chaos Scheduler
 contract, default crawler behavior and existing protocol identities. It is
 not tagged or published. Hardware qualification, multi-node validation and
 external package publication remain separate actions.
 
-## v6.29.0 published release assessment
+## v6.30.0 published release assessment
 
-The published v6.29.0 release adds authenticated HTTP streaming for
+The published v6.30.0 release adds authenticated HTTP streaming for
 length-prefixed YKMC v1 frames and opt-in RTP/UDP delivery for existing
 subscriptions, including bounded YKRF/1 fragmentation/reassembly and RTCP
 sender/receiver-report support. Existing stream ownership, egress budgets,
