@@ -49,6 +49,23 @@ not a broker hop or page-body transfer. See
 [Distributed crawler frontier](docs/DISTRIBUTED_CRAWLER_FABRIC.md) for setup,
 resource limits and recovery constraints.
 
+## Post-release main-branch media transport
+
+After the v6.28.0 tag was published, the main branch gained two opt-in media
+transport paths: authenticated HTTP delivery of length-prefixed YKMC v1
+frames, and RTP/UDP delivery for an existing stream subscription. The RTP
+path uses the shared YKRF/1 envelope to fragment complete YKMC frames and
+includes bounded reassembly plus RTCP sender/receiver-report support. These
+are post-release main-branch integrations, not features of the immutable
+v6.28.0 tag.
+
+The transport layer does not add codec transcoding or claim H.264, H.265, Opus
+or AV1 RTP payload-format compatibility. SRTP, RTSP signalling,
+feedback-driven congestion control and HLS/DASH/CMAF muxing are not included.
+Existing YKMC v1, MED1, BRK1/BRK2, NXR1 and WSM1 identities remain unchanged.
+See the [media transport change log](docs/CHANGELOG.md) and the
+[Overhauled media transport implementation](https://github.com/rakshas-oss/overhauled/blob/main/docs/MEDIA_TRANSPORT.md).
+
 ## What YuKKi-OS does
 
 - **Coordinates:** authenticated peer sessions, broker discovery, workload directives, and runtime services.
@@ -66,7 +83,7 @@ YuKKi-OS owns the peer/control plane, workload meaning, stream and spatial seman
 
 Crawler HTTP/HTTPS requests are made by the native YuKKi-OS host under URL/domain allowlists, DNS pinning, robots policy, redirect refusal, per-host pacing, byte budgets and timeouts. The YCR1 extractor and YCE1 page processor receive bounded document bytes; they do not receive sockets, WASI, filesystem access or credentials. The supervised worker path also denies guest network access and process creation.
 
-A page processor therefore cannot fetch arbitrary URLs itself. When a workflow needs external data, the host must fetch it separately under the crawler's policy and pass only bounded input to the processor. There is no general-purpose guest network API or automatic broker fetch proxy in v6.27.0.
+A page processor therefore cannot fetch arbitrary URLs itself. When a workflow needs external data, the host must fetch it separately under the crawler's policy and pass only bounded input to the processor. There is no general-purpose guest network API or automatic broker fetch proxy in the v6.28.0 release or the current main-branch integration.
 
 The crawler's NUMA advisor weights bounded admission lanes and adjusts new admission under Linux memory pressure. It does not pin Tokio tasks, bind allocations to NUMA memory, or add an Overhauled broker hop to the page-fetch/extraction path. Overhauled's crawler metrics library accepts caller-normalized numeric observations; it does not receive raw HTML or perform fetching.
 
