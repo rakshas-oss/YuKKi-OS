@@ -15,13 +15,13 @@ pub mod crawler_bootstrap;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crawler_data_exec;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod crawler_sparse;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod crawler_fabric;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crawler_fabric_client;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crawler_numa;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod crawler_sparse;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crawler_wasm;
 #[cfg(not(target_arch = "wasm32"))]
