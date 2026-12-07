@@ -1,3 +1,27 @@
+## v6.29.0 candidate — HTTP and RTP/RTCP media transport
+Status: proposed next source release; not tagged or published.
+
+- Add authenticated `GET /v1/streams/{id}/http` for continuous delivery of
+  length-prefixed YKMC v1 frames, reusing the existing stream registry,
+  optional relay, per-peer/global egress budgets, idle timeout and bounded
+  concurrent-session permit.
+- Add native RTP/UDP sending for an existing `Subscription`, with bounded
+  default datagrams, sequence wrap, configurable clock rate/SSRC and
+  NTP/RTP clock mapping.
+- Use YKRF/1 for bounded fragmentation and reconstruction of complete YKMC v1
+  frames. Reassembly accepts out-of-order fragments and exact retransmissions
+  while rejecting conflicting sequence reuse, overlaps, mixed frame identity
+  and oversized frames.
+- Add compound RTCP sender reports (SR + SDES CNAME), packet/octet counters
+  and bounded receiver-report parsing.
+- Preserve existing stream ownership and resource limits. Keep codec
+  transcoding, codec-specific H.264/H.265/Opus/AV1 RTP payload formats, SRTP,
+  RTSP, feedback congestion control and HLS/DASH/CMAF outside this release.
+- Preserve YKMC v1, MED1, BRK1/BRK2, NXR1 and WSM1 wire identities and the
+  default crawler/broker path.
+
+---
+
 ## v6.28.0 HTTP and RTP/RTCP media transport slice (post-release integration)
 Date: 2026-12-06
 
