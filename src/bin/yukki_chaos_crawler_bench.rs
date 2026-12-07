@@ -5,7 +5,11 @@
 //! The emitted YCSR1 file is consumed by Overhauled's real CPU Lanczos solver.
 use serde::Serialize;
 use std::{env, fs, time::Instant};
-use yukkios::{\n    chaos_scheduler::ChaosSchedulerContext,\n    crawler_sparse::build_gram_csr,\n    distributed_eigensolver::{DistributedEigenJob, PartitionPlan, WorkerOffer},\n};
+use yukkios::{
+    chaos_scheduler::ChaosSchedulerContext,
+    crawler_sparse::build_gram_csr,
+    distributed_eigensolver::{DistributedEigenJob, PartitionPlan, WorkerOffer},
+};
 
 const MAGIC: &[u8; 8] = b"YCSR1\0\0\0";
 
@@ -23,6 +27,9 @@ struct Report {
     fixture_generation_ms: f64,
     chaos_admission_ms: f64,
     csr_construction_ms: f64,
+    partition_planning_ms: f64,
+    distributed_partitions: usize,
+    planned_workspace_bytes: u64,
     csr_serialization_ms: f64,
 }
 
@@ -97,6 +104,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let matrix = build_gram_csr(ndjson.as_bytes())?;
     let csr_construction_ms = started.elapsed().as_secs_f64() * 1000.0;
 
+    // Exercise the existing deterministic weighted row planner. This is
+    // partition planning only; no remote numerical worker execution is claimed.
+    let started = Instant::now();
+    let job = DistributedEigenJob {
+        job_id: "chaos-crawler-ci-fixture".into(),
+        matrix_digest_sha256: matrix.source_digest_sha256.clone(),
+        rows: matrix.dimension,
+        nonzeros: matrix.nnz() as u64,
+        symmetric: matrix.symmetric,
+        max_iterations: matrix.dimension.min(32),
+        tolerance: 1.0e-8,
+        seed: 0x4348414f53435241,
+        max_workspace_bytes_per_node: 256 * 1024 * 1024,
+        max_total_workspace_bytes: 512 * 1024 * 1024,
+    };
+    let offers = [
+        WorkerOffer {
+            node_id: "fixture-node-a".into(),
+            max_rows: matrix.dimension,
+            max_nonzeros: matrix.nnz() as u64,
+            max_workspace_bytes: 256 * 1024 * 1024,
+            compute_weight: 1,
+        },
+        WorkerOffer {
+            node_id: "fixture-node-b".into(),
+            max_rows: matrix.dimension,
+            max_nonzeros: matrix.nnz() as u64,
+            max_workspace_bytes: 256 * 1024 * 1024,
+            compute_weight: 1,
+        },
+    ];
+    let plan = PartitionPlan::build(&job, &matrix.row_offsets, &offers)?;
+    let partition_planning_ms = started.elapsed().as_secs_f64() * 1000.0;
+
     let started = Instant::now();
     let mut binary = Vec::with_capacity(24 + matrix.row_offsets.len() * 8
         + matrix.column_indices.len() * 4 + matrix.values.len() * 8);
@@ -122,6 +163,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         fixture_generation_ms,
         chaos_admission_ms,
         csr_construction_ms,
+        partition_planning_ms,
+        distributed_partitions: plan.partitions.len(),
+        planned_workspace_bytes: plan.total_workspace_bytes,
         csr_serialization_ms,
     };
     let encoded = serde_json::to_vec_pretty(&report)?;
