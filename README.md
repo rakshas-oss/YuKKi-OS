@@ -77,6 +77,89 @@ See the [media transport change log](docs/CHANGELOG.md) and the
 
 YuKKi-OS owns the peer/control plane, workload meaning, stream and spatial semantics, and host-side WebAssembly composition. Overhauled is a separate C++ broker and execution tier: it owns broker admission, worker queues, process-local CPU/NUMA placement, and CPU/GPU/NPU backend selection. A requested accelerator or locality preference is not proof that hardware execution or physical placement occurred; inspect the broker response and telemetry.
 
+## Cross-domain research architecture
+
+YuKKi-OS connects peer coordination, workload policy, host-side execution,
+stream and crawler processing, and broker interoperability. The following
+research directions describe how those capabilities fit together. They
+distinguish current implementation boundaries from work that depends on
+additional backends or hardware.
+
+### NUMA-aware scheduling and heterogeneous GPU/NPU execution
+
+YuKKi-OS classifies work and emits bounded worker directives, including
+optional logical affinity and preferred-NUMA hints, for the Overhauled
+execution tier. Its crawler NUMA advisor can weight bounded admission lanes
+and respond to Linux memory pressure, but it does not pin Tokio tasks or
+guarantee physical memory placement. Overhauled owns local worker queues,
+supported placement verification, and CPU/GPU/NPU backend selection.
+
+This separation is intentional: YuKKi-OS expresses workload meaning and
+placement preference; the broker reports what it actually selected or
+verified. CPU remains the fallback and correctness baseline. GPU/NPU execution
+is conditional on backend availability, workload suitability, data movement,
+and resource limits rather than being forced onto every task.
+
+### Chaos-based computation and distributed eigensolvers
+
+YuKKi-OS brings workload coordination and deterministic scheduling semantics
+to mathematical processing, including sparse eigensolver workloads and
+Lanczos-oriented experiments. Its numerical tooling includes bounded CPU
+reference paths and benchmark-driven multivariate datasets; broker
+interoperability provides a route to eligible heterogeneous execution through
+Overhauled.
+
+The Chaos Engine's established tie-breaking behavior and caller-visible
+semantics must remain stable when workloads are decomposed or dispatched.
+Distribution and accelerator offload are optimization choices, not changes to
+the mathematical contract. Communication, synchronization, sparse structure,
+and data locality determine whether a distributed or accelerated path is
+actually faster. The existence of a broker backend interface does not imply
+that every eigensolver kernel has a GPU or NPU implementation.
+
+### WebAssembly execution, authenticated networking, and supervision
+
+YuKKi-OS hosts Wasmtime-based WebAssembly composition and bounded worker
+execution. It validates module relationships and interfaces, applies
+execution/resource boundaries, and keeps guest capabilities narrower than
+those of the native host. Guest workers do not receive unrestricted sockets,
+process creation, credentials, or filesystem access.
+
+For cross-node artifact deployment, YuKKi-OS's handoff client uses
+domain-scoped TLS 1.3 mutual authentication, a pinned receiver CA and client
+identity, bounded transfers, signed decisions/receipts, and lifecycle deadlines.
+The paired Overhauled receiver independently validates tenant and sender
+identity and handles the broker-side deployment workflow. This authenticated
+handoff channel is distinct from ordinary BRK1/BRK2 transport and does not
+make every broker connection TLS-protected.
+
+### Distributed crawling, multivariate computation, and accelerator use
+
+YuKKi-OS owns crawler policy and URL fetching: validation, DNS pinning, robots
+rules, pacing, byte limits, extraction, and optional worker-local WebAssembly
+processing. Its opt-in distributed crawler fabric coordinates bounded URL
+leases through Overhauled without moving page HTML or processor payloads into
+the coordinator. Lease expiry can result in at-least-once work, so
+side-effecting processors need idempotent behavior.
+
+The resulting data can feed spatial and multivariate numeric workflows,
+including benchmark-driven financial, environmental, and other structured
+datasets. YuKKi-OS owns data meaning and preparation; Overhauled provides
+numeric aggregation, broker execution, and eligible CPU/GPU/NPU dispatch.
+Crawler fetching and extraction remain on the YuKKi-OS path rather than
+incurring an automatic broker hop. Accelerator use is explicit and
+workload-dependent, not a blanket property of the crawler.
+
+### Integration principle
+
+YuKKi-OS is the peer/control-plane and host-runtime tier: it owns workload
+semantics, policy, data acquisition, stream/spatial processing, and WebAssembly
+composition. Overhauled is the separate local execution and placement tier.
+Their contracts allow the system to combine topology-aware scheduling,
+mathematical workloads, supervised portable execution, and distributed data
+processing without hiding resource movement, claiming unverified placement,
+or weakening existing protocol boundaries.
+
 ## Network authority and the WebAssembly boundary
 
 Crawler HTTP/HTTPS requests are made by the native YuKKi-OS host under URL/domain allowlists, DNS pinning, robots policy, redirect refusal, per-host pacing, byte budgets and timeouts. The YCR1 extractor and YCE1 page processor receive bounded document bytes; they do not receive sockets, WASI, filesystem access or credentials. The supervised worker path also denies guest network access and process creation.
