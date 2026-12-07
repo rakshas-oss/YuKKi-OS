@@ -11,6 +11,22 @@
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor and WASI guest remain independently versioned at 0.1.0.
 - **External package publication:** crates.io and GHCR are not implied by a GitHub source release.
 
+## Main-branch integration after v6.28.0
+
+The main branch contains a subsequent HTTP and RTP/RTCP media transport
+integration documented at the top of [CHANGELOG.md](CHANGELOG.md). It was
+merged after the immutable v6.28.0 tag was published and is not part of that
+tag's source archive. The HTTP endpoint streams length-prefixed YKMC v1
+frames; the RTP/UDP path sends an existing subscription using bounded YKRF/1
+fragmentation and includes one-frame reassembly and RTCP reports.
+
+This is transport support, not codec transcoding or codec-specific
+H.264/H.265/Opus/AV1 RTP packetization. SRTP, RTSP signalling,
+feedback-driven congestion control and HLS/DASH/CMAF muxing are not included.
+The integration preserves existing YKMC v1, MED1, BRK1/BRK2, NXR1 and WSM1
+wire identities. Keep this main-branch status separate from the published
+v6.28.0 release assessment until a later tag includes it.
+
 ## v6.28.0 published release assessment
 
 The published v6.28.0 release adds the caller-owned replayable Chaos Scheduler context and its explicit NUMA-admission entrypoint. A versioned, field-based checkpoint records the Lorenz state and 64-bit rotation seed; restore checks the checkpoint version and numeric state transactionally before returning a context.
