@@ -50,6 +50,12 @@ jobs:
           ref: bench/chaos-crawler-e2e-ci
           path: overhauled
           persist-credentials: false
+      - name: Record both repository revisions
+        run: |
+          mkdir -p target/chaos-crawler-benchmark
+          printf 'yukkios=%s\noverhauled=%s\n' \
+            "$(git rev-parse HEAD)" "$(git -C overhauled rev-parse HEAD)" \
+            > target/chaos-crawler-benchmark/revisions.txt
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
         with:
           toolchain: 1.98.1
@@ -62,6 +68,7 @@ jobs:
       - name: Generate deterministic observations, Chaos admission trace and CSR
         run: |
           mkdir -p target/chaos-crawler-benchmark
+          date +%s%N > target/chaos-crawler-benchmark/start_ns
           cargo run --release --locked --bin yukki_chaos_crawler_bench -- \
             --observations 4096 --features 32 \
             --output target/chaos-crawler-benchmark/workload.ycsr \
@@ -84,8 +91,12 @@ jobs:
             --report target/chaos-crawler-benchmark/solver.json
       - name: Validate benchmark provenance and correctness gates
         run: |
+          start_ns="$(cat target/chaos-crawler-benchmark/start_ns)"
+          end_ns="$(date +%s%N)"
+          export E2E_PIPELINE_WALL_MS="$(( (end_ns - start_ns) / 1000000 ))"
           python3 - <<'PY'
           import json
+          import os
           from pathlib import Path
           root = Path("target/chaos-crawler-benchmark")
           ingestion = json.loads((root / "ingestion.json").read_text())
@@ -106,6 +117,14 @@ jobs:
           assert solver["nnz"] == ingestion["nnz"]
           assert solver["converged"] is True
           assert solver["residual_norm"] <= 1e-5
+          revisions = (root / "revisions.txt").read_text().splitlines()
+          pipeline = {
+              "schema_version": 1,
+              "yukkios_commit": revisions[0].split("=", 1)[1],
+              "overhauled_commit": revisions[1].split("=", 1)[1],
+              "end_to_end_pipeline_wall_ms": int(os.environ["E2E_PIPELINE_WALL_MS"]),
+          }
+          (root / "pipeline.json").write_text(json.dumps(pipeline, indent=2) + "\n")
           print("PASS: deterministic Chaos admission, CSR provenance and CPU Lanczos result verified")
           PY
       - name: Upload end-to-end benchmark evidence
