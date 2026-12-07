@@ -114,7 +114,6 @@ pub fn build_gram_csr(input: &[u8]) -> Result<CrawlerSparseWorkload, CrawlerSpar
         if observation.schema_version != CRAWLER_SPARSE_SCHEMA_VERSION
             || observation.source_id.is_empty()
             || observation.source_id.len() > 256
-            || observation.timestamp_ms == 0
         {
             return Err(CrawlerSparseError::InvalidObservation {
                 line: index + 1,
