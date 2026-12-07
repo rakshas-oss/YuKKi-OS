@@ -1,14 +1,14 @@
-# YuKKi-OS v6.29.0
+# YuKKi-OS v6.30.0
 
 > **Coordinate the system. Connect the workload. Keep execution flexible.**
 >
 > YuKKi-OS is a Rust platform for coordinating peers, streams, and sandboxed workloads. It supplies the control-plane and host-runtime pieces; compatible execution backends can be connected when a workload needs them.
 
-> **Latest published YuKKi-OS release:** [v6.29.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.29.0) · Published 2026-12-07 UTC. The GitHub Release provides source archives and has no manually attached binary assets; crates.io and OCI registry publication are separate.
+> **Latest published YuKKi-OS release:** [v6.29.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.29.0) · Published 2026-12-07 UTC. **Main-branch candidate:** v6.30.0; not tagged or published. The GitHub Release provides source archives and has no manually attached binary assets; crates.io and OCI registry publication are separate.
 >
-> **Paired broker release:** [Overhauled v1.18.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.18.0) · Published 2026-12-07 UTC. Both repositories retain the `crawl-fabric/1` integration; Overhauled v1.18.0 includes the Math Fabric subsystem, media transport and optional NVENC backend.
+> **Paired broker release:** [Overhauled v1.18.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.18.0) · Published 2026-12-07 UTC. The coordinated v1.19.0 candidate is tracked separately and is not yet published. Both repositories retain the `crawl-fabric/1` integration; Overhauled v1.18.0 includes the Math Fabric subsystem, media transport and optional NVENC backend.
 >
-> **v6.29.0 release:** adds authenticated HTTP streaming for length-prefixed YKMC frames and opt-in RTP/UDP delivery for existing subscriptions, with bounded YKRF/1 fragmentation/reassembly and RTCP reporting. Existing stream ownership, egress budgets and wire identities remain in force.
+> **v6.29.0 published release:** adds authenticated HTTP streaming for length-prefixed YKMC frames and opt-in RTP/UDP delivery for existing subscriptions, with bounded YKRF/1 fragmentation/reassembly and RTCP reporting. Existing stream ownership, egress budgets and wire identities remain in force.
 
 YuKKi-OS brings together authenticated peer networking, workload coordination, bounded stream processing, WebAssembly execution, spatial and multivariate data paths, and interoperability with the separate [Overhauled](https://github.com/rakshas-oss/overhauled) broker. It is a distributed systems platform—not just an MPMC microkernel.
 
