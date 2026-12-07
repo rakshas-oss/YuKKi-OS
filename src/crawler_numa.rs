@@ -280,10 +280,51 @@ fn available_memory_bytes() -> Option<(u64, u64)> {
     ))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+fn available_memory_bytes() -> Option<(u64, u64)> {
+    use std::ffi::{c_char, c_int, c_void};
+
+    #[link(name = "System")]
+    unsafe extern "C" {
+        // Returns the memory currently available to this process before the
+        // system is expected to apply memory-pressure termination/reclamation.
+        fn os_proc_available_memory() -> usize;
+        fn sysctlbyname(
+            name: *const c_char,
+            old_value: *mut c_void,
+            old_length: *mut usize,
+            new_value: *mut c_void,
+            new_length: usize,
+        ) -> c_int;
+    }
+
+    let mut total_bytes = 0u64;
+    let mut total_length = std::mem::size_of::<u64>();
+    // SAFETY: the name is NUL-terminated and the output buffer/length are valid.
+    let result = unsafe {
+        sysctlbyname(
+            b"hw.memsize\0".as_ptr().cast(),
+            (&mut total_bytes as *mut u64).cast(),
+            &mut total_length,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if result != 0 || total_length != std::mem::size_of::<u64>() || total_bytes == 0 {
+        return None;
+    }
+
+    // This is a process-available estimate, not a physical page-placement
+    // observation. Missing telemetry leaves the configured concurrency intact.
+    let available_bytes = unsafe { os_proc_available_memory() } as u64;
+    Some((available_bytes.min(total_bytes), total_bytes))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn available_memory_bytes() -> Option<(u64, u64)> {
     None
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
