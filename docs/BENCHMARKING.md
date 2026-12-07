@@ -490,9 +490,11 @@ checks out both repositories and runs this hermetic workload:
    equal; a less-loaded lane always wins without Chaos intervention.
 3. Convert the exact NDJSON fixture through
    crawler_sparse::build_gram_csr, preserving its deterministic source digest.
-4. Serialize canonical CSR to the versioned YCSR1 benchmark interchange
+4. Run the existing bounded weighted CSR row-partition planner with two
+   fixture worker offers, recording the partition and workspace plan.
+5. Serialize canonical CSR to the versioned YCSR1 benchmark interchange
    file and pass those exact bytes to Overhauled.
-5. Run Overhauled's bounded CPU Lanczos implementation and gate on convergence,
+6. Run Overhauled's bounded CPU Lanczos implementation and gate on convergence,
    finite eigenvalue/residual, residual tolerance and normalized eigenvector.
 6. Upload separate JSON reports for fixture/admission/CSR work and solver
    execution.
@@ -520,7 +522,7 @@ cmake --build build-chaos-crawler --target yukki_chaos_crawler_solver_benchmark 
 This is the first hermetic data-to-eigenpair slice, not yet a live
 source-to-result crawler benchmark. It does not include HTTP fetch latency,
 robots evaluation, HTML/WASM extraction, remote frontier leases, a production
-observation sink, job publication, or physical CUDA/NPU execution. The
+observation sink, job publication, remote numerical partition execution, or physical CUDA/NPU execution. The
 existing crawler security/integration tests remain authoritative for fetch
 policy. Never add a production private-address bypass for a local benchmark
 server. A deterministic test-only transport seam is required before live
