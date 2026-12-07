@@ -282,7 +282,7 @@ fn available_memory_bytes() -> Option<(u64, u64)> {
 
 #[cfg(target_os = "macos")]
 fn available_memory_bytes() -> Option<(u64, u64)> {
-    use std::ffi::{c_int, c_void};
+    use std::ffi::{c_char, c_int, c_void};
 
     #[link(name = "System")]
     unsafe extern "C" {
