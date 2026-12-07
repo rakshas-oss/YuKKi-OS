@@ -1,4 +1,15 @@
-## v6.30.0 candidate — heterogeneous eigensolver coordination
+## v6.30.1 patch candidate — Chaos Crawler end-to-end benchmark
+
+- Add a deterministic CI benchmark from bounded synthetic crawler observations through existing Chaos Scheduler tie-breaking, sparse CSR construction, bounded partition planning and the Overhauled CPU Lanczos solve.
+- Bind the solver input to the canonical CSR artifact and record source/CSR digests, stage timings, partition/workspace accounting and repository revisions.
+- Keep the harness CPU-only and hermetic. It does not claim live HTTP fetching, HTML/WASM extraction, remote multi-node SpMV or physical GPU/NPU execution.
+- Preserve production crawler SSRF protections, default admission behavior, Chaos Engine tie-breaking semantics and existing protocol identities.
+
+The v6.30.1 patch candidate is not tagged or published. It adds benchmark/validation tooling without changing the public runtime API or wire protocols.
+
+---
+
+## v6.30.1 patch candidate — Chaos Crawler end-to-end benchmark
 
 The candidate documents YuKKi-OS integration with the latest merged
 accelerator and distributed-computation work:
@@ -25,7 +36,7 @@ qualification are distinct from CPU-only CI and planning-core tests.
 
 ---
 
-## v6.29.0 (published 2026-12-07)
+## v6.30.0 (published 2026-12-07)
 Date: 2026-12-07
 
 ### HTTP and RTP/RTCP media transport
