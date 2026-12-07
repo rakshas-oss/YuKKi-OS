@@ -46,7 +46,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = env::args().collect::<Vec<_>>();
     let output = args.iter().position(|arg| arg == "--output")
         .and_then(|index| args.get(index + 1))
-        .ok_or("usage: yukki_chaos_crawler_bench --output PATH [--observations N] [--features N]")?;
+        .ok_or("usage: yukki_chaos_crawler_bench --output PATH [--report PATH] [--observations N] [--features N]")?;
+    let report_path = args.iter().position(|arg| arg == "--report")
+        .and_then(|index| args.get(index + 1));
     let observations = parse_arg(&args, "--observations", 4096)?;
     let features = parse_arg(&args, "--features", 32)?;
     if !(64..=100_000).contains(&observations) || !(4..=256).contains(&features) {
@@ -122,6 +124,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         csr_construction_ms,
         csr_serialization_ms,
     };
-    println!("{}", serde_json::to_string(&report)?);
+    let encoded = serde_json::to_vec_pretty(&report)?;
+    if let Some(path) = report_path { fs::write(path, &encoded)?; }
+    println!("{}", String::from_utf8(encoded)?);
     Ok(())
 }
