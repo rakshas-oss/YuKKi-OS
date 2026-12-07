@@ -37,9 +37,11 @@ struct Report {
 
 fn parse_arg(args: &[String], name: &str, default: usize) -> Result<usize, String> {
     match args.iter().position(|arg| arg == name) {
-        Some(index) => args.get(index + 1)
+        Some(index) => args
+            .get(index + 1)
             .ok_or_else(|| format!("missing value for {name}"))?
-            .parse::<usize>().map_err(|_| format!("invalid value for {name}")),
+            .parse::<usize>()
+            .map_err(|_| format!("invalid value for {name}")),
         None => Ok(default),
     }
 }
@@ -65,7 +67,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let output = args.iter().position(|arg| arg == "--output")
         .and_then(|index| args.get(index + 1))
         .ok_or("usage: yukki_chaos_crawler_bench --output PATH [--report PATH] [--observations N] [--features N]")?;
-    let report_path = args.iter().position(|arg| arg == "--report")
+    let report_path = args
+        .iter()
+        .position(|arg| arg == "--report")
         .and_then(|index| args.get(index + 1));
     let observations = parse_arg(&args, "--observations", 4096)?;
     let features = parse_arg(&args, "--features", 32)?;
@@ -85,7 +89,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let va = 0.25 + ((row % 97) as f64 / 97.0);
         let vb = 0.5 + ((row % 53) as f64 / 53.0);
         let vc = 0.75 + ((row % 29) as f64 / 29.0);
-        let source_kind = if row % 2 == 0 { "finance" } else { "environmental" };
+        let source_kind = if row % 2 == 0 {
+            "finance"
+        } else {
+            "environmental"
+        };
         ndjson.push_str(&format!(
             "{{\"schema_version\":1,\"source_id\":\"{}-fixture-{}\",\"timestamp_ms\":{},\"features\":[{{\"id\":{},\"value\":{:.12}}},{{\"id\":{},\"value\":{:.12}}},{{\"id\":{},\"value\":{:.12}}}]}}\n",
             source_kind, row % 4, row, a, va, b, vb, c, vc
@@ -121,14 +129,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
     let dimension_u64 = u64::try_from(matrix.dimension)?;
     let nnz_u64 = u64::try_from(matrix.nnz())?;
-    let mut binary = Vec::with_capacity(24 + matrix.row_offsets.len() * 8
-        + matrix.column_indices.len() * 4 + matrix.values.len() * 8);
+    let mut binary = Vec::with_capacity(
+        24 + matrix.row_offsets.len() * 8
+            + matrix.column_indices.len() * 4
+            + matrix.values.len() * 8,
+    );
     binary.extend_from_slice(MAGIC);
     put_u64(&mut binary, dimension_u64);
     put_u64(&mut binary, nnz_u64);
-    for value in &matrix.row_offsets { put_u64(&mut binary, *value); }
-    for value in &matrix.column_indices { put_u32(&mut binary, *value); }
-    for value in &matrix.values { binary.extend_from_slice(&value.to_le_bytes()); }
+    for value in &matrix.row_offsets {
+        put_u64(&mut binary, *value);
+    }
+    for value in &matrix.column_indices {
+        put_u32(&mut binary, *value);
+    }
+    for value in &matrix.values {
+        binary.extend_from_slice(&value.to_le_bytes());
+    }
     let matrix_digest_sha256 = digest_hex(&binary);
     fs::write(output, &binary)?;
     let csr_serialization_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -187,7 +204,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         planned_workspace_bytes: plan.total_workspace_bytes,
     };
     let encoded = serde_json::to_vec_pretty(&report)?;
-    if let Some(path) = report_path { fs::write(path, &encoded)?; }
+    if let Some(path) = report_path {
+        fs::write(path, &encoded)?;
+    }
     println!("{}", String::from_utf8(encoded)?);
     Ok(())
 }
