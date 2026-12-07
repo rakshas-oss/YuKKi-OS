@@ -5,7 +5,7 @@
 //! The emitted YCSR1 file is consumed by Overhauled's real CPU Lanczos solver.
 use serde::Serialize;
 use std::{env, fs, time::Instant};
-use yukkios::{chaos_scheduler::ChaosSchedulerContext, crawler_sparse::build_gram_csr};
+use yukkios::{\n    chaos_scheduler::ChaosSchedulerContext,\n    crawler_sparse::build_gram_csr,\n    distributed_eigensolver::{DistributedEigenJob, PartitionPlan, WorkerOffer},\n};
 
 const MAGIC: &[u8; 8] = b"YCSR1\0\0\0";
 
