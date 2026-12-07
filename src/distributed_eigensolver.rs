@@ -38,7 +38,10 @@ impl DistributedEigenJob {
             return Err(DistributedEigenError::InvalidJob);
         }
         if self.matrix_digest_sha256.len() != 64
-            || !self.matrix_digest_sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || !self
+                .matrix_digest_sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
         {
             return Err(DistributedEigenError::InvalidJob);
         }
@@ -171,8 +174,8 @@ impl PartitionPlan {
             let weighted_rows = if workers_left == 1 {
                 rows_remaining
             } else {
-                ((rows_remaining as u128 * u128::from(offer.compute_weight))
-                    / remaining_weight) as usize
+                ((rows_remaining as u128 * u128::from(offer.compute_weight)) / remaining_weight)
+                    as usize
             };
             let assigned_rows = weighted_rows.clamp(min_assignable, max_assignable);
             let row_end = row_start
@@ -415,8 +418,22 @@ mod tests {
             assert_eq!(pair[0].row_end, pair[1].row_start);
             assert_eq!(pair[0].nonzero_end, pair[1].nonzero_start);
         }
-        assert_eq!(first.partitions.iter().map(RowPartition::rows).sum::<usize>(), 8);
-        assert_eq!(first.partitions.iter().map(RowPartition::nonzeros).sum::<u64>(), 24);
+        assert_eq!(
+            first
+                .partitions
+                .iter()
+                .map(RowPartition::rows)
+                .sum::<usize>(),
+            8
+        );
+        assert_eq!(
+            first
+                .partitions
+                .iter()
+                .map(RowPartition::nonzeros)
+                .sum::<u64>(),
+            24
+        );
     }
 
     #[test]
@@ -478,7 +495,10 @@ mod tests {
     fn collective_rejects_duplicates_mismatches_nonfinite_and_missing_values() {
         let round_id = identity();
         let mut round = CollectiveRound::new(round_id.clone(), 2).unwrap();
-        assert_eq!(round.finish(), Err(DistributedEigenError::CollectiveIncomplete));
+        assert_eq!(
+            round.finish(),
+            Err(DistributedEigenError::CollectiveIncomplete)
+        );
         round.submit(&round_id, 0, 1.0).unwrap();
         assert_eq!(
             round.submit(&round_id, 0, 1.0),
@@ -507,7 +527,10 @@ mod tests {
         assert_eq!(invalid.validate(), Err(DistributedEigenError::InvalidJob));
         let mut nonsymmetric = job();
         nonsymmetric.symmetric = false;
-        assert_eq!(nonsymmetric.validate(), Err(DistributedEigenError::InvalidJob));
+        assert_eq!(
+            nonsymmetric.validate(),
+            Err(DistributedEigenError::InvalidJob)
+        );
         let mut too_large = job();
         too_large.max_iterations = MAX_DISTRIBUTED_LANCZOS_ITERATIONS + 1;
         assert_eq!(too_large.validate(), Err(DistributedEigenError::InvalidJob));

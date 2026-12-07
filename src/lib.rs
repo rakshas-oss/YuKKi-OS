@@ -22,9 +22,9 @@ pub mod crawler_fabric_client;
 pub mod crawler_numa;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crawler_sparse;
-pub mod distributed_eigensolver;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crawler_wasm;
+pub mod distributed_eigensolver;
 #[cfg(not(target_arch = "wasm32"))]
 pub use crawler_fabric::{
     CrawlFabricConfig, CrawlFabricError, CrawlFabricSnapshot, CrawlFrontierApi, CrawlLease,
