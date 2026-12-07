@@ -572,7 +572,7 @@ The native node and browser runtime support Windows/MSVC; the browser uses Micro
 - [Overhauled broker service discovery](docs/BROKER_SERVICE_DISCOVERY.md)
 - [Deployment](docs/DEPLOYMENT.md) · [System administration](docs/SYSADMIN_HOWTO.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Browser WASM gateway workspace](docs/BROWSER_WASM.md) · [Native browser runtime and peer GPU/NPU delegation](docs/BROWSER_RUNTIME.md) · [MMO browser spatial core](docs/MMO_BROWSER_WASM.md) · [Spatial and multivariate data how-to](docs/USER_HOWTO_MMO.md) · [Benchmarking](docs/BENCHMARKING.md) · [Benchmark-driven datasets and eigensolver](docs/BENCHMARK_DRIVEN_DATASETS.md) · [Streaming how-to](docs/USER_HOWTO_STREAMING.md)
-- [Native benchmark-driven datasets and eigensolver](docs/BENCHMARK_DRIVEN_DATASETS.md) · [Example multivariate manifest](examples/benchmark-datasets/manifest.json)
+- [Native benchmark-driven datasets and eigensolver](docs/BENCHMARK_DRIVEN_DATASETS.md) · [Chaos Crawler distributed computation research](docs/CHAOS_CRAWLER_RESEARCH.md) · [Example multivariate manifest](examples/benchmark-datasets/manifest.json)
 - [Security hardening notes](docs/SECURITY_HARDENING_NOTES.md)
 
 ## Docker
