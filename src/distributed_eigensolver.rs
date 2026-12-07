@@ -160,7 +160,11 @@ impl PartitionPlan {
             let max_assignable = offer
                 .max_rows
                 .min(rows_remaining.saturating_sub(rows_reserved_for_later));
-            if max_assignable == 0 {
+            let later_capacity = ordered[index + 1..]
+                .iter()
+                .fold(0usize, |total, later| total.saturating_add(later.max_rows));
+            let min_assignable = rows_remaining.saturating_sub(later_capacity).max(1);
+            if min_assignable > max_assignable {
                 return Err(DistributedEigenError::WorkerCapacityExceeded);
             }
 
@@ -170,7 +174,7 @@ impl PartitionPlan {
                 ((rows_remaining as u128 * u128::from(offer.compute_weight))
                     / remaining_weight) as usize
             };
-            let assigned_rows = weighted_rows.clamp(1, max_assignable);
+            let assigned_rows = weighted_rows.clamp(min_assignable, max_assignable);
             let row_end = row_start
                 .checked_add(assigned_rows)
                 .ok_or(DistributedEigenError::ArithmeticOverflow)?;
@@ -497,10 +501,13 @@ mod tests {
     }
 
     #[test]
-    fn job_rejects_invalid_digest_and_unbounded_parameters() {
+    fn job_rejects_invalid_digest_symmetry_and_unbounded_parameters() {
         let mut invalid = job();
         invalid.matrix_digest_sha256 = "not-a-digest".into();
         assert_eq!(invalid.validate(), Err(DistributedEigenError::InvalidJob));
+        let mut nonsymmetric = job();
+        nonsymmetric.symmetric = false;
+        assert_eq!(nonsymmetric.validate(), Err(DistributedEigenError::InvalidJob));
         let mut too_large = job();
         too_large.max_iterations = MAX_DISTRIBUTED_LANCZOS_ITERATIONS + 1;
         assert_eq!(too_large.validate(), Err(DistributedEigenError::InvalidJob));
