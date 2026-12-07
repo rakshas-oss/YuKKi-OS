@@ -117,6 +117,15 @@ and data locality determine whether a distributed or accelerated path is
 actually faster. The existence of a broker backend interface does not imply
 that every eigensolver kernel has a GPU or NPU implementation.
 
+The first multi-node coordination increment is now available in
+YuKKi-OS's `distributed_eigensolver` module: bounded symmetric-job validation,
+stable weighted CSR row partition planning, per-node shard/Krylov workspace
+estimates, and deterministic scalar collective aggregation. This is the
+planning/reduction core only. It does not yet provide authenticated numerical
+wire transport, remote SpMV, global vector exchange, cancellation/recovery, or
+a complete multi-node Lanczos execution path. Physical multi-node correctness
+and performance are not yet established.
+
 ### WebAssembly execution, authenticated networking, and supervision
 
 YuKKi-OS hosts Wasmtime-based WebAssembly composition and bounded worker
