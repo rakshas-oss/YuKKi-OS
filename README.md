@@ -117,14 +117,9 @@ and data locality determine whether a distributed or accelerated path is
 actually faster. The existence of a broker backend interface does not imply
 that every eigensolver kernel has a GPU or NPU implementation.
 
-The first multi-node coordination increment is now available in
-YuKKi-OS's `distributed_eigensolver` module: bounded symmetric-job validation,
-stable weighted CSR row partition planning, per-node shard/Krylov workspace
-estimates, and deterministic scalar collective aggregation. This is the
-planning/reduction core only. It does not yet provide authenticated numerical
-wire transport, remote SpMV, global vector exchange, cancellation/recovery, or
-a complete multi-node Lanczos execution path. Physical multi-node correctness
-and performance are not yet established.
+The initial multi-node coordination core is merged in YuKKi-OS's distributed_eigensolver module: bounded symmetric-job validation, stable weighted CSR row partition planning, per-node shard/Krylov workspace estimates, and deterministic scalar collective aggregation. This is the planning/reduction core only. It does not yet provide authenticated numerical wire transport, remote SpMV, global vector exchange, cancellation/recovery, or a complete multi-node Lanczos execution path. Physical multi-node correctness and performance are not yet established.
+
+Overhauled also now provides a bounded NpuSpmvExecutor contract and an optional Qualcomm QNN HTP adapter for matrix-specialized quantized CSR SpMV. That adapter accelerates only the sparse matrix/vector product; it does not implement the complete Lanczos recurrence on the NPU. Host FP64 reductions, reorthogonalization, projected eigensolve and final residual validation remain required. No physical Snapdragon HTP validation is claimed. See the [Overhauled NPU sparse Lanczos design](https://github.com/rakshas-oss/overhauled/blob/main/docs/NPU_SPARSE_LANCZOS.md).
 
 ### WebAssembly execution, authenticated networking, and supervision
 
@@ -159,7 +154,7 @@ Crawler fetching and extraction remain on the YuKKi-OS path rather than
 incurring an automatic broker hop. Accelerator use is explicit and
 workload-dependent, not a blanket property of the crawler.
 
-### Structured crawler-to-sparse adapter (in development)
+### Structured crawler-to-sparse adapter (implemented primitive)
 
 The opt-in `crawler_sparse::build_gram_csr` library primitive converts
 newline-delimited schema-v1 sparse numeric observations into a canonical
@@ -167,8 +162,8 @@ symmetric Gram-matrix CSR workload. It sorts feature coordinates, accumulates
 in stable input order, records the exact source-byte digest, and enforces
 explicit input, observation, feature, pair-update and nonzero ceilings.
 It consumes structured numeric records—not raw HTML—and is not invoked by
-the crawler's per-URL path. This first adapter prepares a sparse workload; a
-separate bounded local execution bridge and end-to-end crawler job lifecycle
+the crawler's per-URL path. The library primitive is implemented, but a
+separate bounded local execution bridge, job lifecycle and result publication
 are still required before claiming automatic eigensolver submission.
 
 ### Integration principle
@@ -608,3 +603,8 @@ available through the native RTP module. These paths are opt-in; the ordinary
 crawler and broker paths are unchanged. YKRF/1 is not a standard H.264/Opus
 payload format, and SRTP, RTSP, HLS/DASH/CMAF and codec-specific packetizers
 remain separate capabilities.
+
+
+## Current eigensolver implementation boundary
+
+The merged coordination work is a deterministic planning and scalar-collective core, not a networked multi-node solver. The crawler-to-sparse adapter prepares a canonical symmetric Gram CSR workload, but it is not automatically invoked by page crawling or submitted to an eigensolver. Overhauled's QNN HTP adapter adds an optional quantized sparse SpMV execution path; it does not provide NPU-resident FP64 Lanczos. Keep CPU FP64 validation as the numerical correctness authority, preserve Chaos Engine tie-breaking, and report hardware execution only when the selected backend and device telemetry confirm it.
