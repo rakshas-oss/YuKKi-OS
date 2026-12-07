@@ -13,37 +13,17 @@
 
 ## v6.30.1 patch candidate scope
 
-The patch candidate adds a deterministic end-to-end CPU benchmark harness for the Chaos Crawler structured-observation-to-eigenpair path
-without overstating the current distributed implementation. YuKKi-OS owns
-workload policy and coordination; Overhauled owns the optional accelerator
-solver execution and exact CPU residual verification. The candidate records
-optional Qualcomm QNN HTP and Linux Ethos-U85 sparse SpMV adapters, subject to
-their platform and hardware requirements.
+The patch candidate adds a deterministic CPU CI benchmark across the Chaos Crawler structured-observation-to-eigenpair path. It uses synthetic bounded observations, existing Chaos Scheduler tie-breaking, CSR construction, bounded partition planning and the Overhauled CPU Lanczos solver. The generated canonical CSR artifact is passed directly to the solver; reports bind source and matrix digests, stage timings, partition/workspace accounting and repository revisions.
 
-The distributed eigensolver core currently validates bounded symmetric jobs,
-plans stable weighted CSR row partitions, estimates per-node shard/Krylov
-workspace and performs deterministic scalar collective aggregation. It does
-not yet implement authenticated numerical wire transport, remote SpMV, global
-vector exchange, complete multi-node Lanczos execution, cancellation or
-recovery. Those remain explicit follow-on milestones.
-
-The v6.30.1 candidate preserves the caller-owned replayable Chaos Scheduler
-contract, default crawler behavior and existing protocol identities. It is
-not tagged or published. Hardware qualification, multi-node validation and
-external package publication remain separate actions.
+The harness does **not** claim live HTTP fetching, HTML/WASM extraction, remote multi-node SpMV, or physical GPU/NPU execution. Production SSRF protections and crawler admission behavior remain unchanged. The root package, lockfile package entry and OCI label are aligned at 6.30.1. The candidate is not tagged or published.
 
 ## v6.30.0 published release assessment
 
-The published v6.30.0 release adds authenticated HTTP streaming for
-length-prefixed YKMC v1 frames and opt-in RTP/UDP delivery for existing
-subscriptions, including bounded YKRF/1 fragmentation/reassembly and RTCP
-sender/receiver-report support. Existing stream ownership, egress budgets,
-timeouts and wire identities remain in force.
+The published v6.30.0 release advances heterogeneous sparse-eigensolver coordination: bounded symmetric job validation, stable weighted CSR row partition planning, per-node workspace estimates and deterministic scalar collective aggregation. Chaos Crawler structured observations can be converted into sparse workloads while preserving the caller-owned replayable Chaos Scheduler contract. This is a coordination and workload-construction foundation, not a complete remote multi-node Lanczos implementation; authenticated numerical transport, remote SpMV and global vector exchange remain follow-on work.
 
-The release does not add codec transcoding, codec-specific H.264/H.265/Opus/
-AV1 RTP packetization, SRTP, RTSP signalling, feedback-driven congestion
-control or HLS/DASH/CMAF muxing. The v6.29.0 tag and GitHub Release are
-published and immutable; crates.io upload and OCI publication remain separate.
+## v6.29.0 published release assessment
+
+The published v6.29.0 release adds authenticated HTTP streaming for length-prefixed YKMC v1 frames and opt-in RTP/UDP delivery for existing subscriptions, including bounded YKRF/1 fragmentation/reassembly and RTCP sender/receiver-report support. Existing stream ownership, egress budgets, timeouts and wire identities remain in force. The release does not add codec transcoding, codec-specific H.264/H.265/Opus/AV1 RTP packetization, SRTP, RTSP signalling, feedback-driven congestion control or HLS/DASH/CMAF muxing.
 
 ---
 
