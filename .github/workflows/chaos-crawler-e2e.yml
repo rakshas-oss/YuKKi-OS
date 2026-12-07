@@ -53,8 +53,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
         with:
           toolchain: 1.98.1
-      - name: Verify Rust dependency graph
-        run: cargo metadata --format-version 1 --locked
+      - name: Verify Rust dependency graph and crawler regression suite
+        run: |
+          cargo metadata --format-version 1 --locked
+          cargo fmt --all -- --check
+          cargo test --locked --lib --tests
+          cargo clippy --locked --bin yukki_chaos_crawler_bench -- -D warnings
       - name: Generate deterministic observations, Chaos admission trace and CSR
         run: |
           mkdir -p target/chaos-crawler-benchmark
