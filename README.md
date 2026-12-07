@@ -93,6 +93,7 @@ See [crawler fabric](docs/WASM_CRAWLER.md), [worker containment](docs/WASM_WORKE
 ## Choose a starting point
 
 - **Build the runtime:** [Build and run](#build-and-run) and the [platform deployment notes](#platform-deployment).
+- **Use HTTP/RTP media streaming:** [streaming guide](docs/USER_HOWTO_STREAMING.md) (YKMC-over-HTTP, YKRF/1 RTP/UDP and RTCP limits).
 - **Add crawler processing:** [WASM Crawler Fabric](docs/WASM_CRAWLER.md).
 - **Scale crawler workers:** [Distributed crawler frontier](docs/DISTRIBUTED_CRAWLER_FABRIC.md) (opt-in; Overhauled mTLS coordinator).
 - **Compose WebAssembly programs:** [composition guide](docs/WASM_PROGRAM_COMPOSITION.md).
