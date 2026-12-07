@@ -107,11 +107,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Exercise the existing deterministic weighted row planner. This is
     // partition planning only; no remote numerical worker execution is claimed.
     let started = Instant::now();
-    let job = DistributedEigenJob {
+    let dimension_u64 = u64::try_from(matrix.dimension)?;\n    let nnz_u64 = u64::try_from(matrix.nnz())?;\n    let job = DistributedEigenJob {
         job_id: "chaos-crawler-ci-fixture".into(),
         matrix_digest_sha256: matrix.source_digest_sha256.clone(),
         rows: matrix.dimension,
-        nonzeros: matrix.nnz() as u64,
+        nonzeros: nnz_u64,
         symmetric: matrix.symmetric,
         max_iterations: matrix.dimension.min(32),
         tolerance: 1.0e-8,
@@ -123,7 +123,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         WorkerOffer {
             node_id: "fixture-node-a".into(),
             max_rows: matrix.dimension,
-            max_nonzeros: matrix.nnz() as u64,
+            max_nonzeros: nnz_u64,
             max_workspace_bytes: 256 * 1024 * 1024,
             compute_weight: 1,
         },
@@ -142,7 +142,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut binary = Vec::with_capacity(24 + matrix.row_offsets.len() * 8
         + matrix.column_indices.len() * 4 + matrix.values.len() * 8);
     binary.extend_from_slice(MAGIC);
-    put_u64(&mut binary, matrix.dimension as u64);
+    put_u64(&mut binary, dimension_u64);
     put_u64(&mut binary, matrix.nnz() as u64);
     for value in &matrix.row_offsets { put_u64(&mut binary, *value); }
     for value in &matrix.column_indices { put_u32(&mut binary, *value); }
