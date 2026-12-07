@@ -14,6 +14,20 @@ YuKKi-OS brings together authenticated peer networking, workload coordination, b
 
 > **Ecosystem efficiency · simulation:** The Overhauled NVLink-aware broker benchmark reached **87.3 ops/s** vs **58.4 ops/s** for round-robin (**+49.5% throughput**). At equal average system power, that models **33.1% less energy per operation**. This is workload-specific simulation, not measured whole-system OPEX or electricity savings; see [benchmark details](https://github.com/rakshas-oss/overhauled#throughput-and-energy-efficiency-model).
 
+
+## v6.30.0 candidate — heterogeneous eigensolver coordination
+
+The candidate tracks YuKKi-OS coordination with Overhauled's full NPU sparse
+Lanczos solver and optional QNN HTP / Ethos-U85 SpMV adapters. YuKKi-OS
+continues to own workload policy and coordination; backend execution and exact
+CPU residual verification remain in Overhauled.
+
+The distributed eigensolver currently provides bounded job validation,
+weighted CSR partition planning, per-node workspace estimates and deterministic
+scalar aggregation. It is not yet a complete multi-node Lanczos runtime:
+authenticated numerical transport, remote SpMV, global vector exchange,
+cancellation and recovery remain future work. This candidate is not tagged or
+published.
 ## Who this is for
 
 - **Rust and systems developers** building distributed services that need peer coordination, streaming, workload policy, or embedded WebAssembly processing.
