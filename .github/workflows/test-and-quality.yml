@@ -62,7 +62,7 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Run test suite
-        run: cargo test --all-targets --locked --verbose
+        run: cargo test --lib --bins --tests --examples --locked --verbose
 
   fmt:
     name: Rustfmt
