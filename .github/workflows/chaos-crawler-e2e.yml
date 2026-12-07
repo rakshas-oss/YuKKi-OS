@@ -1,0 +1,113 @@
+name: End-to-End Chaos Crawler Benchmark
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "src/bin/yukki_chaos_crawler_bench.rs"
+      - "src/crawler_sparse.rs"
+      - "src/chaos_scheduler.rs"
+      - "src/distributed_eigensolver.rs"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "benches/**"
+      - "docs/CHAOS_CRAWLER_RESEARCH.md"
+      - ".github/workflows/chaos-crawler-e2e.yml"
+  push:
+    branches: ["main"]
+    paths:
+      - "src/bin/yukki_chaos_crawler_bench.rs"
+      - "src/crawler_sparse.rs"
+      - "src/chaos_scheduler.rs"
+      - "src/distributed_eigensolver.rs"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "benches/**"
+      - "docs/CHAOS_CRAWLER_RESEARCH.md"
+      - ".github/workflows/chaos-crawler-e2e.yml"
+
+permissions: {}
+
+concurrency:
+  group: chaos-crawler-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cpu-end-to-end:
+    name: Fixture ingestion to validated CPU eigenpair
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check out Overhauled solver implementation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: rakshas-oss/overhauled
+          ref: bench/chaos-crawler-e2e-ci
+          path: overhauled
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: 1.98.1
+      - name: Verify Rust dependency graph
+        run: cargo metadata --format-version 1 --locked
+      - name: Generate deterministic observations, Chaos admission trace and CSR
+        run: |
+          mkdir -p target/chaos-crawler-benchmark
+          cargo run --release --locked --bin yukki_chaos_crawler_bench -- \
+            --observations 4096 --features 32 \
+            --output target/chaos-crawler-benchmark/workload.ycsr \
+            --report target/chaos-crawler-benchmark/ingestion.json
+      - name: Configure Overhauled CPU reference solver
+        run: |
+          cmake -S overhauled -B build-chaos-crawler -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON -DBUILD_BENCHMARKS=ON \
+            -DBUILD_BROKER=OFF -DENABLE_CUDA=OFF -DENABLE_TENSORRT=OFF
+      - name: Build solver and numerical conformance test
+        run: |
+          cmake --build build-chaos-crawler --parallel \
+            --target yukki_chaos_crawler_solver_benchmark sparse_lanczos_test
+          ctest --test-dir build-chaos-crawler --output-on-failure -R '^sparse_lanczos_test$'
+      - name: Solve the exact CSR workload emitted by YuKKi-OS
+        run: |
+          ./build-chaos-crawler/yukki_chaos_crawler_solver_benchmark \
+            --csr-input target/chaos-crawler-benchmark/workload.ycsr \
+            --iterations 32 --samples 5 \
+            --report target/chaos-crawler-benchmark/solver.json
+      - name: Validate benchmark provenance and correctness gates
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("target/chaos-crawler-benchmark")
+          ingestion = json.loads((root / "ingestion.json").read_text())
+          solver = json.loads((root / "solver.json").read_text())
+          assert ingestion["schema_version"] == 1
+          assert ingestion["workload"] == "hermetic_admitted_observations_to_sparse_csr"
+          assert ingestion["observations"] == 4096
+          assert ingestion["dimension"] == 32
+          assert ingestion["nnz"] > 0
+          assert ingestion["chaos_tie_decisions"] > 0
+          assert sum(ingestion["assigned_lane_counts"]) == ingestion["observations"]
+          assert len(ingestion["source_digest_sha256"]) == 64
+          assert solver["schema_version"] == 1
+          assert solver["backend"] == "cpu_reference"
+          assert solver["rows"] == ingestion["dimension"]
+          assert solver["nnz"] == ingestion["nnz"]
+          assert solver["converged"] is True
+          assert solver["residual_norm"] <= 1e-5
+          print("PASS: deterministic Chaos admission, CSR provenance and CPU Lanczos result verified")
+          PY
+      - name: Upload end-to-end benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: chaos-crawler-e2e-cpu
+          path: |
+            target/chaos-crawler-benchmark/
+            build-chaos-crawler/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
