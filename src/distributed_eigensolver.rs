@@ -280,8 +280,7 @@ impl CollectiveRound {
     ) -> Result<Self, DistributedEigenError> {
         if identity.job_id.is_empty()
             || identity.job_id.len() > MAX_NODE_ID_BYTES
-            || partition_count < 2
-            || partition_count > MAX_DISTRIBUTED_NODES
+            || !(2..=MAX_DISTRIBUTED_NODES).contains(&partition_count)
         {
             return Err(DistributedEigenError::InvalidCollective);
         }

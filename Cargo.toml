@@ -31,6 +31,10 @@ path = "src/bin/yukki_eigensolver_bench.rs"
 name = "yukki_crawl"
 path = "src/bin/yukki_crawl.rs"
 
+[[bin]]
+name = "yukki_chaos_crawler_bench"
+path = "src/bin/yukki_chaos_crawler_bench.rs"
+
 [features]
 default = []
 mesh_dashboard = ["dep:rstar"]

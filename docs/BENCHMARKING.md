@@ -475,3 +475,62 @@ does not provide a secure transport: broker endpoints are learned through the
 authenticated YuKKi mesh, but the subsequent BRK2 TCP socket is not encrypted
 or authenticated by that mesh. Use synthetic or non-sensitive test data and
 keep endpoints on a trusted private network.
+
+
+## End-to-end Chaos Crawler data-to-eigenpair benchmark
+
+The End-to-End Chaos Crawler Benchmark workflow composes the real YuKKi-OS
+sparse-observation adapter with the real Overhauled CPU Lanczos solver. It
+checks out both repositories and runs this hermetic workload:
+
+1. Generate a deterministic bounded fixture of already-admitted structured
+   observations. No external network access is used.
+2. Assign observations to two admission lanes. The caller-owned
+   ChaosSchedulerContext is consulted only when lane pressure is exactly
+   equal; a less-loaded lane always wins without Chaos intervention.
+3. Convert the exact NDJSON fixture through
+   crawler_sparse::build_gram_csr, preserving its deterministic source digest.
+4. Run the existing bounded weighted CSR row-partition planner with two
+   fixture worker offers, recording the partition and workspace plan.
+5. Serialize canonical CSR to the versioned YCSR1 benchmark interchange
+   file and pass those exact bytes to Overhauled.
+6. Run Overhauled's bounded CPU Lanczos implementation and gate on convergence,
+   finite eigenvalue/residual, residual tolerance and normalized eigenvector.
+6. Upload separate JSON reports for fixture/admission/CSR work and solver
+   execution.
+
+Run the stages locally from the YuKKi-OS root after building the Overhauled
+benchmark target:
+
+~~~sh
+cargo run --release --locked --bin yukki_chaos_crawler_bench -- \
+  --observations 4096 --features 32 \
+  --output target/chaos-crawler-workload.ycsr \
+  --report target/chaos-crawler-ingestion.json
+
+cmake -S ../overhauled -B build-chaos-crawler -DCMAKE_BUILD_TYPE=Release \
+  -DBUILD_TESTING=ON -DBUILD_BENCHMARKS=ON \
+  -DBUILD_BROKER=OFF -DENABLE_CUDA=OFF -DENABLE_TENSORRT=OFF
+cmake --build build-chaos-crawler --target yukki_chaos_crawler_solver_benchmark --parallel
+
+./build-chaos-crawler/yukki_chaos_crawler_solver_benchmark \
+  --csr-input target/chaos-crawler-workload.ycsr \
+  --iterations 32 --samples 5 \
+  --report target/chaos-crawler-solver.json
+~~~
+
+This is the first hermetic data-to-eigenpair slice, not yet a live
+source-to-result crawler benchmark. It does not include HTTP fetch latency,
+robots evaluation, HTML/WASM extraction, remote frontier leases, a production
+observation sink, job publication, remote numerical partition execution, or physical CUDA/NPU execution. The
+existing crawler security/integration tests remain authoritative for fetch
+policy. Never add a production private-address bypass for a local benchmark
+server. A deterministic test-only transport seam is required before live
+fetch/extraction can be measured safely. CUDA, multi-GPU and NPU performance
+must be measured on hardware-enabled runners and must report actual device and
+backend evidence; a CPU CI run cannot claim accelerator execution.
+
+Hosted-runner wall-clock values are uploaded for diagnosis only. Correctness,
+source/matrix provenance, exact Chaos tie usage, and bounded solver resource
+limits are gates; no hard throughput threshold is imposed until a stable
+same-host baseline exists.

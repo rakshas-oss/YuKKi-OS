@@ -57,7 +57,7 @@ independent production qualification.
 | Crawler-to-sparse-workload adapter | Implemented as an opt-in library primitive | `crawler_sparse::build_gram_csr` converts bounded schema-v1 sparse numeric observations into deterministic symmetric Gram-matrix CSR. It does not fetch pages, run in the crawler hot path, or submit to a solver. |
 | Multi-node eigensolver coordination core | Implemented initial bounded primitives in YuKKi-OS | `distributed_eigensolver` validates symmetric job envelopes, builds stable weighted CSR row partitions from worker offers, estimates per-node shard/Krylov memory, and performs ordered scalar collectives. It is not yet a networked solver: remote CSR/vector transfer, worker SpMV, global vector exchange, authenticated numerical transport, cancellation, and physical multi-node execution remain outstanding. |
 | NPU sparse SpMV | Partially implemented in Overhauled; Ethos-U85 adapter merged in Overhauled PR #153 | The shared bounded NpuSpmvExecutor contract and optional Qualcomm QNN HTP matrix-specific quantized SpMV adapter are merged. The opt-in Linux Ethos-U85 matrix-specialized int8 SpMV adapter, Vela bundle packer and calibration-sidecar tooling were merged in Overhauled PR #153; its DRM-enabled build and software-side conformance tests pass. Physical U85 execution, Vela graph correctness, calibration quality and performance remain unvalidated on target hardware. Neither adapter is a full NPU Lanczos solver; host FP64 recurrence/reductions and final residual validation remain. |
-| End-to-end Chaos Crawler benchmark | Not yet established | Component benchmarks must not be represented as full ingestion-to-result measurements. |
+| Hermetic Chaos Crawler data-to-result CI benchmark | First CPU reference slice implemented on `bench/chaos-crawler-e2e-ci` | A deterministic admitted-observation fixture is scheduled through the caller-owned Chaos tie-break context, converted by `crawler_sparse::build_gram_csr`, serialized with a content digest, and solved by Overhauled's actual bounded CPU Lanczos implementation. This validates the structured-data-to-eigenpair path; it does not yet time live HTTP fetching, WASM HTML extraction, a remote frontier, or physical accelerators. |
 
 Implementation references:
 
@@ -353,11 +353,38 @@ multi-node numerical execution or a speedup from solver availability alone.
 
 ### E. End-to-end experiment
 
-Only after the crawler-to-dataset adapter and job lifecycle exist, measure
-source-to-result latency and sustained completed numerical jobs per second.
-Include fetching, normalization, matrix construction, queueing, transfers,
-solver execution, result validation and publication. Report both warm and cold
-runs and distinguish network-bound, CPU-bound and accelerator-bound phases.
+The first CI slice is a hermetic structured-observation-to-eigenpair benchmark.
+It generates a bounded, deterministic fixture representing observations that
+have already passed source admission, exercises the real caller-owned Chaos
+Scheduler only when two admission lanes are exactly tied, invokes
+`crawler_sparse::build_gram_csr`, writes the resulting canonical CSR and digest,
+and passes that exact CSR file to Overhauled's production CPU Lanczos
+implementation. The solver stage validates convergence, residual, finite
+eigenvalue and eigenvector normalization. CI uploads separate stage reports
+for fixture generation, Chaos admission, CSR construction/serialization and
+CPU solve latency. Performance values are diagnostic artifacts, not noisy
+hosted-runner pass/fail thresholds.
+
+This first slice is deliberately not described as a live crawl benchmark:
+it does not open HTTP connections, execute HTML extraction WASM, coordinate a
+remote frontier, execute numerical partitions on remote workers, or publish
+through a production job lifecycle. Existing
+crawler policy/security tests remain separate. A test-only transport seam must
+be designed before deterministic local HTTP fixtures can exercise the actual
+fetch path; do not weaken public-address/DNS protections to make CI fixtures
+reachable. Physical CUDA, multi-GPU and NPU runs also remain separate and must
+report actual backend/device evidence. The next integration increment should
+connect the crawler's explicit structured-observation sink to this same
+immutable dataset contract, then add hardware-enabled runs where suitable
+runners are available.
+
+For every benchmark result, retain both repository commit SHAs, source and
+matrix digests, observation/feature counts, worker assignment counts, tie
+selection count, solver backend, convergence, residual, iterations and memory
+ceilings. Include fetching, normalization, matrix construction, queueing,
+transfers, solver execution, result validation and publication only when each
+stage is actually part of the measured executable. Report warm/cold runs and
+distinguish network-bound, CPU-bound and accelerator-bound phases.
 
 ### F. Reproducibility record
 
