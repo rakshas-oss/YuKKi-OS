@@ -74,9 +74,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let va = 0.25 + ((row % 97) as f64 / 97.0);
         let vb = 0.5 + ((row % 53) as f64 / 53.0);
         let vc = 0.75 + ((row % 29) as f64 / 29.0);
+        let source_kind = if row % 2 == 0 { "finance" } else { "environmental" };
         ndjson.push_str(&format!(
-            "{{\"schema_version\":1,\"source_id\":\"fixture-{}\",\"timestamp_ms\":{},\"features\":[{{\"id\":{},\"value\":{:.12}}},{{\"id\":{},\"value\":{:.12}}},{{\"id\":{},\"value\":{:.12}}}]}}\n",
-            row % 8, row, a, va, b, vb, c, vc
+            "{{\"schema_version\":1,\"source_id\":\"{}-fixture-{}\",\"timestamp_ms\":{},\"features\":[{{\"id\":{},\"value\":{:.12}}},{{\"id\":{},\"value\":{:.12}}},{{\"id\":{},\"value\":{:.12}}}]}}\n",
+            source_kind, row % 4, row, a, va, b, vb, c, vc
         ));
     }
     let fixture_generation_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -107,7 +108,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Exercise the existing deterministic weighted row planner. This is
     // partition planning only; no remote numerical worker execution is claimed.
     let started = Instant::now();
-    let dimension_u64 = u64::try_from(matrix.dimension)?;\n    let nnz_u64 = u64::try_from(matrix.nnz())?;\n    let job = DistributedEigenJob {
+    let dimension_u64 = u64::try_from(matrix.dimension)?;
+    let nnz_u64 = u64::try_from(matrix.nnz())?;
+    let job = DistributedEigenJob {
         job_id: "chaos-crawler-ci-fixture".into(),
         matrix_digest_sha256: matrix.source_digest_sha256.clone(),
         rows: matrix.dimension,
@@ -130,7 +133,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         WorkerOffer {
             node_id: "fixture-node-b".into(),
             max_rows: matrix.dimension,
-            max_nonzeros: matrix.nnz() as u64,
+            max_nonzeros: nnz_u64,
             max_workspace_bytes: 256 * 1024 * 1024,
             compute_weight: 1,
         },
@@ -143,7 +146,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         + matrix.column_indices.len() * 4 + matrix.values.len() * 8);
     binary.extend_from_slice(MAGIC);
     put_u64(&mut binary, dimension_u64);
-    put_u64(&mut binary, matrix.nnz() as u64);
+    put_u64(&mut binary, nnz_u64);
     for value in &matrix.row_offsets { put_u64(&mut binary, *value); }
     for value in &matrix.column_indices { put_u32(&mut binary, *value); }
     for value in &matrix.values { binary.extend_from_slice(&value.to_le_bytes()); }
