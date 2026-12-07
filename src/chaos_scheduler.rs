@@ -196,7 +196,6 @@ impl ChaosSchedulerContext {
     }
 }
 
-
 /// Version of the opt-in replay trace envelope and event contract.
 pub const CHAOS_SCHEDULER_REPLAY_TRACE_VERSION: u32 = 1;
 /// Hard cap for caller-owned replay traces. Normal scheduling never allocates
@@ -283,7 +282,8 @@ impl ChaosSchedulerReplayTrace {
         }
         let candidate_count_u64 = u64::try_from(candidate_count)
             .map_err(|_| ChaosSchedulerReplayError::CandidateCountMismatch)?;
-        self.events.try_reserve(1)
+        self.events
+            .try_reserve(1)
             .map_err(|_| ChaosSchedulerReplayError::AllocationFailed)?;
         let selected = context.next_tie_index(candidate_count);
         self.events.push(ChaosSchedulerReplayEvent {
@@ -339,7 +339,9 @@ impl ChaosSchedulerReplayCursor {
         if topology_fingerprint != trace.topology_fingerprint {
             return Err(ChaosSchedulerReplayError::TopologyMismatch);
         }
-        let event = trace.events.get(self.cursor)
+        let event = trace
+            .events
+            .get(self.cursor)
             .ok_or(ChaosSchedulerReplayError::TraceExhausted)?;
         if u64::try_from(candidate_count).ok() != Some(event.candidate_count) {
             return Err(ChaosSchedulerReplayError::CandidateCountMismatch);
@@ -532,7 +534,9 @@ mod tests {
         let recorded: Vec<_> = observations
             .iter()
             .map(|(count, fingerprint)| {
-                trace.record_next(&mut recording_context, *count, *fingerprint).unwrap()
+                trace
+                    .record_next(&mut recording_context, *count, *fingerprint)
+                    .unwrap()
             })
             .collect();
 
@@ -613,11 +617,10 @@ mod tests {
 
         let mut invalid = trace;
         invalid.initial_checkpoint.state.x = f64::NAN;
-        let mut decoded = invalid.begin_replay(7);
+        let decoded = invalid.begin_replay(7);
         assert!(matches!(
             decoded,
             Err(ChaosSchedulerReplayError::InvalidCheckpoint)
         ));
     }
-
 }
