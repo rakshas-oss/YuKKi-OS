@@ -3,13 +3,28 @@
 ## Release state
 
 - **Latest published GitHub release:** [v6.28.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.28.0) (published 2026-12-06); no manually attached binary assets.
-- **Root Cargo package:** 6.28.0.
-- **Root Cargo.lock package entry:** 6.28.0; the release does not imply a dependency graph change.
-- **OCI image label:** 6.28.0; GHCR publication remains separate.
+- **Root Cargo package:** 6.29.0 (next release candidate; not tagged).
+- **Root Cargo.lock package entry:** 6.29.0 (root package version only; dependency graph unchanged).
+- **OCI image label:** 6.29.0 (next release candidate); GHCR publication remains separate.
 - **Immutable-tag caveat:** v6.28.0 is published and immutable. crates.io upload and OCI publication are independent actions.
 - **Rust toolchain:** 1.98.1. **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor and WASI guest remain independently versioned at 0.1.0.
 - **External package publication:** crates.io and GHCR are not implied by a GitHub source release.
+
+## v6.29.0 candidate scope
+
+The main branch version metadata is advanced to 6.29.0 for the next additive
+feature release. The latest published GitHub release remains v6.28.0 until a
+new tag and release are explicitly created. The candidate adds authenticated
+HTTP streaming for existing YKMC v1 streams and opt-in RTP/UDP transport for
+existing subscriptions, including bounded YKRF/1 fragmentation/reassembly and
+RTCP sender/receiver reports.
+
+The candidate does not add codec transcoding, codec-specific H.264/H.265/Opus/
+AV1 RTP packetization, SRTP, RTSP signalling, feedback-driven congestion
+control or HLS/DASH/CMAF muxing. It preserves existing YKMC v1, MED1,
+BRK1/BRK2, NXR1 and WSM1 identities. The root package version update does not
+change dependency versions; Cargo.lock is updated only for the root package.
 
 ## Main-branch integration after v6.28.0
 
