@@ -58,8 +58,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|index| args.get(index + 1));
     let observations = parse_arg(&args, "--observations", 4096)?;
     let features = parse_arg(&args, "--features", 32)?;
-    if !(64..=100_000).contains(&observations) || !(4..=256).contains(&features) {
-        return Err("observations must be 64..=100000 and features 4..=256".into());
+    if !(64..=50_000).contains(&observations) || !(4..=256).contains(&features) {
+        return Err("observations must be 64..=50000 and features 4..=256".into());
     }
 
     // Deterministic structured records stand in for policy-admitted feed data.
