@@ -1,4 +1,4 @@
-# YuKKi-OS v6.28.0
+# YuKKi-OS v6.29.0 (next release candidate)
 
 > **Coordinate the system. Connect the workload. Keep execution flexible.**
 >
@@ -8,7 +8,9 @@
 >
 > **Paired broker release:** [Overhauled v1.17.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.17.0) · Published 2026-12-06 UTC. Both repositories publish the `crawl-fabric/1` integration; Overhauled v1.17.0 additionally includes the Math Fabric subsystem.
 >
-> **v6.28.0 release:** adds replayable caller-owned Chaos Scheduler contexts, versioned scheduler checkpoints, validated restore, and expanded scheduler qualification. The tie-break remains opt-in and is consulted only after measured lane scores are equal. External crate and OCI publication remain separate.
+> **Latest published release:** v6.28.0 remains the latest immutable GitHub release. The main branch is being prepared as v6.29.0; the updated Cargo and OCI metadata are candidate version values, not a published tag or registry upload.
+
+> **v6.29.0 candidate:** adds authenticated HTTP streaming for length-prefixed YKMC frames and opt-in RTP/UDP delivery for existing subscriptions, with bounded YKRF/1 fragmentation/reassembly and RTCP reporting. Existing stream ownership, egress budgets and wire identities remain in force.
 
 YuKKi-OS brings together authenticated peer networking, workload coordination, bounded stream processing, WebAssembly execution, spatial and multivariate data paths, and interoperability with the separate [Overhauled](https://github.com/rakshas-oss/overhauled) broker. It is a distributed systems platform—not just an MPMC microkernel.
 
@@ -49,15 +51,14 @@ not a broker hop or page-body transfer. See
 [Distributed crawler frontier](docs/DISTRIBUTED_CRAWLER_FABRIC.md) for setup,
 resource limits and recovery constraints.
 
-## Post-release main-branch media transport
+## v6.29.0 candidate: HTTP and RTP/RTCP media transport
 
-After the v6.28.0 tag was published, the main branch gained two opt-in media
-transport paths: authenticated HTTP delivery of length-prefixed YKMC v1
-frames, and RTP/UDP delivery for an existing stream subscription. The RTP
-path uses the shared YKRF/1 envelope to fragment complete YKMC frames and
-includes bounded reassembly plus RTCP sender/receiver-report support. These
-are post-release main-branch integrations, not features of the immutable
-v6.28.0 tag.
+The v6.29.0 candidate incorporates two opt-in media transport paths:
+authenticated HTTP delivery of length-prefixed YKMC v1 frames, and RTP/UDP
+delivery for an existing stream subscription. The RTP path uses the shared
+YKRF/1 envelope to fragment complete YKMC frames and includes bounded
+reassembly plus RTCP sender/receiver-report support. These additions are
+proposed for v6.29.0 and are not part of the immutable v6.28.0 tag.
 
 The transport layer does not add codec transcoding or claim H.264, H.265, Opus
 or AV1 RTP payload-format compatibility. SRTP, RTSP signalling,
@@ -92,6 +93,7 @@ See [crawler fabric](docs/WASM_CRAWLER.md), [worker containment](docs/WASM_WORKE
 ## Choose a starting point
 
 - **Build the runtime:** [Build and run](#build-and-run) and the [platform deployment notes](#platform-deployment).
+- **Use HTTP/RTP media streaming:** [streaming guide](docs/USER_HOWTO_STREAMING.md) (YKMC-over-HTTP, YKRF/1 RTP/UDP and RTCP limits).
 - **Add crawler processing:** [WASM Crawler Fabric](docs/WASM_CRAWLER.md).
 - **Scale crawler workers:** [Distributed crawler frontier](docs/DISTRIBUTED_CRAWLER_FABRIC.md) (opt-in; Overhauled mTLS coordinator).
 - **Compose WebAssembly programs:** [composition guide](docs/WASM_PROGRAM_COMPOSITION.md).
@@ -105,7 +107,7 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 ## Current baseline
 - **Latest published YuKKi-OS release:** v6.28.0 (2026-12-06 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.28.0). The paired broker release is [Overhauled v1.17.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.17.0).
 - **Release assets:** v6.28.0 has no manually attached binary assets; GitHub source archives are available.
-- **Release metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are synchronized at 6.28.0. This GitHub source release does not imply crates.io or GHCR publication.
+- **Release metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata remain 6.28.0 in the published v6.28.0 tag; the candidate branch advances them to 6.29.0. This GitHub source release does not imply crates.io or GHCR publication.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
