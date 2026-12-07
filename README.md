@@ -369,7 +369,7 @@ PR #168 merged to main at 2869a8baf9f1dd878b492b9c78fd1ca2562d2a0d as part of th
 
 ## Package distribution
 
-The latest published GitHub source release is [v6.27.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.27.0). The release source includes root Cargo/Cargo.lock and OCI metadata at 6.27.0; this does not by itself publish the crate to crates.io or an image to GHCR. Use a crates.io dependency only after that exact version is visible in the registry. See [package distribution and publishing](docs/PACKAGING.md) for source installation, package validation, and publisher setup.
+The latest published GitHub source release is [v6.30.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0). The release source includes root Cargo/Cargo.lock and OCI metadata at 6.30.0; this does not by itself publish the crate to crates.io or an image to GHCR. Use a crates.io dependency only after that exact version is visible in the registry. See [package distribution and publishing](docs/PACKAGING.md) for source installation, package validation, and publisher setup.
 
 ## Security and hardening notes
 
