@@ -1,54 +1,35 @@
 ## v6.30.1 patch candidate — Chaos Crawler end-to-end benchmark
 
-- Add a deterministic CI benchmark from bounded synthetic crawler observations through existing Chaos Scheduler tie-breaking, sparse CSR construction, bounded partition planning and the Overhauled CPU Lanczos solve.
-- Bind the solver input to the canonical CSR artifact and record source/CSR digests, stage timings, partition/workspace accounting and repository revisions.
-- Keep the harness CPU-only and hermetic. It does not claim live HTTP fetching, HTML/WASM extraction, remote multi-node SpMV or physical GPU/NPU execution.
+- Add a deterministic CPU CI benchmark from bounded synthetic crawler observations through existing Chaos Scheduler tie-breaking, sparse CSR construction, bounded partition planning and the Overhauled CPU Lanczos solve.
+- Pass the exact canonical CSR artifact to the solver and record source/CSR digests, stage timings, partition/workspace accounting and repository revisions.
+- Keep the harness hermetic. It does not claim live HTTP fetching, HTML/WASM extraction, remote multi-node SpMV or physical GPU/NPU execution.
 - Preserve production crawler SSRF protections, default admission behavior, Chaos Engine tie-breaking semantics and existing protocol identities.
 
 The v6.30.1 patch candidate is not tagged or published. It adds benchmark/validation tooling without changing the public runtime API or wire protocols.
 
 ---
 
-## v6.30.1 patch candidate — Chaos Crawler end-to-end benchmark
+## v6.30.0 (published 2026-12-07)
+Date: 2026-12-07
 
-The candidate documents YuKKi-OS integration with the latest merged
-accelerator and distributed-computation work:
+### Heterogeneous eigensolver coordination and Chaos Crawler workload construction
 
-- Track the complete Overhauled NPU sparse Lanczos solver and its bounded,
-  cancellation-aware execution contract. YuKKi-OS remains the workload
-  coordinator; solver execution and exact CPU residual verification belong
-  to the selected Overhauled backend.
-- Record the Linux Ethos-U85 sparse SpMV adapter and the supported
-  Windows ARM64 Qualcomm QNN HTP adapter as optional backend capabilities.
-  Neither backend is assumed present on a generic host.
-- Advance the distributed eigensolver coordination core: bounded symmetric
-  job validation, stable weighted CSR row partition planning, per-node
-  shard/workspace estimates and deterministic scalar collective aggregation.
-  This is not yet a complete remote Lanczos implementation: authenticated
-  numerical transport, remote SpMV, global vector exchange, cancellation
-  and recovery remain follow-on work.
-- Preserve Chaos Engine tie-breaking semantics, caller-owned replayable
-  scheduler contexts, existing crawler throughput safeguards and wire
-  identities. Distribution and accelerator offload remain explicit choices.
-
-The v6.30.0 candidate is not tagged or published. Hardware and multi-node
-qualification are distinct from CPU-only CI and planning-core tests.
+- Add bounded symmetric distributed-eigensolver job validation, stable weighted CSR row partition planning, per-node workspace estimates and deterministic scalar collective aggregation.
+- Add Chaos Crawler sparse-workload construction from bounded structured observations while retaining existing scheduler tie-breaking semantics.
+- Keep remote numerical transport, remote SpMV, global vector exchange and complete multi-node Lanczos execution as explicit follow-on work.
+- Preserve caller-owned replayable Chaos Scheduler contexts, crawler throughput safeguards and existing protocol identities.
 
 ---
 
-## v6.30.0 (published 2026-12-07)
+## v6.29.0 (published 2026-12-07)
 Date: 2026-12-07
 
 ### HTTP and RTP/RTCP media transport
 
-- Publish authenticated HTTP delivery of length-prefixed YKMC v1 frames for
-  existing streams, reusing stream ownership, relay policy, egress budgets,
-  idle timeouts and bounded concurrent-session admission.
-- Publish opt-in RTP/UDP delivery for existing subscriptions, with bounded
-  YKRF/1 fragmentation/reassembly and RTCP sender/receiver-report support.
+- Publish authenticated HTTP delivery of length-prefixed YKMC v1 frames for existing streams, reusing stream ownership, relay policy, egress budgets, idle timeouts and bounded concurrent-session admission.
+- Publish opt-in RTP/UDP delivery for existing subscriptions, with bounded YKRF/1 fragmentation/reassembly and RTCP sender/receiver-report support.
 - Preserve existing YKMC v1, MED1, BRK1/BRK2, NXR1 and WSM1 wire identities.
-- Keep codec transcoding, codec-specific RTP payload formats, SRTP, RTSP,
-  feedback congestion control and HLS/DASH/CMAF muxing outside this release.
+- Keep codec transcoding, codec-specific RTP payload formats, SRTP, RTSP, feedback congestion control and HLS/DASH/CMAF muxing outside this release.
 
 ---
 
