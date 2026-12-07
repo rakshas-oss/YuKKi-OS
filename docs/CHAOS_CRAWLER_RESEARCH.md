@@ -1,0 +1,483 @@
+# Chaos Crawler: distributed data-to-computation research
+
+**Status:** Research and integration plan. This document describes the current
+crawler and numerical foundations, then identifies the work still required to
+connect them into an end-to-end distributed sparse-computation pipeline. It
+does not claim that the complete Chaos Crawler eigensolver pipeline is already
+implemented.
+
+**Repository boundary:** YuKKi-OS owns crawler policy, data acquisition,
+distributed frontier participation, workload meaning and Chaos Engine
+scheduling semantics. Overhauled owns local broker execution, Math Fabric
+numerical primitives, accelerator backends and broker-side resource admission.
+
+## 1. Research objective
+
+Chaos Crawler explores a data-to-computation pipeline in which bounded,
+distributed acquisition of structured observations can feed multivariate and
+sparse numerical workloads, including eigensolver experiments.
+
+The research question is not simply whether crawling can be distributed or
+whether a sparse kernel can run on a GPU. It is whether the complete path from
+source discovery through data preparation, sparse computation and result
+publication can scale across nodes and heterogeneous hardware without
+sacrificing:
+
+- source and network policy;
+- bounded memory, concurrency, queues, retries and execution time;
+- numerical validity, convergence reporting and reproducibility;
+- the established Chaos Engine tie-breaking behavior;
+- crawler throughput and the existing single-worker fast path; or
+- truthful reporting of actual execution, transfer and placement outcomes.
+
+The name **Chaos** refers to the existing YuKKi-OS Chaos Engine scheduling
+and tie-breaking facilities. It does not mean that numerical results are
+randomized, that the eigensolver is a chaotic numerical method, or that
+Chaos Engine decisions may change mathematical results.
+
+## 2. Current implementation boundary
+
+The following table separates existing capabilities from the proposed
+integration. Status refers to the repository implementation, not a claim of
+independent production qualification.
+
+| Area | Current status | Boundary |
+|---|---|---|
+| Single-worker crawler | Implemented | Existing `Crawler::crawl()` path remains the default. |
+| Local multi-worker frontier | Implemented, opt-in | Bounded process-local URL coordination and worker admission. |
+| Distributed frontier | Implemented, opt-in | YuKKi workers use Overhauled's mTLS `crawl-fabric/1` lease coordinator. |
+| Fetch and extraction policy | Implemented | YuKKi retains URL validation, DNS pinning, robots enforcement, fetch limits and YCR1/YCE1 processing. |
+| Sitemap/feed bootstrap | Implemented as opt-in discovery | Registered sitemap/feed acquisition is bounded and policy-controlled; it is not an unrestricted crawl seed source. |
+| Chaos scheduling | Implemented | Chaos is a tie-break for otherwise equivalent choices, not an override of measured load, capacity, deadlines or explicit placement. |
+| Multivariate numeric tooling | Implemented foundations | YuKKi has numeric data paths and benchmark-driven datasets; this does not imply automatic conversion of arbitrary pages into matrices. |
+| Sparse CSR and CPU Lanczos | Implemented in Overhauled Math Fabric | Bounded CPU reference path with validation, reorthogonalization, residual and convergence reporting. |
+| Single-GPU sparse Lanczos | Implemented as optional CUDA path | Device-resident Krylov work; no automatic dispatch or crawler integration. |
+| Multi-GPU sparse SpMV | Implemented as opt-in primitives/session | Topology discovery, row partitioning, serialized/concurrent SpMV and persistent session support. |
+| Multi-GPU Lanczos | Not yet implemented | Krylov basis coordination, reductions and reorthogonalization across devices remain required. |
+| Crawler-to-sparse-workload adapter | Not yet implemented | No automatic page/feed-to-CSR conversion or eigensolver submission is claimed. |
+| Multi-node distributed eigensolver | Not yet implemented | The distributed crawler frontier is not a distributed numerical solver. |
+| NPU eigensolver backend | Not yet implemented | Backend capability or broker selection interfaces do not prove a sparse eigensolver kernel exists for an NPU. |
+| End-to-end Chaos Crawler benchmark | Not yet established | Component benchmarks must not be represented as full ingestion-to-result measurements. |
+
+Implementation references:
+
+- [YuKKi-OS distributed crawler frontier](DISTRIBUTED_CRAWLER_FABRIC.md)
+- [YuKKi-OS empty-dataspace bootstrap](EMPTY_DATASPACE_BOOTSTRAP.md)
+- [YuKKi-OS crawler and WASM processing](WASM_CRAWLER.md)
+- [YuKKi-OS crawler page-memory backends](CRAWLER_PLATFORM_PAGE_MEMORY.md)
+- [Overhauled Math Fabric and sparse eigensolver](https://github.com/rakshas-oss/overhauled/blob/main/docs/MATH_FABRIC.md)
+- [Overhauled distributed crawler frontier contract](https://github.com/rakshas-oss/overhauled/blob/main/docs/CRAWL_FABRIC_V1.md)
+
+For the detailed state of CUDA sparse and multi-GPU APIs, use the Overhauled
+Math Fabric document as the implementation authority. In particular,
+persistent multi-GPU SpMV is not the same as a multi-GPU Lanczos eigensolver.
+
+## 3. System architecture and ownership
+
+### 3.1 Data and execution flow
+
+The intended research pipeline is:
+
+1. **Discover sources.** Start from explicit seeds, registered manifests,
+   allowlisted sitemaps or feeds. Source discovery remains opt-in and bounded.
+2. **Acquire data.** YuKKi workers validate URLs, pin public DNS results,
+   enforce robots rules, pace requests and apply per-page and per-worker byte
+   and time limits.
+3. **Extract and normalize.** Produce bounded structured observations with
+   source identity, timestamps, units, schema/version and provenance. Raw page
+   HTML is not sent to the broker as a numerical workload.
+4. **Validate a dataset.** Reject malformed, non-finite, inconsistent or
+   out-of-policy records before numerical preparation. Missing values,
+   duplicate observations, unit conversions and time-window rules must be
+   explicit domain policy, not implicit solver behavior.
+5. **Construct a sparse problem.** A future adapter maps a documented
+   domain-specific dataset representation into canonical CSR and associated
+   metadata. Matrix construction must be deterministic for a fixed input
+   dataset and configuration.
+6. **Solve.** Overhauled Math Fabric provides local numerical execution and
+   supported CPU/GPU paths. A future distributed solver may partition work
+   across nodes after its numerical and failure semantics are specified.
+7. **Validate and publish results.** Check residuals, convergence, finite
+   outputs, provenance and completion status before publishing a result.
+   Results carry enough metadata to reproduce the input selection and solver
+   configuration.
+
+The crawler frontier distributes URL ownership; it does not distribute
+matrix rows, Krylov vectors, reductions or eigensolver state. Those require a
+separate, explicitly versioned numerical-work protocol.
+
+### 3.2 Responsibility split
+
+**YuKKi-OS**
+
+- source registration, crawl policy and URL-fetch authority;
+- local and remote frontier participation;
+- page extraction, structured observation preparation and provenance;
+- Chaos Engine scheduling and deterministic tie-breaking semantics;
+- workload deadlines and high-level job meaning;
+- authenticated peer/control-plane coordination;
+- bounded WASM processing when explicitly enabled.
+
+**Overhauled**
+
+- local broker admission and worker-class queues;
+- Math Fabric operations and sparse numerical primitives;
+- supported CPU and accelerator execution backends;
+- local device capability and topology discovery;
+- device-side allocation limits, synchronization, cancellation and cleanup;
+- actual backend and execution telemetry.
+
+The crawler's distributed frontier is coordinated by Overhauled, but
+Overhauled does not fetch URLs, enforce robots policy or receive raw page HTML
+as part of frontier leasing. Application code may separately submit bounded,
+prepared computation through supported broker interfaces; that is not an
+automatic crawler-to-eigensolver integration.
+
+## 4. Chaos Engine semantics
+
+Chaos Engine behavior is part of the scheduling contract and must remain
+stable while the computational pipeline evolves.
+
+- Chaos may break ties only among choices that are equivalent under the
+  existing scheduler's measured criteria.
+- It must not outrank queue pressure, capacity, deadlines, explicit affinity,
+  resource eligibility or verified placement constraints.
+- A deterministic caller-owned scheduler context and checkpoint must retain
+  their versioned replay semantics.
+- Zero- and one-candidate decisions must retain their existing behavior.
+- A solver's initialization, sparse matrix values, reduction order,
+  convergence tests and eigenpair selection must not depend on crawler
+  scheduling randomness.
+- Replaying a crawl scheduling decision is distinct from reproducing a
+  numerical result. Numerical reproducibility requires its own dataset,
+  solver, backend and reduction metadata.
+
+Any future coupling between crawl admission and compute scheduling must be
+opt-in, measured, and isolated from the ordinary crawler path. Do not add a
+global lock, broker round-trip, device discovery call or numerical work to the
+per-URL hot path.
+
+## 5. Numerical workload contract
+
+The initial numerical target is sparse computation, with symmetric CSR
+eigensolver experiments as the first well-defined workload.
+
+### Input requirements
+
+A numerical job should identify:
+
+- dataset and immutable content digest;
+- source and observation provenance;
+- schema and normalization version;
+- matrix dimensions and nonzero count;
+- canonical CSR row offsets, column indices and finite values;
+- symmetry requirement and validation outcome;
+- scalar type and index width;
+- solver and initialization configuration;
+- workspace and memory ceilings;
+- deadline, cancellation token and retry policy.
+
+The adapter must reject malformed CSR, out-of-range or unordered column
+indices, invalid row offsets, non-finite coefficients, unsupported matrix
+properties and arithmetic overflow before execution.
+
+### Result requirements
+
+A successful result should report:
+
+- requested and actual backend;
+- device and node identity where available;
+- matrix and dataset digests;
+- eigenvalue/eigenvector result and scalar type;
+- Ritz residual and convergence state;
+- iteration count and termination reason;
+- solver configuration and numerical tolerances;
+- elapsed time, transfer time and bytes moved where measured;
+- memory-budget use and any fallback or rejected placement;
+- software, driver and hardware identifiers needed to interpret the result.
+
+A non-converged result must remain explicitly non-converged. Do not silently
+promote a partial Ritz estimate to an exact eigenpair.
+
+### Numerical determinism
+
+Stable row ownership and fixed-order result assembly are necessary but do not
+by themselves guarantee bitwise-identical floating-point results across
+different devices. Parallel reduction trees, fused operations and backend
+implementations can change rounding. Define the required level explicitly:
+mathematical tolerance, deterministic-within-backend, or bitwise replay.
+Never claim cross-vendor bitwise reproducibility without evidence.
+
+## 6. Distributed execution model
+
+Distributed crawling and distributed numerical execution are separate
+protocols with different ownership and failure behavior.
+
+A future numerical coordinator must define:
+
+- versioned job and partition descriptors;
+- authenticated node and worker identity;
+- deterministic partition ownership and stable partition identifiers;
+- bounded matrix, vector and intermediate transfer sizes;
+- per-node and cluster-wide admission limits;
+- explicit memory and accelerator requirements;
+- cancellation propagation and bounded teardown;
+- retry rules for pure computation and duplicate-result suppression;
+- deterministic aggregation order where required;
+- node-loss, device-loss and partial-result handling;
+- durable checkpointing if restart recovery is a requirement.
+
+Do not reuse crawler URL leases as numerical task leases. A URL lease
+represents permission to fetch a resource; a numerical partition has
+different input immutability, memory, retry and aggregation requirements.
+
+For iterative Lanczos, the distributed design must account for repeated
+sparse matrix/vector operations, Krylov basis storage, global dot products,
+orthogonalization and projected eigensolve. Communication cost can dominate
+the arithmetic. Partitioning must therefore be evaluated against the
+communication and synchronization cost of the full iteration, not only
+nonzero counts or nominal accelerator throughput.
+
+A multi-node solver must not be advertised until numerical partitions,
+collective operations, failure semantics and physical multi-node validation
+exist.
+
+## 7. Performance principles
+
+The objective is end-to-end throughput, not maximum accelerator utilization
+at any cost.
+
+- Preserve the ordinary single-worker crawler path.
+- Keep local crawling local; use the remote frontier only when cross-worker
+  coordination justifies its lease/control-plane overhead.
+- Do not transfer page bodies to Overhauled merely to schedule numerical work.
+- Prepare and validate structured data outside the solver's inner loop.
+- Reuse resident matrix and device resources across iterative operations where
+  the backend API supports it.
+- Avoid repeated host/device transfers of Krylov vectors and sparse matrices.
+- Use device-resident intermediates when they reduce total cost and remain
+  within explicit memory ceilings.
+- Compare CPU, single-GPU and multi-GPU execution at the same problem size and
+  accuracy requirement.
+- Keep accelerator dispatch opt-in until representative crossover evidence
+  supports a safe policy.
+- Report rejected accelerator placement and CPU fallback rather than
+  describing requested placement as achieved placement.
+- Avoid adding broker hops, shared hot locks or per-page telemetry work to
+  the fetch/extraction fast path.
+
+The current distributed crawler uses bounded URL leases. Its coordinator is
+in-memory, lease expiry can lead to at-least-once processing, and worker-side
+byte and WASM budgets are not automatically cluster-wide. Side-effecting
+processors must be idempotent. These properties must not be described as
+durable exactly-once job execution.
+
+## 8. Benchmark and validation plan
+
+Benchmarks should be staged so that a component improvement is not confused
+with an end-to-end system improvement.
+
+### A. Crawler baseline
+
+Measure the existing single-worker path and opt-in local/remote frontier
+modes on the same controlled source corpus.
+
+Record:
+
+- pages and bytes fetched per second;
+- successful, rejected, retried and timed-out pages;
+- extraction throughput and queue wait;
+- CPU and memory use;
+- per-host request pacing and policy outcomes;
+- frontier lease latency and coordinator load;
+- page-memory evidence where supported;
+- effect of worker count and concurrency on tail latency.
+
+Report local and remote modes separately. Remote mode includes lease/control
+exchanges; do not compare it to local mode without accounting for that cost.
+
+### B. Dataset preparation
+
+Measure structured-record throughput, validation rejection rates, duplicate
+handling, normalization cost, CSR construction time, matrix dimensions and
+nonzero count. Preserve source and dataset digests so the numerical benchmark
+can be replayed independently of network fetching.
+
+### C. Numerical baseline
+
+Use the bounded CPU CSR/SpMV and CPU Lanczos reference as the correctness
+baseline. Compare supported single-GPU Lanczos on identical validated
+symmetric CSR inputs. Record residuals, convergence, eigenvalue agreement,
+iterations, median and tail latency, and workspace use.
+
+### D. Multi-GPU primitives
+
+Evaluate topology discovery, partition planning, serialized and concurrent
+multi-GPU SpMV, and persistent-session apply separately. Require physical
+multi-GPU hardware for runtime claims. Toolkit compilation or a test skipped
+because no GPU is attached is not physical-device validation.
+
+Do not call multi-GPU SpMV a multi-GPU eigensolver benchmark.
+
+### E. End-to-end experiment
+
+Only after the crawler-to-dataset adapter and job lifecycle exist, measure
+source-to-result latency and sustained completed numerical jobs per second.
+Include fetching, normalization, matrix construction, queueing, transfers,
+solver execution, result validation and publication. Report both warm and cold
+runs and distinguish network-bound, CPU-bound and accelerator-bound phases.
+
+### F. Reproducibility record
+
+Every published result should include:
+
+- source corpus and dataset digest;
+- repository commit and build configuration;
+- CPU, GPU/NPU and interconnect models;
+- OS, compiler, driver and runtime versions;
+- matrix dimensions, nonzeros, scalar/index types and sparsity profile;
+- solver parameters, tolerance and convergence criteria;
+- per-device and aggregate memory ceilings;
+- raw benchmark output and repeat count;
+- whether hardware was physical, virtualized or simulated.
+
+Modeled energy estimates must be labeled as modeled. Do not report them as
+measured power or whole-system energy savings.
+
+## 9. Security and resource safeguards
+
+The crawler and numerical pipeline must preserve the existing trust boundaries.
+
+- Only the native YuKKi host fetches external URLs under allowlist, DNS,
+  robots, redirect, pacing, timeout and byte policies.
+- A WASM processor receives only bounded input and explicitly granted
+  capabilities; it does not gain unrestricted sockets, process creation,
+  credentials or filesystem access.
+- Distributed frontier workers authenticate to the Overhauled coordinator
+  using the existing TLS 1.3 mutual-authentication contract.
+- URL leases are fenced and bounded. Lease expiry may cause reprocessing.
+- Numerical jobs must authenticate their submitter and participating nodes
+  and validate dataset/job identity before accepting results.
+- Every matrix, vector, Krylov workspace, staging buffer, queue and transfer
+  must have an explicit limit.
+- Cancellation must stop new work, drain or safely terminate submitted device
+  work, and release resources before reporting completion.
+- On allocation, device, node or validation failure, do not publish partial
+  output as a successful result.
+- A requested NUMA node, accelerator or memory domain is a preference unless
+  the relevant backend reports verified evidence.
+
+Do not weaken existing protocol conformance, crawler URL protections, Chaos
+Engine semantics or native platform tests to make an integration pass.
+
+## 10. Roadmap and exit criteria
+
+### Phase 1 — document and freeze the workload contract
+
+- Define the structured observation schema and provenance requirements.
+- Define deterministic normalization and sparse matrix construction for one
+  explicit dataset family.
+- Specify job/result metadata, memory ceilings and convergence criteria.
+- Keep crawler fetching and numerical execution decoupled.
+
+**Exit:** a fixed input corpus produces a reproducible, validated CSR dataset
+with a stable digest and a documented CPU reference result.
+
+### Phase 2 — local crawler-to-numerics adapter
+
+- Add an explicit opt-in adapter from validated structured observations to
+  the numerical job input.
+- Keep the adapter outside the per-URL fetch hot path.
+- Submit prepared data through a bounded local execution interface.
+- Preserve existing crawler defaults and provide a no-op/disabled configuration
+  when numerical processing is not requested.
+
+**Exit:** an end-to-end local run produces a validated numerical result with
+provenance, without changing default crawler behavior or adding unbounded
+queues/copies.
+
+### Phase 3 — single-node heterogeneous solver evaluation
+
+- Compare CPU reference and single-GPU resident Lanczos.
+- Define and test accelerator eligibility, fallback and strict-required
+  behavior.
+- Measure complete API cost, including transfer, synchronization and teardown.
+- Keep automatic dispatch disabled until representative crossover evidence
+  exists.
+
+**Exit:** repeatable physical-hardware measurements show correctness,
+convergence and workload-specific performance boundaries.
+
+### Phase 4 — multi-GPU iterative solver
+
+- Extend persistent multi-GPU SpMV into a complete iterative solver.
+- Add bounded distributed Krylov basis management and deterministic reduction
+  policy.
+- Define reorthogonalization, cancellation, device loss and cleanup behavior.
+- Add physical multi-GPU numerical tests and fault-injection coverage.
+
+**Exit:** multi-GPU eigenpairs match the CPU reference within declared
+tolerances across a documented matrix suite, with resource and failure tests.
+
+### Phase 5 — multi-node numerical coordination
+
+- Define a separate authenticated numerical job/partition protocol.
+- Add node-level admission, partition execution, aggregation and cancellation.
+- Decide whether checkpoints are durable and what retry guarantees are
+  actually supported.
+- Validate heterogeneous node combinations and partial failure behavior.
+
+**Exit:** physical multi-node tests demonstrate correct results, bounded
+resource use, authenticated coordination and transparent failure reporting.
+
+### Phase 6 — cross-vendor and research qualification
+
+- Add additional accelerator adapters only where real kernels and test
+  hardware exist.
+- Compare vendor implementations using identical datasets and tolerances.
+- Publish raw benchmark artifacts, reproducibility instructions and known
+  limitations.
+- Invite external numerical and systems review.
+
+**Exit:** independently reproducible results and documented compatibility
+boundaries support external technical evaluation.
+
+## 11. Collaboration opportunities
+
+The most useful external review is focused and falsifiable:
+
+- **Eigensolver researchers:** convergence, reorthogonalization, sparse
+  partitioning, reduction strategies and numerical conformance.
+- **Distributed linear algebra projects:** communication-avoiding methods,
+  task scheduling, collective operations and benchmark methodology.
+- **GPU vendors:** supported sparse-kernel APIs, device topology, memory
+  interoperability, synchronization and physical test systems.
+- **Portable compute communities:** capability discovery and backend
+  interoperability without replacing vendor runtimes.
+- **Crawler/data systems researchers:** source governance, streaming dataset
+  construction, provenance and bounded distributed ingestion.
+
+The initial collaboration request should ask for technical review or a
+comparative benchmark, not imply that a vendor has endorsed the project or
+committed hardware.
+
+## 12. Non-goals and claims discipline
+
+This project does not aim to:
+
+- replace established vendor runtimes, SYCL, CUDA, ROCm or numerical libraries;
+- route every crawler fetch through the broker;
+- send raw page HTML to the numerical execution tier;
+- make every crawler observation an eigensolver input;
+- force GPU/NPU execution when CPU is faster or required capabilities are
+  unavailable;
+- change Chaos Engine tie-breaking to influence numerical answers;
+- claim that a multi-GPU SpMV primitive is a distributed eigensolver;
+- claim multi-node eigensolver support before the numerical protocol and
+  physical tests exist;
+- claim exactly-once execution from expiring crawler leases; or
+- infer physical NUMA/device placement from a requested hint.
+
+**Success means a measured, reproducible path from governed distributed data
+acquisition to correct sparse numerical results, with each boundary,
+resource cost and execution outcome visible.**
