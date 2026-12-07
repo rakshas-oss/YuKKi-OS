@@ -55,7 +55,7 @@ independent production qualification.
 | Multi-GPU sparse SpMV | Implemented as opt-in primitives/session | Topology discovery, row partitioning, serialized/concurrent SpMV and persistent session support. |
 | Multi-GPU Lanczos | Implemented in Overhauled as a correctness-first, opt-in solver | Uses persistent multi-GPU SpMV, with the Krylov basis and deterministic scalar reductions in bounded host workspace. It is not yet a fully device-resident Krylov implementation; physical multi-GPU runtime qualification remains required. |
 | Crawler-to-sparse-workload adapter | Implemented as an opt-in library primitive | `crawler_sparse::build_gram_csr` converts bounded schema-v1 sparse numeric observations into deterministic symmetric Gram-matrix CSR. It does not fetch pages, run in the crawler hot path, or submit to a solver. |
-| Multi-node distributed eigensolver | Not yet implemented | The distributed crawler frontier is not a distributed numerical solver. |
+| Multi-node eigensolver coordination core | Initial bounded primitives implemented in YuKKi-OS | `distributed_eigensolver` validates symmetric job envelopes, builds stable weighted CSR row partitions from worker offers, estimates per-node shard/Krylov memory, and performs ordered scalar collectives. It is not yet a networked solver: remote CSR/vector transfer, worker SpMV, global vector exchange, authenticated numerical transport, cancellation, and physical multi-node execution remain outstanding. |
 | NPU eigensolver backend | Not yet implemented | Backend capability or broker selection interfaces do not prove a sparse eigensolver kernel exists for an NPU. |
 | End-to-end Chaos Crawler benchmark | Not yet established | Component benchmarks must not be represented as full ingestion-to-result measurements. |
 
@@ -215,19 +215,31 @@ Never claim cross-vendor bitwise reproducibility without evidence.
 Distributed crawling and distributed numerical execution are separate
 protocols with different ownership and failure behavior.
 
-A future numerical coordinator must define:
+The first coordination primitives now live in YuKKi-OS's
+`distributed_eigensolver` module. A validated symmetric job envelope carries
+the matrix digest, dimensions, Lanczos limits, seed and workspace ceilings.
+Worker offers are sorted by node identity and assigned contiguous weighted CSR
+row ranges; the planner checks row/nonzero capacity and estimates each shard's
+CSR plus Krylov-vector storage. Scalar collective rounds bind contributions to
+a job, iteration and reduction phase, reject duplicates/non-finite values, and
+sum in stable partition-ID order.
 
-- versioned job and partition descriptors;
-- authenticated node and worker identity;
-- deterministic partition ownership and stable partition identifiers;
-- bounded matrix, vector and intermediate transfer sizes;
-- per-node and cluster-wide admission limits;
-- explicit memory and accelerator requirements;
+These primitives are local and transport-independent. They do not yet move
+CSR shards or Krylov vectors between machines, execute remote SpMV, exchange
+ghost-vector values, authenticate numerical worker sessions, propagate
+cancellation, retry lost workers, or run a complete distributed Lanczos loop.
+They must not be described as a multi-node solver.
+
+The remaining coordinator and execution protocol must define:
+
+- versioned wire messages and authenticated node/worker identity;
+- bounded CSR shard, vector and intermediate transfer sizes;
+- per-node and cluster-wide admission limits including transport/backend
+  staging allocations;
 - cancellation propagation and bounded teardown;
 - retry rules for pure computation and duplicate-result suppression;
-- deterministic aggregation order where required;
 - node-loss, device-loss and partial-result handling;
-- durable checkpointing if restart recovery is a requirement.
+- durable checkpointing only if restart recovery is explicitly implemented.
 
 Do not reuse crawler URL leases as numerical task leases. A URL lease
 represents permission to fetch a resource; a numerical partition has
@@ -449,14 +461,21 @@ its own correctness and measured benefit.
 
 ### Phase 5 — multi-node numerical coordination
 
-- Define a separate authenticated numerical job/partition protocol.
-- Add node-level admission, partition execution, aggregation and cancellation.
+- **Implemented first increment:** add the transport-independent
+  `distributed_eigensolver` job validation, stable weighted CSR row planning,
+  per-node shard/Krylov workspace estimates, and ordered scalar collective
+  rounds with duplicate/non-finite/missing-contribution rejection.
+- Add a separate authenticated numerical job/partition wire protocol and
+  bounded CSR/vector transfer.
+- Add remote partition execution, global vector exchange, node-level admission,
+  cancellation and failure-aware aggregation.
 - Decide whether checkpoints are durable and what retry guarantees are
   actually supported.
 - Validate heterogeneous node combinations and partial failure behavior.
 
 **Exit:** physical multi-node tests demonstrate correct results, bounded
 resource use, authenticated coordination and transparent failure reporting.
+The current planning/collective primitives do not meet this exit criterion.
 
 ### Phase 6 — cross-vendor and research qualification
 
