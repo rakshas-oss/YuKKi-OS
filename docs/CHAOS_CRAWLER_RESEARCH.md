@@ -55,8 +55,8 @@ independent production qualification.
 | Multi-GPU sparse SpMV | Implemented as opt-in primitives/session | Topology discovery, row partitioning, serialized/concurrent SpMV and persistent session support. |
 | Multi-GPU Lanczos | Implemented in Overhauled as a correctness-first, opt-in solver | Uses persistent multi-GPU SpMV, with the Krylov basis and deterministic scalar reductions in bounded host workspace. It is not yet a fully device-resident Krylov implementation; physical multi-GPU runtime qualification remains required. |
 | Crawler-to-sparse-workload adapter | Implemented as an opt-in library primitive | `crawler_sparse::build_gram_csr` converts bounded schema-v1 sparse numeric observations into deterministic symmetric Gram-matrix CSR. It does not fetch pages, run in the crawler hot path, or submit to a solver. |
-| Multi-node eigensolver coordination core | Initial bounded primitives implemented in YuKKi-OS | `distributed_eigensolver` validates symmetric job envelopes, builds stable weighted CSR row partitions from worker offers, estimates per-node shard/Krylov memory, and performs ordered scalar collectives. It is not yet a networked solver: remote CSR/vector transfer, worker SpMV, global vector exchange, authenticated numerical transport, cancellation, and physical multi-node execution remain outstanding. |
-| NPU eigensolver backend | Not yet implemented | Backend capability or broker selection interfaces do not prove a sparse eigensolver kernel exists for an NPU. |
+| Multi-node eigensolver coordination core | Implemented initial bounded primitives in YuKKi-OS | `distributed_eigensolver` validates symmetric job envelopes, builds stable weighted CSR row partitions from worker offers, estimates per-node shard/Krylov memory, and performs ordered scalar collectives. It is not yet a networked solver: remote CSR/vector transfer, worker SpMV, global vector exchange, authenticated numerical transport, cancellation, and physical multi-node execution remain outstanding. |
+| NPU sparse SpMV | Partially implemented in Overhauled | The bounded NpuSpmvExecutor contract and optional Qualcomm QNN HTP matrix-specific quantized SpMV adapter are merged. This is not a full NPU Lanczos solver; host FP64 recurrence/reductions and final residual validation remain. Snapdragon hardware validation is outstanding; Ethos-U85 sparse SpMV is not implemented. |
 | End-to-end Chaos Crawler benchmark | Not yet established | Component benchmarks must not be represented as full ingestion-to-result measurements. |
 
 Implementation references:
@@ -106,7 +106,9 @@ The intended research pipeline is:
 
 The crawler frontier distributes URL ownership; it does not distribute
 matrix rows, Krylov vectors, reductions or eigensolver state. Those require a
-separate, explicitly versioned numerical-work protocol.
+separate, explicitly versioned numerical-work protocol. The merged
+distributed_eigensolver module is a planning/reduction foundation only; it
+does not alter this boundary.
 
 ### 3.2 Responsibility split
 
@@ -528,3 +530,10 @@ This project does not aim to:
 **Success means a measured, reproducible path from governed distributed data
 acquisition to correct sparse numerical results, with each boundary,
 resource cost and execution outcome visible.**
+
+
+## NPU sparse execution status
+
+Overhauled now contains the shared bounded NpuSpmvExecutor interface and an optional Qualcomm QNN HTP implementation for a matrix-specialized quantized CSR SpMV graph. The model is generated offline, bound to a matrix fingerprint, and calibrated against representative input vectors. The adapter rejects inputs outside its recorded magnitude envelope and caller tolerances tighter than the measured calibration error. The measurement is empirical, not a worst-case numerical guarantee.
+
+This does not make the full eigensolver NPU-resident: Lanczos basis updates, FP64 dot products/reductions, reorthogonalization, projected eigensolve and convergence checks remain host-side. Final CPU FP64 residual validation is required. There is no physical Snapdragon HTP validation yet, and the existing Ethos-U85 inference executor is not a sparse SpMV adapter. See the [Overhauled NPU sparse Lanczos document](https://github.com/rakshas-oss/overhauled/blob/main/docs/NPU_SPARSE_LANCZOS.md).
