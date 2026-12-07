@@ -150,6 +150,18 @@ Crawler fetching and extraction remain on the YuKKi-OS path rather than
 incurring an automatic broker hop. Accelerator use is explicit and
 workload-dependent, not a blanket property of the crawler.
 
+### Structured crawler-to-sparse adapter (in development)
+
+The opt-in `crawler_sparse::build_gram_csr` library primitive converts
+newline-delimited schema-v1 sparse numeric observations into a canonical
+symmetric Gram-matrix CSR workload. It sorts feature coordinates, accumulates
+in stable input order, records the exact source-byte digest, and enforces
+explicit input, observation, feature, pair-update and nonzero ceilings.
+It consumes structured numeric records—not raw HTML—and is not invoked by
+the crawler's per-URL path. This first adapter prepares a sparse workload; a
+separate bounded local execution bridge and end-to-end crawler job lifecycle
+are still required before claiming automatic eigensolver submission.
+
 ### Integration principle
 
 YuKKi-OS is the peer/control-plane and host-runtime tier: it owns workload
