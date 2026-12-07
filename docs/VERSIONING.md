@@ -2,45 +2,50 @@
 
 ## Release state
 
-- **Latest published GitHub release:** [v6.28.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.28.0) (published 2026-12-06); no manually attached binary assets.
-- **Root Cargo package:** 6.29.0 (next release candidate; not tagged).
-- **Root Cargo.lock package entry:** 6.29.0 (root package version only; dependency graph unchanged).
-- **OCI image label:** 6.29.0 (next release candidate); GHCR publication remains separate.
-- **Immutable-tag caveat:** v6.28.0 is published and immutable. crates.io upload and OCI publication are independent actions.
+- **Latest published GitHub release:** [v6.29.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.29.0) (published 2026-12-07); no manually attached binary assets.
+- **Root Cargo package:** 6.30.0 (main-branch release candidate; not tagged).
+- **Root Cargo.lock package entry:** 6.30.0 (root package version only; dependency graph unchanged).
+- **OCI image label:** 6.30.0 (release candidate); GHCR publication remains separate.
+- **Immutable-tag caveat:** v6.29.0 is published and immutable. crates.io upload and OCI publication are independent actions.
 - **Rust toolchain:** 1.98.1. **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor and WASI guest remain independently versioned at 0.1.0.
 - **External package publication:** crates.io and GHCR are not implied by a GitHub source release.
 
-## v6.29.0 candidate scope
+## v6.30.0 candidate scope
 
-The main branch version metadata is advanced to 6.29.0 for the next additive
-feature release. The latest published GitHub release remains v6.28.0 until a
-new tag and release are explicitly created. The candidate adds authenticated
-HTTP streaming for existing YKMC v1 streams and opt-in RTP/UDP transport for
-existing subscriptions, including bounded YKRF/1 fragmentation/reassembly and
-RTCP sender/receiver reports.
+The candidate coordinates the merged heterogeneous sparse-eigensolver work
+without overstating the current distributed implementation. YuKKi-OS owns
+workload policy and coordination; Overhauled owns the optional accelerator
+solver execution and exact CPU residual verification. The candidate records
+optional Qualcomm QNN HTP and Linux Ethos-U85 sparse SpMV adapters, subject to
+their platform and hardware requirements.
 
-The candidate does not add codec transcoding, codec-specific H.264/H.265/Opus/
+The distributed eigensolver core currently validates bounded symmetric jobs,
+plans stable weighted CSR row partitions, estimates per-node shard/Krylov
+workspace and performs deterministic scalar collective aggregation. It does
+not yet implement authenticated numerical wire transport, remote SpMV, global
+vector exchange, complete multi-node Lanczos execution, cancellation or
+recovery. Those remain explicit follow-on milestones.
+
+The v6.30.0 candidate preserves the caller-owned replayable Chaos Scheduler
+contract, default crawler behavior and existing protocol identities. It is
+not tagged or published. Hardware qualification, multi-node validation and
+external package publication remain separate actions.
+
+## v6.29.0 published release assessment
+
+The published v6.29.0 release adds authenticated HTTP streaming for
+length-prefixed YKMC v1 frames and opt-in RTP/UDP delivery for existing
+subscriptions, including bounded YKRF/1 fragmentation/reassembly and RTCP
+sender/receiver-report support. Existing stream ownership, egress budgets,
+timeouts and wire identities remain in force.
+
+The release does not add codec transcoding, codec-specific H.264/H.265/Opus/
 AV1 RTP packetization, SRTP, RTSP signalling, feedback-driven congestion
-control or HLS/DASH/CMAF muxing. It preserves existing YKMC v1, MED1,
-BRK1/BRK2, NXR1 and WSM1 identities. The root package version update does not
-change dependency versions; Cargo.lock is updated only for the root package.
+control or HLS/DASH/CMAF muxing. The v6.29.0 tag and GitHub Release are
+published and immutable; crates.io upload and OCI publication remain separate.
 
-## Main-branch integration after v6.28.0
-
-The main branch contains a subsequent HTTP and RTP/RTCP media transport
-integration documented at the top of [CHANGELOG.md](CHANGELOG.md). It was
-merged after the immutable v6.28.0 tag was published and is not part of that
-tag's source archive. The HTTP endpoint streams length-prefixed YKMC v1
-frames; the RTP/UDP path sends an existing subscription using bounded YKRF/1
-fragmentation and includes one-frame reassembly and RTCP reports.
-
-This is transport support, not codec transcoding or codec-specific
-H.264/H.265/Opus/AV1 RTP packetization. SRTP, RTSP signalling,
-feedback-driven congestion control and HLS/DASH/CMAF muxing are not included.
-The integration preserves existing YKMC v1, MED1, BRK1/BRK2, NXR1 and WSM1
-wire identities. Keep this main-branch status separate from the published
-v6.28.0 release assessment until a later tag includes it.
+---
 
 ## v6.28.0 published release assessment
 
