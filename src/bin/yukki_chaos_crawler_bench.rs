@@ -60,8 +60,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut ndjson = String::with_capacity(observations * 180);
     for row in 0..observations {
         let a = row % features;
-        let b = (row.wrapping_mul(7).wrapping_add(3)) % features;
-        let c = (row.wrapping_mul(13).wrapping_add(1)) % features;
+        let b = (a + 1) % features;
+        let c = (a + 2) % features;
         let va = 0.25 + ((row % 97) as f64 / 97.0);
         let vb = 0.5 + ((row % 53) as f64 / 53.0);
         let vc = 0.75 + ((row % 29) as f64 / 29.0);
