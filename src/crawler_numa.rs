@@ -282,7 +282,7 @@ fn available_memory_bytes() -> Option<(u64, u64)> {
 
 #[cfg(target_os = "macos")]
 fn available_memory_bytes() -> Option<(u64, u64)> {
-    use std::ffi::{c_char, c_int, c_void};
+    use std::ffi::{c_int, c_void};
 
     #[link(name = "System")]
     unsafe extern "C" {
@@ -303,7 +303,7 @@ fn available_memory_bytes() -> Option<(u64, u64)> {
     // SAFETY: the name is NUL-terminated and the output buffer/length are valid.
     let result = unsafe {
         sysctlbyname(
-            b"hw.memsize\0".as_ptr().cast(),
+            c"hw.memsize".as_ptr(),
             (&mut total_bytes as *mut u64).cast(),
             &mut total_length,
             std::ptr::null_mut(),
