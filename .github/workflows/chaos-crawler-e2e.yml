@@ -97,6 +97,8 @@ jobs:
           assert ingestion["nnz"] > 0
           assert ingestion["chaos_tie_decisions"] > 0
           assert sum(ingestion["assigned_lane_counts"]) == ingestion["observations"]
+          assert ingestion["distributed_partitions"] == 2
+          assert ingestion["planned_workspace_bytes"] > 0
           assert len(ingestion["source_digest_sha256"]) == 64
           assert solver["schema_version"] == 1
           assert solver["backend"] == "cpu_reference"
