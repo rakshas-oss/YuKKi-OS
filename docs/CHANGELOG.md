@@ -1,24 +1,43 @@
-## v6.29.0 candidate — HTTP and RTP/RTCP media transport
-Status: proposed next source release; not tagged or published.
+## v6.30.0 candidate — heterogeneous eigensolver coordination
 
-- Add authenticated `GET /v1/streams/{id}/http` for continuous delivery of
-  length-prefixed YKMC v1 frames, reusing the existing stream registry,
-  optional relay, per-peer/global egress budgets, idle timeout and bounded
-  concurrent-session permit.
-- Add native RTP/UDP sending for an existing `Subscription`, with bounded
-  default datagrams, sequence wrap, configurable clock rate/SSRC and
-  NTP/RTP clock mapping.
-- Use YKRF/1 for bounded fragmentation and reconstruction of complete YKMC v1
-  frames. Reassembly accepts out-of-order fragments and exact retransmissions
-  while rejecting conflicting sequence reuse, overlaps, mixed frame identity
-  and oversized frames.
-- Add compound RTCP sender reports (SR + SDES CNAME), packet/octet counters
-  and bounded receiver-report parsing.
-- Preserve existing stream ownership and resource limits. Keep codec
-  transcoding, codec-specific H.264/H.265/Opus/AV1 RTP payload formats, SRTP,
-  RTSP, feedback congestion control and HLS/DASH/CMAF outside this release.
-- Preserve YKMC v1, MED1, BRK1/BRK2, NXR1 and WSM1 wire identities and the
-  default crawler/broker path.
+The candidate documents YuKKi-OS integration with the latest merged
+accelerator and distributed-computation work:
+
+- Track the complete Overhauled NPU sparse Lanczos solver and its bounded,
+  cancellation-aware execution contract. YuKKi-OS remains the workload
+  coordinator; solver execution and exact CPU residual verification belong
+  to the selected Overhauled backend.
+- Record the Linux Ethos-U85 sparse SpMV adapter and the supported
+  Windows ARM64 Qualcomm QNN HTP adapter as optional backend capabilities.
+  Neither backend is assumed present on a generic host.
+- Advance the distributed eigensolver coordination core: bounded symmetric
+  job validation, stable weighted CSR row partition planning, per-node
+  shard/workspace estimates and deterministic scalar collective aggregation.
+  This is not yet a complete remote Lanczos implementation: authenticated
+  numerical transport, remote SpMV, global vector exchange, cancellation
+  and recovery remain follow-on work.
+- Preserve Chaos Engine tie-breaking semantics, caller-owned replayable
+  scheduler contexts, existing crawler throughput safeguards and wire
+  identities. Distribution and accelerator offload remain explicit choices.
+
+The v6.30.0 candidate is not tagged or published. Hardware and multi-node
+qualification are distinct from CPU-only CI and planning-core tests.
+
+---
+
+## v6.29.0 (published 2026-12-07)
+Date: 2026-12-07
+
+### HTTP and RTP/RTCP media transport
+
+- Publish authenticated HTTP delivery of length-prefixed YKMC v1 frames for
+  existing streams, reusing stream ownership, relay policy, egress budgets,
+  idle timeouts and bounded concurrent-session admission.
+- Publish opt-in RTP/UDP delivery for existing subscriptions, with bounded
+  YKRF/1 fragmentation/reassembly and RTCP sender/receiver-report support.
+- Preserve existing YKMC v1, MED1, BRK1/BRK2, NXR1 and WSM1 wire identities.
+- Keep codec transcoding, codec-specific RTP payload formats, SRTP, RTSP,
+  feedback congestion control and HLS/DASH/CMAF muxing outside this release.
 
 ---
 
