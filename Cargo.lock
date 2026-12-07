@@ -3277,7 +3277,7 @@ dependencies = [
 
 [[package]]
 name = "yukkios"
-version = "6.30.0"
+version = "6.30.1"
 dependencies = [
  "axum",
  "byteorder",
