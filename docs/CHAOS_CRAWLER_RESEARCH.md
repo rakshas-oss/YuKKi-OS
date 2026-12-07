@@ -54,7 +54,7 @@ independent production qualification.
 | Single-GPU sparse Lanczos | Implemented as optional CUDA path | Device-resident Krylov work; no automatic dispatch or crawler integration. |
 | Multi-GPU sparse SpMV | Implemented as opt-in primitives/session | Topology discovery, row partitioning, serialized/concurrent SpMV and persistent session support. |
 | Multi-GPU Lanczos | Implemented in Overhauled as a correctness-first, opt-in solver | Uses persistent multi-GPU SpMV, with the Krylov basis and deterministic scalar reductions in bounded host workspace. It is not yet a fully device-resident Krylov implementation; physical multi-GPU runtime qualification remains required. |
-| Crawler-to-sparse-workload adapter | Not yet implemented | No automatic page/feed-to-CSR conversion or eigensolver submission is claimed. |
+| Crawler-to-sparse-workload adapter | Implemented as an opt-in library primitive | `crawler_sparse::build_gram_csr` converts bounded schema-v1 sparse numeric observations into deterministic symmetric Gram-matrix CSR. It does not fetch pages, run in the crawler hot path, or submit to a solver. |
 | Multi-node distributed eigensolver | Not yet implemented | The distributed crawler frontier is not a distributed numerical solver. |
 | NPU eigensolver backend | Not yet implemented | Backend capability or broker selection interfaces do not prove a sparse eigensolver kernel exists for an NPU. |
 | End-to-end Chaos Crawler benchmark | Not yet established | Component benchmarks must not be represented as full ingestion-to-result measurements. |
@@ -89,10 +89,13 @@ The intended research pipeline is:
    out-of-policy records before numerical preparation. Missing values,
    duplicate observations, unit conversions and time-window rules must be
    explicit domain policy, not implicit solver behavior.
-5. **Construct a sparse problem.** A future adapter maps a documented
-   domain-specific dataset representation into canonical CSR and associated
-   metadata. Matrix construction must be deterministic for a fixed input
-   dataset and configuration.
+5. **Construct a sparse problem.** The opt-in `crawler_sparse::build_gram_csr`
+   adapter consumes newline-delimited schema-v1 numeric observations and builds
+   canonical CSR for the symmetric Gram matrix `X^T X`. It sorts feature IDs,
+   accumulates in input order, emits row/column-sorted CSR and records the exact
+   input digest. It rejects malformed, duplicate, non-finite or over-budget
+   input. This is a first explicit numeric representation, not a generic HTML
+   or arbitrary-page-to-matrix converter.
 6. **Solve.** Overhauled Math Fabric provides local numerical execution and
    supported CPU/GPU paths. A future distributed solver may partition work
    across nodes after its numerical and failure semantics are specified.
@@ -400,16 +403,19 @@ with a stable digest and a documented CPU reference result.
 
 ### Phase 2 — local crawler-to-numerics adapter
 
-- Add an explicit opt-in adapter from validated structured observations to
-  the numerical job input.
-- Keep the adapter outside the per-URL fetch hot path.
-- Submit prepared data through a bounded local execution interface.
-- Preserve existing crawler defaults and provide a no-op/disabled configuration
-  when numerical processing is not requested.
+- **Implemented:** add `crawler_sparse::build_gram_csr` for bounded schema-v1
+  sparse feature observations and deterministic symmetric Gram-matrix CSR.
+- **Remaining:** define the caller-owned observation sink/selection boundary,
+  then connect the prepared CSR to a bounded local Overhauled execution bridge.
+- Keep conversion outside the per-URL fetch hot path; do not add broker calls,
+  matrix construction or accelerator discovery to crawler workers by default.
+- Preserve existing crawler defaults and keep numerical work disabled unless
+  explicitly requested.
 
 **Exit:** an end-to-end local run produces a validated numerical result with
-provenance, without changing default crawler behavior or adding unbounded
-queues/copies.
+source digest and solver provenance, without changing default crawler behavior
+or adding unbounded queues/copies. The current adapter alone does not meet this
+end-to-end exit criterion.
 
 ### Phase 3 — single-node heterogeneous solver evaluation
 
