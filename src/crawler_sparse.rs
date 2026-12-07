@@ -45,7 +45,8 @@ pub enum CrawlerSparseError {
 struct Observation {
     schema_version: u32,
     source_id: String,
-    timestamp_ms: u64,
+    #[serde(rename = "timestamp_ms")]
+    _timestamp_ms: u64,
     features: Vec<Feature>,
 }
 
