@@ -170,6 +170,63 @@ let tie_index = resumed.next_tie_index(4);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+### Bounded replay traces and drift rejection
+
+`ChaosSchedulerReplayTrace` is an opt-in, caller-owned recorder layered over
+`ChaosSchedulerContext`. It stores the initial scheduler checkpoint, a
+caller-defined topology fingerprint, and an ordered bounded sequence of
+`(candidate_count, observation_fingerprint, selected_index)` events.
+Recording is explicit and may allocate; the default scheduler path, legacy
+thread-local wrapper, and `CrawlerNumaAdvisor::acquire()` do not create or
+consult traces.
+
+The caller must compute fingerprints from canonical, versioned inputs. A
+topology fingerprint should cover stable topology identity relevant to lane
+construction (for example sorted NUMA node IDs and CPU membership), not raw
+structs, pointer values, discovery ordering, or transient load. Each
+observation fingerprint should cover ordered candidate identities and the
+measured score/capacity observations used to establish the tie. These
+fingerprints are compatibility checks, not cryptographic integrity checks.
+Do not hash timestamps or task completion timing when the goal is logical
+admission replay.
+
+`begin_replay` rejects a topology mismatch and invalid initial checkpoint.
+`replay_next` verifies candidate count and observation fingerprint before
+staging the Chaos state transition; a failed event check or decision mismatch
+does not advance the replay cursor or mutate its state. Reordered or missing
+observations therefore fail explicitly rather than being silently treated as
+a valid replay. Traces are capped at
+`CHAOS_SCHEDULER_MAX_REPLAY_EVENTS` events; the trace format has its own
+version, independent of the checkpoint version.
+
+Example:
+
+```rust
+use yukkios::chaos_scheduler::{
+    ChaosSchedulerContext, ChaosSchedulerReplayTrace,
+};
+
+let mut context = ChaosSchedulerContext::new(0xA11CE);
+let mut trace = ChaosSchedulerReplayTrace::new(&context, topology_fingerprint);
+let selected = trace.record_next(&mut context, tied_lanes.len(), observation_fingerprint)?;
+
+let mut replay = trace.begin_replay(topology_fingerprint)?;
+let replayed = replay.replay_next(
+    &trace,
+    topology_fingerprint,
+    tied_lanes.len(),
+    observation_fingerprint,
+)?;
+assert_eq!(selected, replayed);
+```
+
+The API records only the tie decision and caller-supplied fingerprints. It
+cannot reconstruct unrecorded lane loads, candidate identities, concurrent
+admission timing, or physical memory placement. A caller must supply the same
+ordered external observations to replay. The trace is diagnostic/replay
+metadata, not a scheduler policy input and not a guarantee of distributed
+execution determinism.
+
 ## Compatibility and payload terminology
 
 The legacy frame payload transform retains its existing 16-byte XOR-compatible

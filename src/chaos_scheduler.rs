@@ -196,6 +196,172 @@ impl ChaosSchedulerContext {
     }
 }
 
+/// Version of the opt-in replay trace envelope and event contract.
+pub const CHAOS_SCHEDULER_REPLAY_TRACE_VERSION: u32 = 1;
+/// Hard cap for caller-owned replay traces. Normal scheduling never allocates
+/// or consults this trace; the cap applies only to explicit recording.
+pub const CHAOS_SCHEDULER_MAX_REPLAY_EVENTS: usize = 1_000_000;
+
+/// One externally observed admission decision input and its recorded result.
+/// The observation fingerprint is supplied by the caller from a canonical
+/// representation of the ranked lanes/load/capacity observation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChaosSchedulerReplayEvent {
+    pub candidate_count: u64,
+    pub observation_fingerprint: u64,
+    pub selected_index: u64,
+}
+
+/// Serializable, opt-in logical replay trace. The topology fingerprint is
+/// caller-defined and must be computed from a canonical, versioned topology
+/// representation (not raw platform structs or pointer values).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChaosSchedulerReplayTrace {
+    pub version: u32,
+    pub topology_fingerprint: u64,
+    pub initial_checkpoint: ChaosSchedulerCheckpoint,
+    pub events: Vec<ChaosSchedulerReplayEvent>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChaosSchedulerReplayError {
+    UnsupportedVersion,
+    InvalidCheckpoint,
+    TopologyMismatch,
+    TooManyEvents,
+    AllocationFailed,
+    TraceExhausted,
+    CandidateCountMismatch,
+    ObservationMismatch,
+    DecisionMismatch,
+}
+
+impl std::fmt::Display for ChaosSchedulerReplayError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::UnsupportedVersion => "unsupported Chaos Scheduler replay trace version",
+            Self::InvalidCheckpoint => "invalid Chaos Scheduler replay checkpoint",
+            Self::TopologyMismatch => "Chaos Scheduler replay topology mismatch",
+            Self::TooManyEvents => "Chaos Scheduler replay event limit exceeded",
+            Self::AllocationFailed => "unable to reserve Chaos Scheduler replay event",
+            Self::TraceExhausted => "Chaos Scheduler replay trace is exhausted",
+            Self::CandidateCountMismatch => "Chaos Scheduler replay candidate count mismatch",
+            Self::ObservationMismatch => "Chaos Scheduler replay observation mismatch",
+            Self::DecisionMismatch => "Chaos Scheduler replay decision mismatch",
+        })
+    }
+}
+impl std::error::Error for ChaosSchedulerReplayError {}
+
+impl ChaosSchedulerReplayTrace {
+    /// Start a bounded caller-owned recording stream from the context's current
+    /// state. This operation is opt-in and may allocate only as events are added.
+    pub fn new(context: &ChaosSchedulerContext, topology_fingerprint: u64) -> Self {
+        Self {
+            version: CHAOS_SCHEDULER_REPLAY_TRACE_VERSION,
+            topology_fingerprint,
+            initial_checkpoint: context.checkpoint(),
+            events: Vec::new(),
+        }
+    }
+
+    /// Record one tie decision and its caller-supplied external observations.
+    pub fn record_next(
+        &mut self,
+        context: &mut ChaosSchedulerContext,
+        candidate_count: usize,
+        observation_fingerprint: u64,
+    ) -> Result<usize, ChaosSchedulerReplayError> {
+        if self.version != CHAOS_SCHEDULER_REPLAY_TRACE_VERSION {
+            return Err(ChaosSchedulerReplayError::UnsupportedVersion);
+        }
+        if self.events.len() >= CHAOS_SCHEDULER_MAX_REPLAY_EVENTS {
+            return Err(ChaosSchedulerReplayError::TooManyEvents);
+        }
+        let candidate_count_u64 = u64::try_from(candidate_count)
+            .map_err(|_| ChaosSchedulerReplayError::CandidateCountMismatch)?;
+        self.events
+            .try_reserve(1)
+            .map_err(|_| ChaosSchedulerReplayError::AllocationFailed)?;
+        let selected = context.next_tie_index(candidate_count);
+        self.events.push(ChaosSchedulerReplayEvent {
+            candidate_count: candidate_count_u64,
+            observation_fingerprint,
+            selected_index: selected as u64,
+        });
+        Ok(selected)
+    }
+
+    /// Validate the trace envelope and create an isolated replay cursor.
+    pub fn begin_replay(
+        &self,
+        topology_fingerprint: u64,
+    ) -> Result<ChaosSchedulerReplayCursor, ChaosSchedulerReplayError> {
+        if self.version != CHAOS_SCHEDULER_REPLAY_TRACE_VERSION {
+            return Err(ChaosSchedulerReplayError::UnsupportedVersion);
+        }
+        if self.events.len() > CHAOS_SCHEDULER_MAX_REPLAY_EVENTS {
+            return Err(ChaosSchedulerReplayError::TooManyEvents);
+        }
+        if topology_fingerprint != self.topology_fingerprint {
+            return Err(ChaosSchedulerReplayError::TopologyMismatch);
+        }
+        let context = ChaosSchedulerContext::restore(&self.initial_checkpoint)
+            .map_err(|_| ChaosSchedulerReplayError::InvalidCheckpoint)?;
+        Ok(ChaosSchedulerReplayCursor { context, cursor: 0 })
+    }
+}
+
+/// Isolated replay cursor. Failed event validation does not advance the cursor
+/// or mutate the underlying Lorenz state.
+pub struct ChaosSchedulerReplayCursor {
+    context: ChaosSchedulerContext,
+    cursor: usize,
+}
+
+impl ChaosSchedulerReplayCursor {
+    pub fn position(&self) -> usize {
+        self.cursor
+    }
+
+    pub fn replay_next(
+        &mut self,
+        trace: &ChaosSchedulerReplayTrace,
+        topology_fingerprint: u64,
+        candidate_count: usize,
+        observation_fingerprint: u64,
+    ) -> Result<usize, ChaosSchedulerReplayError> {
+        if trace.version != CHAOS_SCHEDULER_REPLAY_TRACE_VERSION {
+            return Err(ChaosSchedulerReplayError::UnsupportedVersion);
+        }
+        if topology_fingerprint != trace.topology_fingerprint {
+            return Err(ChaosSchedulerReplayError::TopologyMismatch);
+        }
+        let event = trace
+            .events
+            .get(self.cursor)
+            .ok_or(ChaosSchedulerReplayError::TraceExhausted)?;
+        if u64::try_from(candidate_count).ok() != Some(event.candidate_count) {
+            return Err(ChaosSchedulerReplayError::CandidateCountMismatch);
+        }
+        if observation_fingerprint != event.observation_fingerprint {
+            return Err(ChaosSchedulerReplayError::ObservationMismatch);
+        }
+        // Stage the state transition. A mismatch leaves the cursor reusable
+        // for diagnosis or retry with the correct external observation.
+        let mut staged = self.context;
+        let selected = staged.next_tie_index(candidate_count);
+        if selected as u64 != event.selected_index {
+            return Err(ChaosSchedulerReplayError::DecisionMismatch);
+        }
+        self.context = staged;
+        self.cursor += 1;
+        Ok(selected)
+    }
+}
+
 thread_local! {
     static STATE: RefCell<Option<ChaosSchedulerContext>> = const { RefCell::new(None) };
 }
@@ -357,5 +523,104 @@ mod tests {
         assert_eq!(context.next_tie_index(0), 0);
         assert_eq!(context.next_tie_index(1), 0);
         assert_eq!(context.checkpoint(), before);
+    }
+    #[test]
+    fn replay_trace_roundtrip_reproduces_decisions_and_cursor() {
+        let mut recording_context = ChaosSchedulerContext::new(0xA11CE);
+        let mut trace = ChaosSchedulerReplayTrace::new(&recording_context, 0x544F_504F);
+        let observations: Vec<_> = (0..128)
+            .map(|index| (2 + index % 7, 0x9000 + index as u64))
+            .collect();
+        let recorded: Vec<_> = observations
+            .iter()
+            .map(|(count, fingerprint)| {
+                trace
+                    .record_next(&mut recording_context, *count, *fingerprint)
+                    .unwrap()
+            })
+            .collect();
+
+        let encoded = serde_json::to_vec(&trace).unwrap();
+        let decoded: ChaosSchedulerReplayTrace = serde_json::from_slice(&encoded).unwrap();
+        let mut replay = decoded.begin_replay(0x544F_504F).unwrap();
+        for ((count, fingerprint), expected) in observations.iter().zip(recorded) {
+            assert_eq!(
+                replay.replay_next(&decoded, 0x544F_504F, *count, *fingerprint),
+                Ok(expected)
+            );
+        }
+        assert_eq!(replay.position(), observations.len());
+        assert_eq!(
+            replay.replay_next(&decoded, 0x544F_504F, 2, 0),
+            Err(ChaosSchedulerReplayError::TraceExhausted)
+        );
+    }
+
+    #[test]
+    fn replay_rejects_topology_candidate_and_observation_drift_transactionally() {
+        let mut context = ChaosSchedulerContext::new(77);
+        let mut trace = ChaosSchedulerReplayTrace::new(&context, 0x1111);
+        trace.record_next(&mut context, 4, 0xAAAA).unwrap();
+        trace.record_next(&mut context, 3, 0xBBBB).unwrap();
+
+        assert!(matches!(
+            trace.begin_replay(0x2222),
+            Err(ChaosSchedulerReplayError::TopologyMismatch)
+        ));
+        let mut replay = trace.begin_replay(0x1111).unwrap();
+        assert_eq!(
+            replay.replay_next(&trace, 0x1111, 5, 0xAAAA),
+            Err(ChaosSchedulerReplayError::CandidateCountMismatch)
+        );
+        assert_eq!(replay.position(), 0);
+        assert_eq!(
+            replay.replay_next(&trace, 0x1111, 4, 0xCCCC),
+            Err(ChaosSchedulerReplayError::ObservationMismatch)
+        );
+        assert_eq!(replay.position(), 0);
+        assert!(replay.replay_next(&trace, 0x1111, 4, 0xAAAA).is_ok());
+        assert_eq!(replay.position(), 1);
+    }
+
+    #[test]
+    fn replay_detects_reordered_events_and_unsupported_trace_versions() {
+        let mut context = ChaosSchedulerContext::new(19);
+        let mut trace = ChaosSchedulerReplayTrace::new(&context, 42);
+        trace.record_next(&mut context, 2, 100).unwrap();
+        trace.record_next(&mut context, 7, 200).unwrap();
+
+        let mut reordered = trace.clone();
+        reordered.events.swap(0, 1);
+        let mut replay = reordered.begin_replay(42).unwrap();
+        assert_eq!(
+            replay.replay_next(&reordered, 42, 2, 100),
+            Err(ChaosSchedulerReplayError::CandidateCountMismatch)
+        );
+        assert_eq!(replay.position(), 0);
+
+        let mut unsupported = trace;
+        unsupported.version += 1;
+        assert!(matches!(
+            unsupported.begin_replay(42),
+            Err(ChaosSchedulerReplayError::UnsupportedVersion)
+        ));
+    }
+
+    #[test]
+    fn replay_rejects_truncated_and_malformed_serialized_traces() {
+        let mut context = ChaosSchedulerContext::new(23);
+        let mut trace = ChaosSchedulerReplayTrace::new(&context, 7);
+        trace.record_next(&mut context, 3, 99).unwrap();
+        let mut encoded = serde_json::to_vec(&trace).unwrap();
+        encoded.truncate(encoded.len() / 2);
+        assert!(serde_json::from_slice::<ChaosSchedulerReplayTrace>(&encoded).is_err());
+
+        let mut invalid = trace;
+        invalid.initial_checkpoint.state.x = f64::NAN;
+        let decoded = invalid.begin_replay(7);
+        assert!(matches!(
+            decoded,
+            Err(ChaosSchedulerReplayError::InvalidCheckpoint)
+        ));
     }
 }
