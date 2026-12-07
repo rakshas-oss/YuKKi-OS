@@ -367,7 +367,8 @@ hosted-runner pass/fail thresholds.
 
 This first slice is deliberately not described as a live crawl benchmark:
 it does not open HTTP connections, execute HTML extraction WASM, coordinate a
-remote frontier, or publish through a production job lifecycle. Existing
+remote frontier, execute numerical partitions on remote workers, or publish
+through a production job lifecycle. Existing
 crawler policy/security tests remain separate. A test-only transport seam must
 be designed before deterministic local HTTP fixtures can exercise the actual
 fetch path; do not weaken public-address/DNS protections to make CI fixtures
