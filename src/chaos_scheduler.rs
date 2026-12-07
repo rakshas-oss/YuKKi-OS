@@ -522,4 +522,102 @@ mod tests {
         assert_eq!(context.next_tie_index(1), 0);
         assert_eq!(context.checkpoint(), before);
     }
+    #[test]
+    fn replay_trace_roundtrip_reproduces_decisions_and_cursor() {
+        let mut recording_context = ChaosSchedulerContext::new(0xA11CE);
+        let mut trace = ChaosSchedulerReplayTrace::new(&recording_context, 0x544F_504F);
+        let observations: Vec<_> = (0..128)
+            .map(|index| (2 + index % 7, 0x9000 + index as u64))
+            .collect();
+        let recorded: Vec<_> = observations
+            .iter()
+            .map(|(count, fingerprint)| {
+                trace.record_next(&mut recording_context, *count, *fingerprint).unwrap()
+            })
+            .collect();
+
+        let encoded = serde_json::to_vec(&trace).unwrap();
+        let decoded: ChaosSchedulerReplayTrace = serde_json::from_slice(&encoded).unwrap();
+        let mut replay = decoded.begin_replay(0x544F_504F).unwrap();
+        for ((count, fingerprint), expected) in observations.iter().zip(recorded) {
+            assert_eq!(
+                replay.replay_next(&decoded, 0x544F_504F, *count, *fingerprint),
+                Ok(expected)
+            );
+        }
+        assert_eq!(replay.position(), observations.len());
+        assert_eq!(
+            replay.replay_next(&decoded, 0x544F_504F, 2, 0),
+            Err(ChaosSchedulerReplayError::TraceExhausted)
+        );
+    }
+
+    #[test]
+    fn replay_rejects_topology_candidate_and_observation_drift_transactionally() {
+        let mut context = ChaosSchedulerContext::new(77);
+        let mut trace = ChaosSchedulerReplayTrace::new(&context, 0x1111);
+        trace.record_next(&mut context, 4, 0xAAAA).unwrap();
+        trace.record_next(&mut context, 3, 0xBBBB).unwrap();
+
+        assert!(matches!(
+            trace.begin_replay(0x2222),
+            Err(ChaosSchedulerReplayError::TopologyMismatch)
+        ));
+        let mut replay = trace.begin_replay(0x1111).unwrap();
+        assert_eq!(
+            replay.replay_next(&trace, 0x1111, 5, 0xAAAA),
+            Err(ChaosSchedulerReplayError::CandidateCountMismatch)
+        );
+        assert_eq!(replay.position(), 0);
+        assert_eq!(
+            replay.replay_next(&trace, 0x1111, 4, 0xCCCC),
+            Err(ChaosSchedulerReplayError::ObservationMismatch)
+        );
+        assert_eq!(replay.position(), 0);
+        assert!(replay.replay_next(&trace, 0x1111, 4, 0xAAAA).is_ok());
+        assert_eq!(replay.position(), 1);
+    }
+
+    #[test]
+    fn replay_detects_reordered_events_and_unsupported_trace_versions() {
+        let mut context = ChaosSchedulerContext::new(19);
+        let mut trace = ChaosSchedulerReplayTrace::new(&context, 42);
+        trace.record_next(&mut context, 2, 100).unwrap();
+        trace.record_next(&mut context, 7, 200).unwrap();
+
+        let mut reordered = trace.clone();
+        reordered.events.swap(0, 1);
+        let mut replay = reordered.begin_replay(42).unwrap();
+        assert_eq!(
+            replay.replay_next(&reordered, 42, 2, 100),
+            Err(ChaosSchedulerReplayError::CandidateCountMismatch)
+        );
+        assert_eq!(replay.position(), 0);
+
+        let mut unsupported = trace;
+        unsupported.version += 1;
+        assert!(matches!(
+            unsupported.begin_replay(42),
+            Err(ChaosSchedulerReplayError::UnsupportedVersion)
+        ));
+    }
+
+    #[test]
+    fn replay_rejects_truncated_and_malformed_serialized_traces() {
+        let mut context = ChaosSchedulerContext::new(23);
+        let mut trace = ChaosSchedulerReplayTrace::new(&context, 7);
+        trace.record_next(&mut context, 3, 99).unwrap();
+        let mut encoded = serde_json::to_vec(&trace).unwrap();
+        encoded.truncate(encoded.len() / 2);
+        assert!(serde_json::from_slice::<ChaosSchedulerReplayTrace>(&encoded).is_err());
+
+        let mut invalid = trace;
+        invalid.initial_checkpoint.state.x = f64::NAN;
+        let mut decoded = invalid.begin_replay(7);
+        assert!(matches!(
+            decoded,
+            Err(ChaosSchedulerReplayError::InvalidCheckpoint)
+        ));
+    }
+
 }
