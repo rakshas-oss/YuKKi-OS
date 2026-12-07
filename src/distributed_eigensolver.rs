@@ -14,6 +14,8 @@ pub const MAX_DISTRIBUTED_NONZEROS: u64 = 16_000_000;
 pub const MAX_DISTRIBUTED_LANCZOS_ITERATIONS: usize = 256;
 pub const MAX_NODE_ID_BYTES: usize = 128;
 const VECTOR_BYTES: u64 = 8;
+const CSR_VALUE_INDEX_BYTES: u64 = 12;
+const ROW_OFFSET_BYTES: u64 = 8;
 const WORKSPACE_VECTOR_OVERHEAD: u64 = 3;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -22,6 +24,7 @@ pub struct DistributedEigenJob {
     pub matrix_digest_sha256: String,
     pub rows: usize,
     pub nonzeros: u64,
+    pub symmetric: bool,
     pub max_iterations: usize,
     pub tolerance: f64,
     pub seed: u64,
@@ -42,6 +45,7 @@ impl DistributedEigenJob {
         if self.rows == 0
             || self.rows > MAX_DISTRIBUTED_ROWS
             || self.nonzeros > MAX_DISTRIBUTED_NONZEROS
+            || !self.symmetric
             || self.max_iterations == 0
             || self.max_iterations > MAX_DISTRIBUTED_LANCZOS_ITERATIONS
             || !self.tolerance.is_finite()
@@ -178,10 +182,23 @@ impl PartitionPlan {
                 .map_err(|_| DistributedEigenError::ArithmeticOverflow)?
                 .checked_add(WORKSPACE_VECTOR_OVERHEAD)
                 .ok_or(DistributedEigenError::ArithmeticOverflow)?;
-            let workspace_bytes = u64::try_from(assigned_rows)
+            let krylov_bytes = u64::try_from(assigned_rows)
                 .map_err(|_| DistributedEigenError::ArithmeticOverflow)?
                 .checked_mul(iteration_vectors)
                 .and_then(|value| value.checked_mul(VECTOR_BYTES))
+                .ok_or(DistributedEigenError::ArithmeticOverflow)?;
+            let matrix_bytes = partition_nonzeros
+                .checked_mul(CSR_VALUE_INDEX_BYTES)
+                .and_then(|value| {
+                    u64::try_from(assigned_rows)
+                        .ok()
+                        .and_then(|rows| rows.checked_add(1))
+                        .and_then(|rows| rows.checked_mul(ROW_OFFSET_BYTES))
+                        .and_then(|offset_bytes| value.checked_add(offset_bytes))
+                })
+                .ok_or(DistributedEigenError::ArithmeticOverflow)?;
+            let workspace_bytes = matrix_bytes
+                .checked_add(krylov_bytes)
                 .ok_or(DistributedEigenError::ArithmeticOverflow)?;
 
             if partition_nonzeros > offer.max_nonzeros
@@ -350,6 +367,7 @@ mod tests {
             matrix_digest_sha256: "a".repeat(64),
             rows: 8,
             nonzeros: 24,
+            symmetric: true,
             max_iterations: 16,
             tolerance: 1.0e-10,
             seed: 7,
