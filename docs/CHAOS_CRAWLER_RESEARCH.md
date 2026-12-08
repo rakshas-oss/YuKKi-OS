@@ -11,6 +11,13 @@ distributed frontier participation, workload meaning and Chaos Engine
 scheduling semantics. Overhauled owns local broker execution, Math Fabric
 numerical primitives, accelerator backends and broker-side resource admission.
 
+**Crawler differentiation:** Chaos Crawler is distinct from the NUMA-aware
+crawler and the production network-asset WASM HTTP crawler. Their ownership,
+allowed data paths, prohibited coupling and regression requirements are
+defined in [Crawler Systems Boundaries](CRAWLER_SYSTEMS_BOUNDARIES.md).
+The Chaos Crawler consumes explicit structured observations; it does not own
+HTTP acquisition or crawler page-memory placement.
+
 ## 1. Research objective
 
 Chaos Crawler explores a data-to-computation pipeline in which bounded,
