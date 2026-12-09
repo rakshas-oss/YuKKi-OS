@@ -121,10 +121,14 @@ async fn rust_client_interoperates_with_live_overhauled_cpp_broker() {
     assert_eq!(numeric_response.task_id, numeric_task.task_id);
     assert_eq!(numeric_response.status, WasmTaskStatus::Ok);
     assert_eq!(numeric_response.result.len(), input_values.len() * 8);
-    let actual_values: Vec<f64> = numeric_response
-        .result
-        .chunks_exact(8)
-        .map(|chunk| f64::from_be_bytes(chunk.try_into().expect("eight-byte f64")))
+    let (encoded_values, remainder) = numeric_response.result.as_chunks::<8>();
+    assert!(
+        remainder.is_empty(),
+        "numeric result must contain whole f64 values"
+    );
+    let actual_values: Vec<f64> = encoded_values
+        .iter()
+        .map(|chunk| f64::from_be_bytes(*chunk))
         .collect();
     let expected_values: Vec<f64> = input_values.iter().map(|value| value * 2.0).collect();
     assert_eq!(actual_values, expected_values);
