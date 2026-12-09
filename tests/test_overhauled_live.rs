@@ -93,6 +93,42 @@ async fn rust_client_interoperates_with_live_overhauled_cpp_broker() {
     assert_eq!(response.status, WasmTaskStatus::Ok);
     assert_eq!(response.result, payload);
 
+    // Exercise the WSM1 numerical accelerator path against the real C++
+    // broker. The payload is a sequence of network-order IEEE-754 f64 values;
+    // the broker's reference CPU path (and CUDA path when available) scales
+    // each value by two. This catches regressions where WSM1 is accidentally
+    // treated as opaque echo data or where byte order changes.
+    let input_values = [1.25_f64, -2.5_f64, 0.0_f64, 17.125_f64];
+    let mut numeric_payload = Vec::with_capacity(input_values.len() * 8);
+    for value in input_values {
+        numeric_payload.extend_from_slice(&value.to_be_bytes());
+    }
+    let numeric_task = WasmTaskRequest {
+        task_id: format!("ci-live-{mode_suffix}-numeric"),
+        sandbox_id: sandbox_id.clone(),
+        module_id: module_id.clone(),
+        module_version: version.into(),
+        task_kind: "inference".into(),
+        priority: 2,
+        deadline_ms: 5_000,
+        buffers: Vec::new(),
+        payload: numeric_payload,
+    };
+    let numeric_response = client
+        .submit_wsm1_task(&numeric_task)
+        .await
+        .expect("broker WSM1 numerical accelerator request");
+    assert_eq!(numeric_response.task_id, numeric_task.task_id);
+    assert_eq!(numeric_response.status, WasmTaskStatus::Ok);
+    assert_eq!(numeric_response.result.len(), input_values.len() * 8);
+    let actual_values: Vec<f64> = numeric_response
+        .result
+        .chunks_exact(8)
+        .map(|chunk| f64::from_be_bytes(chunk.try_into().expect("eight-byte f64")))
+        .collect();
+    let expected_values: Vec<f64> = input_values.iter().map(|value| value * 2.0).collect();
+    assert_eq!(actual_values, expected_values);
+
     // Exercise independent concurrent TCP requests and verify each response
     // remains correlated with its own task ID and opaque payload.
     let mut joins = tokio::task::JoinSet::new();
