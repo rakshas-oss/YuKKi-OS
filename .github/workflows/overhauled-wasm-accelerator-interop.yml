@@ -1,0 +1,109 @@
+name: Overhauled WASM accelerator interoperability
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "src/gpu_adapter.rs"
+      - "tests/test_overhauled_live.rs"
+      - ".github/workflows/overhauled-wasm-accelerator-interop.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+  push:
+    branches: ["main"]
+    paths:
+      - "src/gpu_adapter.rs"
+      - "tests/test_overhauled_live.rs"
+      - ".github/workflows/overhauled-wasm-accelerator-interop.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: overhauled-wasm-accelerator-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live-wsm1-accelerator:
+    name: Live WSM1 accelerator via BRK1 and BRK2
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout YuKKi-OS
+        uses: actions/checkout@v7
+        with:
+          path: yukkios
+          persist-credentials: false
+
+      - name: Checkout Overhauled broker
+        uses: actions/checkout@v7
+        with:
+          repository: rakshas-oss/overhauled
+          ref: main
+          path: overhauled
+          persist-credentials: false
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ libssl-dev libboost-json-dev libboost-dev
+
+      - name: Configure CPU reference broker
+        run: |
+          cmake -S overhauled -B overhauled/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_CUDA=OFF \
+            -DENABLE_TENSORRT=OFF \
+            -DBUILD_BROKER=ON \
+            -DBUILD_EXAMPLES=OFF \
+            -DBUILD_TESTING=ON
+
+      - name: Build real C++ broker
+        run: cmake --build overhauled/build --target broker_server --parallel 2
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Verify locked YuKKi-OS dependency graph
+        working-directory: yukkios
+        run: cargo metadata --locked --format-version 1 >/dev/null
+
+      - name: Run WSM1 numeric accelerator through BRK1
+        working-directory: yukkios
+        env:
+          OVERHAULED_BROKER_ENDPOINT: 127.0.0.1:19090
+          OVERHAULED_WIRE_MODE: brk1
+        run: |
+          set -euo pipefail
+          ../overhauled/build/broker_server 19090 --cpu-only > /tmp/overhauled-brk1.log 2>&1 &
+          broker_pid=$!
+          trap 'kill "$broker_pid" 2>/dev/null || true; wait "$broker_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 40); do
+            if (echo > /dev/tcp/127.0.0.1/19090) >/dev/null 2>&1; then break; fi
+            if ! kill -0 "$broker_pid" 2>/dev/null; then cat /tmp/overhauled-brk1.log; exit 1; fi
+            sleep 0.25
+          done
+          cargo test --locked --test test_overhauled_live rust_client_interoperates_with_live_overhauled_cpp_broker -- --exact --nocapture
+          kill "$broker_pid" 2>/dev/null || true
+          wait "$broker_pid" 2>/dev/null || true
+          trap - EXIT
+
+      - name: Run WSM1 numeric accelerator through BRK2
+        working-directory: yukkios
+        env:
+          OVERHAULED_BROKER_ENDPOINT: 127.0.0.1:19090
+          OVERHAULED_WIRE_MODE: brk2
+        run: |
+          set -euo pipefail
+          ../overhauled/build/broker_server 19090 --cpu-only > /tmp/overhauled-brk2.log 2>&1 &
+          broker_pid=$!
+          trap 'kill "$broker_pid" 2>/dev/null || true; wait "$broker_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 40); do
+            if (echo > /dev/tcp/127.0.0.1/19090) >/dev/null 2>&1; then break; fi
+            if ! kill -0 "$broker_pid" 2>/dev/null; then cat /tmp/overhauled-brk2.log; exit 1; fi
+            sleep 0.25
+          done
+          cargo test --locked --test test_overhauled_live rust_client_interoperates_with_live_overhauled_cpp_broker -- --exact --nocapture
