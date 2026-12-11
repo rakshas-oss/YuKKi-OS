@@ -182,3 +182,44 @@ invalid worker hints, and CPU fallback.
 A successful worker-pool microbenchmark alone does not validate the full
 YuKKi-OS-to-Overhauled data path. Keep the BRK conformance corpus and live
 interoperability tests enabled.
+
+## ADI feedback from live BRK2 worker telemetry
+
+ADI can optionally refine the benchmark-selected dataset queue-depth target
+using completed Overhauled BRK2 worker telemetry. This is an opt-in YuKKi-OS
+policy helper, not a second scheduler and not a broker queue-resizing API.
+
+Apply the dataset benchmark first, then create one caller-owned feedback
+accumulator for that tuning session:
+
+```rust
+use yukkios::adi_auto_tune::{ADIAutoTuner, AdiRuntimeFeedback};
+
+let mut adi = ADIAutoTuner::new();
+adi.apply_dataset_benchmark(&dataset_result);
+let mut feedback = AdiRuntimeFeedback::new(&adi);
+
+// For each completed BRK2 task, pass only its returned telemetry:
+if let Some(telemetry) = execution.worker_telemetry.as_ref() {
+    if let Some(change) = feedback.observe(&mut adi, telemetry) {
+        // Apply change.recommended_queue_depth to future YuKKi batch/admission
+        // decisions; do not mutate or resize Overhauled's internal queues.
+    }
+}
+```
+
+Only `Throughput` class observations affect this dataset policy. The helper
+aggregates 32 completions per window, requires two consecutive windows with
+the same signal, and uses a neutral band to avoid reacting to noise. Queue
+depth moves by at most 10% per confirmed decision and remains within 75–125%
+of the benchmark-selected baseline (clamped to 1–1024). Control,
+RealtimeSpatial, ExactCpu and Inference observations are ignored.
+
+The helper is intentionally caller-owned and opt-in. It has no background
+thread, timer, network access, broker hop, or per-request logging. Feed it
+fresh telemetry from completed requests; missing telemetry produces no
+observation and therefore leaves the policy unchanged. Its result is a
+recommendation for future YuKKi work only. It does not alter in-flight tasks,
+Overhauled worker-pool sizes, broker queue limits, protocol fields, or crawler
+admission. Validate changes against the same live-broker baseline before
+enabling feedback in production.
