@@ -117,7 +117,6 @@ impl Default for ADIAutoTuner {
     }
 }
 
-
 /// Number of fresh Throughput-class broker completions required per feedback
 /// window. The controller does no work on the request fast path beyond adding
 /// two integer observations to its caller-owned accumulator.
@@ -200,10 +199,10 @@ impl AdiRuntimeFeedback {
         }
 
         let samples = self.window_samples;
-        let mean_queue_wait_us = (self.queue_wait_total_us / samples as u128)
-            .min(u128::from(u64::MAX)) as u64;
-        let mean_service_time_us = (self.service_time_total_us / samples as u128)
-            .min(u128::from(u64::MAX)) as u64;
+        let mean_queue_wait_us =
+            (self.queue_wait_total_us / samples as u128).min(u128::from(u64::MAX)) as u64;
+        let mean_service_time_us =
+            (self.service_time_total_us / samples as u128).min(u128::from(u64::MAX)) as u64;
         self.window_samples = 0;
         self.queue_wait_total_us = 0;
         self.service_time_total_us = 0;
