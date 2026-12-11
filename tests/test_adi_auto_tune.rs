@@ -96,7 +96,6 @@ fn test_queue_depth_scaling() {
     );
 }
 
-
 #[cfg(test)]
 mod runtime_feedback_tests {
     use super::*;
