@@ -217,6 +217,7 @@ See [crawler fabric](docs/WASM_CRAWLER.md), [worker containment](docs/WASM_WORKE
 - **Compose WebAssembly programs:** [composition guide](docs/WASM_PROGRAM_COMPOSITION.md).
 - **Connect a broker:** [broker interoperability](docs/OVERHAULED_INTEROP.md) and [protocol documentation](#documentation).
 - **Understand the architecture:** [architecture diagram and component map](#architecture-map--full-colour-ansi-palette).
+- **Research Chaos-assisted scheduling:** [Chaos Scheduler application domains and research roadmap](docs/CHAOS_SCHEDULER_RESEARCH.md) (current contract, future domains, falsifiable hypotheses and benchmark criteria).
 
 ## Release and deployment notes
 
