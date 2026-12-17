@@ -415,7 +415,8 @@ mod tests {
         }
 
         for task in tasks {
-            task.await.expect("concurrent lane acquisition task panicked");
+            task.await
+                .expect("concurrent lane acquisition task panicked");
         }
 
         assert!(advisor.snapshot().iter().all(|lane| lane.active == 0));
