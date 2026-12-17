@@ -143,28 +143,25 @@ impl CrawlerNumaAdvisor {
         &self,
         chaos_context: Option<&mut ChaosSchedulerContext>,
     ) -> CrawlerNumaPermit {
-        // Capture each lane's load exactly once. The active counters can change
-        // concurrently, so recomputing the tied set after counting it can make
-        // the selected index refer past the end of the iterator.
-        let lane_loads: Vec<_> = self
-            .lanes
-            .iter()
-            .map(|lane| {
-                let active = lane.active.load(Ordering::Relaxed);
-                let score = active.saturating_mul(1024) / lane.capacity.max(1);
-                (lane.clone(), score)
-            })
-            .collect();
-        let minimum = lane_loads
-            .iter()
-            .map(|(_, score)| *score)
-            .min()
-            .unwrap_or(0);
-        let tied_lanes: Vec<_> = lane_loads
-            .into_iter()
-            .filter_map(|(lane, score)| (score == minimum).then_some(lane))
-            .collect();
-        let tied = tied_lanes.len();
+        // Keep the common path allocation-free: crawler lane counts are
+        // normally small. Fall back to heap storage only for unusually large
+        // topologies, while still sampling each active counter exactly once.
+        const INLINE_LANE_LIMIT: usize = 256;
+        let mut inline_scores = [0usize; INLINE_LANE_LIMIT];
+        let mut overflow_scores = Vec::new();
+        let scores: &mut [usize] = if self.lanes.len() <= INLINE_LANE_LIMIT {
+            &mut inline_scores[..self.lanes.len()]
+        } else {
+            overflow_scores.resize(self.lanes.len(), 0);
+            &mut overflow_scores
+        };
+        for (score, lane) in scores.iter_mut().zip(&self.lanes) {
+            let active = lane.active.load(Ordering::Relaxed);
+            *score = active.saturating_mul(1024) / lane.capacity.max(1);
+        }
+
+        let minimum = scores.iter().copied().min().unwrap_or(0);
+        let tied = scores.iter().filter(|score| **score == minimum).count();
         let selected_tie = match chaos_context {
             Some(context) => context.next_tie_index(tied),
             None if self.chaos_tiebreaker_enabled.load(Ordering::Relaxed) => {
@@ -172,13 +169,20 @@ impl CrawlerNumaAdvisor {
             }
             None => 0,
         };
-        // The candidate list is immutable for this decision even while live
-        // lane loads continue changing. Keep selection defensive if a future
-        // tie-breaker implementation ever returns an out-of-range index.
-        let lane = tied_lanes
-            .get(selected_tie)
-            .or_else(|| tied_lanes.first())
-            .cloned()
+        let lane = self
+            .lanes
+            .iter()
+            .zip(scores.iter())
+            .filter(|(_, score)| **score == minimum)
+            .nth(selected_tie)
+            .or_else(|| {
+                self.lanes
+                    .iter()
+                    .zip(scores.iter())
+                    .find(|(_, score)| **score == minimum)
+            })
+            .map(|(lane, _)| lane.clone())
+            .or_else(|| self.lanes.first().cloned())
             .unwrap_or_else(|| {
                 Arc::new(Lane {
                     node_id: 0,
