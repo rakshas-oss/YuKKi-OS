@@ -143,22 +143,25 @@ impl CrawlerNumaAdvisor {
         &self,
         chaos_context: Option<&mut ChaosSchedulerContext>,
     ) -> CrawlerNumaPermit {
-        let minimum = self
-            .lanes
-            .iter()
-            .map(|lane| {
-                lane.active.load(Ordering::Relaxed).saturating_mul(1024) / lane.capacity.max(1)
-            })
-            .min()
-            .unwrap_or(0);
-        let tied = self
-            .lanes
-            .iter()
-            .filter(|lane| {
-                lane.active.load(Ordering::Relaxed).saturating_mul(1024) / lane.capacity.max(1)
-                    == minimum
-            })
-            .count();
+        // Keep the common path allocation-free: crawler lane counts are
+        // normally small. Fall back to heap storage only for unusually large
+        // topologies, while still sampling each active counter exactly once.
+        const INLINE_LANE_LIMIT: usize = 256;
+        let mut inline_scores = [0usize; INLINE_LANE_LIMIT];
+        let mut overflow_scores = Vec::new();
+        let scores: &mut [usize] = if self.lanes.len() <= INLINE_LANE_LIMIT {
+            &mut inline_scores[..self.lanes.len()]
+        } else {
+            overflow_scores.resize(self.lanes.len(), 0);
+            &mut overflow_scores
+        };
+        for (score, lane) in scores.iter_mut().zip(&self.lanes) {
+            let active = lane.active.load(Ordering::Relaxed);
+            *score = active.saturating_mul(1024) / lane.capacity.max(1);
+        }
+
+        let minimum = scores.iter().copied().min().unwrap_or(0);
+        let tied = scores.iter().filter(|score| **score == minimum).count();
         let selected_tie = match chaos_context {
             Some(context) => context.next_tie_index(tied),
             None if self.chaos_tiebreaker_enabled.load(Ordering::Relaxed) => {
@@ -169,13 +172,25 @@ impl CrawlerNumaAdvisor {
         let lane = self
             .lanes
             .iter()
-            .filter(|lane| {
-                lane.active.load(Ordering::Relaxed).saturating_mul(1024) / lane.capacity.max(1)
-                    == minimum
-            })
+            .zip(scores.iter())
+            .filter(|(_, score)| **score == minimum)
             .nth(selected_tie)
-            .expect("advisor always has a fallback lane")
-            .clone();
+            .or_else(|| {
+                self.lanes
+                    .iter()
+                    .zip(scores.iter())
+                    .find(|(_, score)| **score == minimum)
+            })
+            .map(|(lane, _)| lane.clone())
+            .or_else(|| self.lanes.first().cloned())
+            .unwrap_or_else(|| {
+                Arc::new(Lane {
+                    node_id: 0,
+                    capacity: 1,
+                    active: Arc::new(AtomicUsize::new(0)),
+                    permits: Arc::new(Semaphore::new(1)),
+                })
+            });
         lane.active.fetch_add(1, Ordering::AcqRel);
         match lane.permits.clone().acquire_owned().await {
             Ok(permit) => CrawlerNumaPermit {
@@ -381,6 +396,30 @@ mod tests {
             0
         );
         assert!(advisor.snapshot().iter().all(|lane| lane.lane_capacity > 0));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_acquisition_with_chaos_disabled_does_not_panic() {
+        let advisor = Arc::new(CrawlerNumaAdvisor::from_topology(topology(), 4));
+        let mut tasks = Vec::new();
+
+        for _ in 0..8 {
+            let advisor = advisor.clone();
+            tasks.push(tokio::spawn(async move {
+                for _ in 0..256 {
+                    let permit = advisor.acquire().await;
+                    tokio::task::yield_now().await;
+                    drop(permit);
+                }
+            }));
+        }
+
+        for task in tasks {
+            task.await
+                .expect("concurrent lane acquisition task panicked");
+        }
+
+        assert!(advisor.snapshot().iter().all(|lane| lane.active == 0));
     }
 
     #[tokio::test]
