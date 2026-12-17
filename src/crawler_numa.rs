@@ -143,22 +143,28 @@ impl CrawlerNumaAdvisor {
         &self,
         chaos_context: Option<&mut ChaosSchedulerContext>,
     ) -> CrawlerNumaPermit {
-        let minimum = self
+        // Capture each lane's load exactly once. The active counters can change
+        // concurrently, so recomputing the tied set after counting it can make
+        // the selected index refer past the end of the iterator.
+        let lane_loads: Vec<_> = self
             .lanes
             .iter()
             .map(|lane| {
-                lane.active.load(Ordering::Relaxed).saturating_mul(1024) / lane.capacity.max(1)
+                let active = lane.active.load(Ordering::Relaxed);
+                let score = active.saturating_mul(1024) / lane.capacity.max(1);
+                (lane.clone(), score)
             })
+            .collect();
+        let minimum = lane_loads
+            .iter()
+            .map(|(_, score)| *score)
             .min()
             .unwrap_or(0);
-        let tied = self
-            .lanes
-            .iter()
-            .filter(|lane| {
-                lane.active.load(Ordering::Relaxed).saturating_mul(1024) / lane.capacity.max(1)
-                    == minimum
-            })
-            .count();
+        let tied_lanes: Vec<_> = lane_loads
+            .into_iter()
+            .filter_map(|(lane, score)| (score == minimum).then_some(lane))
+            .collect();
+        let tied = tied_lanes.len();
         let selected_tie = match chaos_context {
             Some(context) => context.next_tie_index(tied),
             None if self.chaos_tiebreaker_enabled.load(Ordering::Relaxed) => {
@@ -166,16 +172,21 @@ impl CrawlerNumaAdvisor {
             }
             None => 0,
         };
-        let lane = self
-            .lanes
-            .iter()
-            .filter(|lane| {
-                lane.active.load(Ordering::Relaxed).saturating_mul(1024) / lane.capacity.max(1)
-                    == minimum
-            })
-            .nth(selected_tie)
-            .expect("advisor always has a fallback lane")
-            .clone();
+        // The candidate list is immutable for this decision even while live
+        // lane loads continue changing. Keep selection defensive if a future
+        // tie-breaker implementation ever returns an out-of-range index.
+        let lane = tied_lanes
+            .get(selected_tie)
+            .or_else(|| tied_lanes.first())
+            .cloned()
+            .unwrap_or_else(|| {
+                Arc::new(Lane {
+                    node_id: 0,
+                    capacity: 1,
+                    active: Arc::new(AtomicUsize::new(0)),
+                    permits: Arc::new(Semaphore::new(1)),
+                })
+            });
         lane.active.fetch_add(1, Ordering::AcqRel);
         match lane.permits.clone().acquire_owned().await {
             Ok(permit) => CrawlerNumaPermit {
@@ -381,6 +392,29 @@ mod tests {
             0
         );
         assert!(advisor.snapshot().iter().all(|lane| lane.lane_capacity > 0));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_acquisition_with_chaos_disabled_does_not_panic() {
+        let advisor = Arc::new(CrawlerNumaAdvisor::from_topology(topology(), 4));
+        let mut tasks = Vec::new();
+
+        for _ in 0..8 {
+            let advisor = advisor.clone();
+            tasks.push(tokio::spawn(async move {
+                for _ in 0..256 {
+                    let permit = advisor.acquire().await;
+                    tokio::task::yield_now().await;
+                    drop(permit);
+                }
+            }));
+        }
+
+        for task in tasks {
+            task.await.expect("concurrent lane acquisition task panicked");
+        }
+
+        assert!(advisor.snapshot().iter().all(|lane| lane.active == 0));
     }
 
     #[tokio::test]
