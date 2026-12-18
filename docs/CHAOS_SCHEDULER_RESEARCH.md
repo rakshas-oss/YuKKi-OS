@@ -8,7 +8,7 @@
 
 YuKKi-OS includes an opt-in Chaos Scheduler path for decisions where multiple candidates are already equivalent under the scheduler's authoritative criteria. A caller-owned context provides explicit seeded state and replayable checkpoints. The classical Chaos Engine has been hardened, and crawler NUMA admission can use optional per-worker chaos tie-breaking when otherwise eligible lanes are tied.
 
-The scheduler is best understood as a **deterministic diversification mechanism for equivalent choices**. It is not a general-purpose load balancer, a substitute for measured queue pressure, a resource allocator, or a guarantee that chaotic choices improve performance.
+The scheduler is best understood as a **deterministic diversification mechanism for equivalent choices**. The current native API now includes bounded workload descriptors, validated runtime-observation ingestion, and an opt-in live ranking bridge. That bridge ranks candidates; it does not dispatch work or replace the caller's admission decision. It is not a general-purpose load balancer, a substitute for measured queue pressure, a resource allocator, or a guarantee that chaotic choices improve performance.
 
 The research opportunity is to test whether controlled, reproducible diversification can reduce repeated preference patterns, expose otherwise under-tested execution paths, and improve the quality of experiments in distributed and heterogeneous systems.
 
@@ -19,6 +19,9 @@ The following merged YuKKi-OS changes establish the current foundation:
 - [PR #256 — opt-in per-worker chaos tie-breaking for crawler NUMA lanes](https://github.com/rakshas-oss/YuKKi-OS/pull/256): adds an optional chaos-assisted tie-break path for equivalent crawler NUMA admission lanes.
 - [PR #257 — classical Chaos Engine hardening](https://github.com/rakshas-oss/YuKKi-OS/pull/257): hardens the underlying classical engine and its state handling.
 - [PR #259 — replayable caller-owned Chaos Scheduler contexts](https://github.com/rakshas-oss/YuKKi-OS/pull/259): adds caller-owned scheduler context and versioned checkpoint/replay semantics.
+- [PR #298 — bounded Chaos descriptors and heuristic ranking](https://github.com/rakshas-oss/YuKKi-OS/pull/298): adds the `chaos://v1/` descriptor parser and an opt-in pure candidate-ranking adapter with bounded candidate count and advisory preferences.
+- [PR #299 — runtime observation interchange](https://github.com/rakshas-oss/YuKKi-OS/pull/299): adds bounded validation of the shared `chaos-runtime-observation/v1` contract; caller eligibility remains separate from telemetry.
+- [PR #300 — live Chaos ranking bridge](https://github.com/rakshas-oss/YuKKi-OS/pull/300): connects validated completed-execution observations to heuristic ranking and uses caller-owned Chaos state only for exact adjusted-cost ties.
 
 The published v6.28.0 feature notes describe the caller-owned context, explicit 64-bit rotation seed, versioned field-based checkpoint, deterministic admission replay, and adversarial restore validation. The ordinary crawler path remains unchanged and the feature remains opt-in.
 
@@ -37,6 +40,12 @@ The following remain authoritative and must not be overridden by chaos-assisted 
 If there is no genuine tie, the ordinary decision path remains authoritative. Zero- and one-candidate requests retain their established behavior and do not advance the attractor state. A failed checkpoint restore must not corrupt a live context.
 
 A replay is meaningful only when the caller preserves the relevant seed, checkpoint/version, candidate ordering and decision sequence. A replayed scheduling decision does not, by itself, reproduce wall-clock timing, network conditions, device behavior or a numerical result.
+
+### Current descriptor and runtime-observation bridge
+
+The native `chaos_descriptor` parser accepts bounded `chaos://v1/` workload descriptors. The heuristic adapter applies advisory preferences to a bounded candidate set while retaining baseline cost and caller-provided hard eligibility. `chaos_runtime_telemetry` validates versioned Overhauled observations (including actual reported backend, execution outcome, normalized costs and placement evidence). `chaos_live_scheduler` composes these pieces and applies caller-owned Lorenz state only within exact adjusted-cost tie groups. Candidate batches are capped at 256 and duplicate IDs or malformed completed observations are rejected.
+
+This is an opt-in ranking API, not an activated global scheduler. YuKKi-OS still supplies eligibility and authoritative topology, and the caller still admits/places the selected worker. The shared schema and fixture establish consumer-side interoperability; a production Overhauled telemetry emitter and a concrete production admission call-site remain separate integration work. No automatic accelerator dispatch or measured workload benefit should be claimed until those stages and end-to-end benchmarks exist.
 
 ## 3. Where the scheduler fits in the ecosystem
 
@@ -121,6 +130,26 @@ The domains below are hypotheses to investigate. None should be described as an 
 **Evaluation:** Preserve topology, affinity constraints and memory-placement evidence. Measure queue wait, remote-memory indicators where available, throughput, latency and placement verification. Repeat on the same host and disclose OS/backend limitations.
 
 **Boundary:** A preferred NUMA node or logical affinity hint is not proof of physical placement. Chaos must not override placement constraints or claim locality that the relevant backend did not verify.
+
+### 4.8 Security-analysis workload orchestration (Daybreak)
+
+**Potential use:** Explore whether the ranking bridge can order otherwise-equivalent execution lanes for independent, bounded analysis jobs—for example repository components, isolated test batches, or repeatable scan stages—when the security platform has already established task dependencies, worker eligibility and resource limits.
+
+**Research hypothesis:** Reproducible tie diversification may reduce persistent lane preference or improve coverage of equivalent workers without changing finding discovery, validation, severity, policy or remediation decisions.
+
+**Evaluation:** Compare the existing Daybreak dispatch policy with fixed, round-robin and Chaos-assisted ranking on the same recorded task graph. Measure queue wait, task completion, p95/p99 latency, worker utilization, retries, resource ceilings, scan-result equivalence and replay fidelity. Keep security-tool versions, repository snapshots and scan configuration fixed.
+
+**Boundary:** Daybreak remains the security-analysis and workflow authority. Chaos is, at most, an execution-lane ranking aid for equivalent eligible work; it is not a vulnerability scanner, attack-path analyzer, security orchestrator, trust boundary or decision-maker for findings. It must not reorder dependency-constrained stages, weaken isolation, alter scan coverage, or authorize actions. This is a proposed integration, not a current Daybreak feature.
+
+### 4.9 Multivariate finance and environmental data experiments
+
+**Potential use:** Use the separate Chaos Crawler data workflow to turn explicitly admitted, provenance-bearing financial, environmental or other time-series observations into bounded feature matrices and sparse numerical workloads. Examples include correlation/regime exploration, environmental sensor relationships, and cross-domain anomaly research.
+
+**Research hypothesis:** The value to test is whether controlled, replayable assignment of equivalent preprocessing or solver workers improves experiment coverage or operational efficiency; the Chaos Engine does not itself discover causal relationships or establish that a signal is predictive.
+
+**Evaluation:** Preserve source provenance, units, timestamps, sampling cadence, missing-value policy, normalization parameters and dataset digest. Compare numerical results against a CPU reference and evaluate scheduling separately from model/statistical validity. Use out-of-sample validation where predictive claims are made.
+
+**Boundary:** Financial or environmental data acquisition is governed by an explicit source and dataset policy. Do not silently convert arbitrary fetched pages into numeric observations, treat correlation as causation, or present exploratory output as investment advice, scientific validation or operational forecast.
 
 ## 5. Cross-domain research questions
 
