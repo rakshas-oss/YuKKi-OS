@@ -100,9 +100,7 @@ match outcome {
     }
     RecoveryOutcome::Deferred => { /* retain for a later admission attempt */ }
     RecoveryOutcome::NoFeasibleSchedule => { /* explicit no-schedule result */ }
-    RecoveryOutcome::BudgetExhausted | RecoveryOutcome::InvalidInput => {
-        /* bounded recovery did not produce a selection */
-    }
+    RecoveryOutcome::InvalidInput => { /* bounded recovery was not invoked validly */ }
 }
 ```
 
