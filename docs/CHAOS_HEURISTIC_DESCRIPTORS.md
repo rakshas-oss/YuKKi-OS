@@ -201,3 +201,13 @@ defaults, unknown extensions, duplicate keys, invalid values, non-finite
 confidence, byte limits and field-count limits.
 
 The adapter is now implemented as a separate, opt-in candidate-ranking API with unit tests and a Criterion microbenchmark. Live scheduler integration, measured performance results and demonstrated workload benefit remain future work.
+
+
+## Runtime observation interchange
+
+The native `chaos_runtime_telemetry` module validates the shared
+`chaos-runtime-observation/v1` JSON contract before converting Overhauled
+execution evidence into adapter candidates. The caller supplies hard
+eligibility separately; unverified NUMA residency is never promoted to worker
+placement. See the [shared Overhauled schema and contract](https://github.com/rakshas-oss/overhauled/blob/main/docs/CHAOS_RUNTIME_TELEMETRY.md)
+and the identical fixture under `tests/fixtures/interop/`.
