@@ -6,9 +6,9 @@ pub mod arcgis;
 pub mod benchmark_dataset;
 pub mod broker_client;
 pub mod broker_discovery;
+pub mod chaos_descriptor;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod chaos_scheduler;
-pub mod chaos_descriptor;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod chaos_heuristic_adapter;
 #[cfg(not(target_arch = "wasm32"))]
