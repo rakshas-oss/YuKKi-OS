@@ -5,9 +5,7 @@
 //! candidates are never returned. The adapter cannot discover hardware,
 //! override hard constraints, or mutate the Chaos Engine's tie-break state.
 
-use crate::chaos_descriptor::{
-    AcceleratorPreference, ChaosHeuristicProfile, LatencyObjective,
-};
+use crate::chaos_descriptor::{AcceleratorPreference, ChaosHeuristicProfile, LatencyObjective};
 use serde::{Deserialize, Serialize};
 
 /// Maximum candidates accepted by one adapter invocation.
@@ -77,7 +75,9 @@ impl std::fmt::Display for ChaosHeuristicAdapterError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
             Self::TooManyCandidates => "Chaos heuristic candidate limit exceeded",
-            Self::InvalidProfileConfidence => "Chaos heuristic confidence must be finite and in [0, 1]",
+            Self::InvalidProfileConfidence => {
+                "Chaos heuristic confidence must be finite and in [0, 1]"
+            }
             Self::InvalidCandidateCost => "candidate costs must be finite and normalized to [0, 1]",
             Self::AllocationFailed => "unable to allocate Chaos heuristic ranking output",
         })
@@ -109,7 +109,10 @@ pub fn rank_candidates(
         return Err(ChaosHeuristicAdapterError::InvalidProfileConfidence);
     }
 
-    let eligible_count = candidates.iter().filter(|candidate| candidate.eligible).count();
+    let eligible_count = candidates
+        .iter()
+        .filter(|candidate| candidate.eligible)
+        .count();
     let mut ranked = Vec::new();
     ranked
         .try_reserve_exact(eligible_count)
@@ -220,7 +223,10 @@ mod tests {
         ];
         let ranked = rank_candidates(&profile, &candidates, Some(0)).unwrap();
         assert_eq!(
-            ranked.iter().map(|item| item.candidate_id).collect::<Vec<_>>(),
+            ranked
+                .iter()
+                .map(|item| item.candidate_id)
+                .collect::<Vec<_>>(),
             vec![2, 3, 1]
         );
         assert!(ranked.iter().all(|item| item.heuristic_penalty == 0.0));
@@ -261,9 +267,7 @@ mod tests {
 
     #[test]
     fn missing_preferred_numa_node_does_not_penalize_locality() {
-        let profile = profile(
-            "chaos://v1/task?locality=prefer-local&confidence=1",
-        );
+        let profile = profile("chaos://v1/task?locality=prefer-local&confidence=1");
         let candidates = [
             candidate(1, 0.2, CandidateBackend::Cpu, Some(0)),
             candidate(2, 0.2, CandidateBackend::Cpu, Some(1)),
@@ -307,7 +311,9 @@ mod tests {
         let profile = profile("chaos://v1/task");
         let mut ineligible = candidate(1, f64::NAN, CandidateBackend::Cpu, None);
         ineligible.eligible = false;
-        assert!(rank_candidates(&profile, &[ineligible], None).unwrap().is_empty());
+        assert!(rank_candidates(&profile, &[ineligible], None)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -325,7 +331,10 @@ mod tests {
     #[test]
     fn rejects_candidate_count_above_bound() {
         let profile = profile("chaos://v1/task");
-        let candidates = vec![candidate(1, 0.1, CandidateBackend::Cpu, None); CHAOS_HEURISTIC_MAX_CANDIDATES + 1];
+        let candidates = vec![
+            candidate(1, 0.1, CandidateBackend::Cpu, None);
+            CHAOS_HEURISTIC_MAX_CANDIDATES + 1
+        ];
         assert_eq!(
             rank_candidates(&profile, &candidates, None).unwrap_err(),
             ChaosHeuristicAdapterError::TooManyCandidates
@@ -337,7 +346,9 @@ mod tests {
         let profile = profile("chaos://v1/task");
         let mut candidate = candidate(1, 0.1, CandidateBackend::Cpu, None);
         candidate.eligible = false;
-        assert!(rank_candidates(&profile, &[candidate], None).unwrap().is_empty());
+        assert!(rank_candidates(&profile, &[candidate], None)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
