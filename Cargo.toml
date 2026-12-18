@@ -129,6 +129,10 @@ harness = false
 name = "chaos_scheduler_benchmark"
 harness = false
 
+[[bench]]
+name = "chaos_heuristic_adapter_benchmark"
+harness = false
+
 
 [[bench]]
 name = "chaos_engine_integrator_benchmark"
