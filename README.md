@@ -1,10 +1,10 @@
-# YuKKi-OS v6.30.0
+# YuKKi-OS
 
 > **Coordinate the system. Connect the workload. Keep execution flexible.**
 >
 > YuKKi-OS is a Rust platform for coordinating peers, streams, and sandboxed workloads. It supplies the control-plane and host-runtime pieces; compatible execution backends can be connected when a workload needs them.
 
-> **Latest published YuKKi-OS release:** [v6.30.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0) · Published 2026-12-07 UTC. The GitHub Release provides source archives and has no manually attached binary assets; crates.io and OCI registry publication are separate.
+> **Latest published YuKKi-OS release:** [v6.29.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.29.0) · Published 2026-12-07 UTC. The GitHub Release provides source archives and has no manually attached binary assets; crates.io and OCI registry publication are separate.
 >
 > **Paired broker release:** [Overhauled v1.19.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.19.0) · Published 2026-12-07 UTC. Both repositories retain the `crawl-fabric/1` integration; Overhauled v1.19.0 adds multi-GPU/NPU sparse-eigensolver execution while retaining its earlier Math Fabric and media capabilities.
 >
@@ -15,9 +15,9 @@ YuKKi-OS brings together authenticated peer networking, workload coordination, b
 > **Ecosystem efficiency · simulation:** The Overhauled NVLink-aware broker benchmark reached **87.3 ops/s** vs **58.4 ops/s** for round-robin (**+49.5% throughput**). At equal average system power, that models **33.1% less energy per operation**. This is workload-specific simulation, not measured whole-system OPEX or electricity savings; see [benchmark details](https://github.com/rakshas-oss/overhauled#throughput-and-energy-efficiency-model).
 
 
-## v6.30.0 heterogeneous eigensolver coordination release (published 2026-12-07 UTC)
+## v6.30.0 heterogeneous eigensolver coordination candidate (not yet tagged or published)
 
-The published v6.30.0 release advances YuKKi-OS coordination for heterogeneous
+The v6.30.0 candidate prepares YuKKi-OS coordination for heterogeneous
 sparse eigensolver workloads:
 
 - **Bounded multi-node coordination core:** validates symmetric job
@@ -603,7 +603,7 @@ The native node and browser runtime support Windows/MSVC; the browser uses Micro
 The repository ships a Dockerfile that builds and embeds `yukki_core_node`.
 
 ```bash
-docker build -t yukkios:6.29.0 .
+docker build -t yukkios:6.30.0 .
 ```
 
 Current limitation: no built-in TLS termination for peer or broker links.
