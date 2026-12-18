@@ -344,8 +344,11 @@ mod tests {
             ChaosDescriptorError::InvalidConfidence
         );
         assert_eq!(
-            ChaosDescriptor::parse(&format!("chaos://v1/{}", "x".repeat(CHAOS_DESCRIPTOR_MAX_BYTES)))
-                .unwrap_err(),
+            ChaosDescriptor::parse(&format!(
+                "chaos://v1/{}",
+                "x".repeat(CHAOS_DESCRIPTOR_MAX_BYTES)
+            ))
+            .unwrap_err(),
             ChaosDescriptorError::TooLong
         );
     }
