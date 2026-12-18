@@ -84,7 +84,10 @@ impl LiveChaosScheduler {
             .map_err(LiveChaosSchedulerError::InvalidDescriptor)?;
         let profile = descriptor.heuristic_profile();
 
-        let mut seen = HashSet::with_capacity(candidates.len());
+        let mut seen = HashSet::new();
+        seen.try_reserve(candidates.len()).map_err(|_| {
+            LiveChaosSchedulerError::Ranking(ChaosHeuristicAdapterError::AllocationFailed)
+        })?;
         let mut eligible = Vec::new();
         eligible
             .try_reserve_exact(candidates.len())
