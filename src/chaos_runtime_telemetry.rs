@@ -235,6 +235,16 @@ mod tests {
     }
 
     #[test]
+    fn parses_shared_overhauled_conformance_fixture() {
+        let fixture = include_bytes!("../tests/fixtures/interop/chaos-runtime-observation-v1.json");
+        let observation = ChaosRuntimeObservation::parse_json(fixture).unwrap();
+        let candidate = observation.into_candidate(true).unwrap();
+        assert_eq!(candidate.candidate_id, 17);
+        assert_eq!(candidate.backend, CandidateBackend::Gpu);
+        assert_eq!(candidate.numa_node, Some(2));
+    }
+
+    #[test]
     fn parses_bounded_versioned_json() {
         let value = observation();
         let encoded = serde_json::to_vec(&value).unwrap();
