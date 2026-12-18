@@ -4,9 +4,7 @@
 //! separately and cannot be granted by an external JSON document. Only a
 //! verified worker-affinity result is promoted to a NUMA placement hint.
 
-use crate::chaos_heuristic_adapter::{
-    CandidateBackend, ChaosPlacementCandidate,
-};
+use crate::chaos_heuristic_adapter::{CandidateBackend, ChaosPlacementCandidate};
 use serde::{Deserialize, Serialize};
 
 pub const CHAOS_RUNTIME_TELEMETRY_SCHEMA: &str = "chaos-runtime-observation/v1";
@@ -71,7 +69,7 @@ pub struct RuntimeCosts {
 }
 
 /// One bounded observation from an actual Overhauled execution attempt.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChaosRuntimeObservation {
     pub schema: String,
@@ -99,9 +97,13 @@ impl std::fmt::Display for RuntimeTelemetryError {
             Self::TooLarge => "Chaos runtime telemetry exceeds the byte limit",
             Self::InvalidJson => "Chaos runtime telemetry is malformed",
             Self::UnsupportedSchema => "unsupported Chaos runtime telemetry schema",
-            Self::InvalidPlacementEvidence => "NUMA node requires verified worker-affinity evidence",
+            Self::InvalidPlacementEvidence => {
+                "NUMA node requires verified worker-affinity evidence"
+            },
             Self::InvalidCost => "runtime costs must be finite and normalized to [0, 1]",
-            Self::ExecutionNotSuccessful => "only completed executions can produce ranking candidates",
+            Self::ExecutionNotSuccessful => {
+                "only completed executions can produce ranking candidates"
+            },
         })
     }
 }
@@ -131,7 +133,11 @@ impl ChaosRuntimeObservation {
         {
             return Err(RuntimeTelemetryError::InvalidPlacementEvidence);
         }
-        for value in [self.costs.baseline, self.costs.latency, self.costs.throughput] {
+        for value in [
+            self.costs.baseline,
+            self.costs.latency,
+            self.costs.throughput,
+        ] {
             if !value.is_finite() || !(0.0..=1.0).contains(&value) {
                 return Err(RuntimeTelemetryError::InvalidCost);
             }
@@ -221,7 +227,10 @@ mod tests {
         );
         let mut value = observation();
         value.costs.baseline = f64::NAN;
-        assert_eq!(value.validate().unwrap_err(), RuntimeTelemetryError::InvalidCost);
+        assert_eq!(
+            value.validate().unwrap_err(),
+            RuntimeTelemetryError::InvalidCost
+        );
     }
 
     #[test]
@@ -236,7 +245,8 @@ mod tests {
 
     #[test]
     fn parses_shared_overhauled_conformance_fixture() {
-        let fixture = include_bytes!("../tests/fixtures/interop/chaos-runtime-observation-v1.json");
+        let fixture =
+            include_bytes!("../tests/fixtures/interop/chaos-runtime-observation-v1.json");
         let observation = ChaosRuntimeObservation::parse_json(fixture).unwrap();
         let candidate = observation.into_candidate(true).unwrap();
         assert_eq!(candidate.candidate_id, 17);
