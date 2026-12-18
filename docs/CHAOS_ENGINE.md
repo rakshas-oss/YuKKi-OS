@@ -301,3 +301,8 @@ boundary.
 The scheduler's most defensible use cases are those with multiple candidates already equivalent under the application's hard policy: scientific parameter-sweep workers, eligible heterogeneous execution lanes, repeatable contention experiments, NUMA admission ties, and bounded analysis pipelines. In each case, keep task semantics, numerical inputs, security policy and hard resource checks outside the Chaos Engine. Compare against the existing scheduler and round-robin on identical traces before enabling the feature.
 
 The separate [Chaos Scheduler application-domain roadmap](CHAOS_SCHEDULER_RESEARCH.md) describes proposed distributed-science, CPU/GPU/NPU, anti-herding, resilience, digital-twin, multi-agent, NUMA, Daybreak execution-optimization and multivariate finance/environmental experiments. Those domains are research proposals, not claims of completed production integrations. In particular, Daybreak remains the security-analysis authority; Chaos may only be evaluated as an optional execution-lane ranking aid and must not change security findings, scan coverage or authorization.
+
+
+## Conditional pruning and permutation recovery
+
+The additive, opt-in conditional pruning and bounded ELSE/WHILE recovery API is documented in [Conditional Chaos Pruning](CHAOS_CONDITIONAL_PRUNING.md). It runs only when ordinary pruning has no immediately selectable candidate; it preserves hard rejection, uncertainty/defer semantics, caller-owned replay state, and explicit no-feasible-schedule outcomes. It is an allocating slow path and does not change ordinary scheduler timing or dispatch.
