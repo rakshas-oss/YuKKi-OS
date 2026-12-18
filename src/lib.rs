@@ -8,6 +8,8 @@ pub mod broker_client;
 pub mod broker_discovery;
 pub mod chaos_descriptor;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod chaos_pruning;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod chaos_heuristic_adapter;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod chaos_runtime_telemetry;
