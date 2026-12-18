@@ -40,8 +40,12 @@ impl std::fmt::Display for LiveChaosSchedulerError {
         match self {
             Self::TooManyCandidates => formatter.write_str("live Chaos candidate limit exceeded"),
             Self::DuplicateCandidateId => formatter.write_str("duplicate live Chaos candidate ID"),
-            Self::InvalidDescriptor(error) => write!(formatter, "invalid Chaos descriptor: {error}"),
-            Self::InvalidObservation(error) => write!(formatter, "invalid runtime observation: {error}"),
+            Self::InvalidDescriptor(error) => {
+                write!(formatter, "invalid Chaos descriptor: {error}")
+            }
+            Self::InvalidObservation(error) => {
+                write!(formatter, "invalid runtime observation: {error}")
+            }
             Self::Ranking(error) => write!(formatter, "Chaos ranking failed: {error}"),
         }
     }
@@ -91,9 +95,9 @@ impl LiveChaosScheduler {
         let mut eligible = Vec::new();
         eligible
             .try_reserve_exact(candidates.len())
-            .map_err(|_| LiveChaosSchedulerError::Ranking(
-                ChaosHeuristicAdapterError::AllocationFailed,
-            ))?;
+            .map_err(|_| {
+                LiveChaosSchedulerError::Ranking(ChaosHeuristicAdapterError::AllocationFailed)
+            })?;
 
         for candidate in candidates {
             if !seen.insert(candidate.observation.candidate_id) {
@@ -102,7 +106,9 @@ impl LiveChaosScheduler {
             if candidate.observation.outcome != ExecutionOutcome::Completed {
                 continue;
             }
-            candidate.observation.validate()
+            candidate
+                .observation
+                .validate()
                 .map_err(LiveChaosSchedulerError::InvalidObservation)?;
             eligible.push(
                 candidate
@@ -122,7 +128,10 @@ impl LiveChaosScheduler {
         while start < ranked.len() {
             let mut end = start + 1;
             while end < ranked.len()
-                && ranked[start].adjusted_cost.total_cmp(&ranked[end].adjusted_cost).is_eq()
+                && ranked[start]
+                    .adjusted_cost
+                    .total_cmp(&ranked[end].adjusted_cost)
+                    .is_eq()
             {
                 end += 1;
             }
@@ -147,7 +156,7 @@ impl LiveChaosScheduler {
 mod tests {
     use super::*;
     use crate::chaos_runtime_telemetry::{
-        ReportedBackend, RuntimeCapabilities, RuntimeCosts, RuntimePlacement, PlacementEvidence,
+        PlacementEvidence, ReportedBackend, RuntimeCapabilities, RuntimeCosts, RuntimePlacement,
         CHAOS_RUNTIME_TELEMETRY_SCHEMA,
     };
 
@@ -187,13 +196,19 @@ mod tests {
         let candidates = [
             candidate(1, 0.4, true),
             candidate(2, 0.1, false),
-            RuntimeCandidate { observation: failed, eligible: true },
+            RuntimeCandidate {
+                observation: failed,
+                eligible: true,
+            },
         ];
         let mut scheduler = LiveChaosScheduler::new(7);
         let ranked = scheduler
             .rank("chaos://v1/task?confidence=0", &candidates, None)
             .unwrap();
-        assert_eq!(ranked.iter().map(|item| item.candidate_id).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(
+            ranked.iter().map(|item| item.candidate_id).collect::<Vec<_>>(),
+            vec![1]
+        );
     }
 
     #[test]
@@ -217,8 +232,12 @@ mod tests {
         let mut left = LiveChaosScheduler::new(0xC0FFEE);
         let mut right = LiveChaosScheduler::new(0xC0FFEE);
         for _ in 0..32 {
-            let a = left.rank("chaos://v1/task?confidence=0", &candidates, None).unwrap();
-            let b = right.rank("chaos://v1/task?confidence=0", &candidates, None).unwrap();
+            let a = left
+                .rank("chaos://v1/task?confidence=0", &candidates, None)
+                .unwrap();
+            let b = right
+                .rank("chaos://v1/task?confidence=0", &candidates, None)
+                .unwrap();
             assert_eq!(
                 a.iter().map(|item| item.candidate_id).collect::<Vec<_>>(),
                 b.iter().map(|item| item.candidate_id).collect::<Vec<_>>()
@@ -231,7 +250,9 @@ mod tests {
         let candidates = [candidate(1, 0.2, true), candidate(1, 0.3, true)];
         let mut scheduler = LiveChaosScheduler::new(1);
         assert_eq!(
-            scheduler.rank("chaos://v1/task", &candidates, None).unwrap_err(),
+            scheduler
+                .rank("chaos://v1/task", &candidates, None)
+                .unwrap_err(),
             LiveChaosSchedulerError::DuplicateCandidateId
         );
     }
@@ -240,7 +261,10 @@ mod tests {
     fn malformed_completed_observations_fail_closed() {
         let mut invalid = observation(1, 0.2);
         invalid.costs.baseline = f64::NAN;
-        let candidates = [RuntimeCandidate { observation: invalid, eligible: true }];
+        let candidates = [RuntimeCandidate {
+            observation: invalid,
+            eligible: true,
+        }];
         let mut scheduler = LiveChaosScheduler::new(1);
         assert!(matches!(
             scheduler.rank("chaos://v1/task", &candidates, None),
