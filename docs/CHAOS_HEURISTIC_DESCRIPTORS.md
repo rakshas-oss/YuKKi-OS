@@ -94,14 +94,110 @@ The parser is intended to run at workload admission or control-plane
 boundaries, not repeatedly in a scheduling hot path. Consumers should retain
 the typed profile rather than reparse the string.
 
+
+
+## Candidate-preference adapter
+
+The opt-in `chaos_heuristic_adapter` module converts a typed profile plus
+caller-supplied runtime observations into a stable ranking of eligible
+candidates. It does not parse strings, inspect hardware, select a worker, or
+change the existing scheduler automatically.
+
+The caller supplies, for each candidate:
+
+- an authoritative `eligible` flag after hard policy checks;
+- a normalized baseline cost from the existing scheduler;
+- NUMA node and CPU/GPU/NPU backend identity;
+- memory-bandwidth and parallel capability flags;
+- normalized latency and throughput costs.
+
+All cost inputs must be finite and in [0, 1], with lower values better. The
+caller also supplies the preferred NUMA node from trusted runtime context.
+Only eligible candidates are scored; ineligible entries are omitted even if
+their costs are invalid.
+
+The adapter adds a confidence-scaled penalty, with a hard maximum of 0.25:
+
+| Preference | Maximum penalty |
+|---|---:|
+| Memory-bandwidth capability mismatch | 0.04 |
+| Parallel capability mismatch | 0.04 |
+| NUMA locality mismatch | 0.06 |
+| Accelerator preference mismatch | 0.06 |
+| Latency/throughput objective | 0.05 |
+
+The result is sorted by adjusted cost using a stable sort. A confidence of
+zero leaves baseline ranking unchanged. Exact ties preserve input order, so
+the caller may continue to apply the existing Chaos tie-breaker only to a
+genuine tie. Explicit GPU/NPU preferences remain preferences: they do not
+make unavailable or policy-ineligible hardware eligible. `accelerator=none`
+prefers CPU but does not prohibit other backends.
+
+### Example
+
+```rust
+use yukkios::chaos_descriptor::ChaosDescriptor;
+use yukkios::chaos_heuristic_adapter::{
+    rank_candidates, CandidateBackend, ChaosPlacementCandidate,
+};
+
+let descriptor = ChaosDescriptor::parse(
+    "chaos://v1/eigensolver?matrix=sparse&size=large&locality=prefer-local&accelerator=auto&confidence=0.9",
+)?;
+let profile = descriptor.heuristic_profile();
+
+let candidates = [
+    ChaosPlacementCandidate {
+        candidate_id: 10,
+        eligible: true, // Set only after hard policy and capacity checks.
+        baseline_cost: 0.35,
+        numa_node: Some(0),
+        backend: CandidateBackend::Cpu,
+        memory_bandwidth_capable: true,
+        parallel_capable: true,
+        latency_cost: 0.4,
+        throughput_cost: 0.3,
+    },
+    ChaosPlacementCandidate {
+        candidate_id: 11,
+        eligible: true,
+        baseline_cost: 0.30,
+        numa_node: Some(1),
+        backend: CandidateBackend::Gpu,
+        memory_bandwidth_capable: true,
+        parallel_capable: true,
+        latency_cost: 0.2,
+        throughput_cost: 0.2,
+    },
+];
+
+let ranking = rank_candidates(&profile, &candidates, Some(0))?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+The adapter caps one invocation at 256 candidates and validates profile
+confidence and all eligible candidate costs. It returns a typed error for
+invalid inputs or allocation failure. It has no global state, locks, I/O,
+retry loops or Chaos Engine calls.
+
+### Benchmark and integration boundary
+
+`cargo bench --bench chaos_heuristic_adapter_benchmark` compares baseline
+ranking with profile-aware ranking at 8, 32, 128 and 256 candidates. The
+benchmark is a microbenchmark only; no performance win is claimed until it
+has been run on representative hardware and compared with the scheduler's
+actual end-to-end path.
+
+The adapter is exposed as a separate API and is not wired into live crawler,
+eigensolver, broker or worker placement. A future integration must normalize
+the existing scheduler's baseline costs, populate candidate features from
+trusted telemetry, run only at admission/replanning boundaries, and measure
+end-to-end overhead and placement quality before enabling it by default.
+
 ## Validation and next research step
 
 Unit tests cover parsing, profile derivation, field-order equivalence,
 defaults, unknown extensions, duplicate keys, invalid values, non-finite
 confidence, byte limits and field-count limits.
 
-The next stage is a separately benchmarked adapter from typed profiles to
-candidate preference scoring. That adapter must preserve hard eligibility
-checks and ordinary ranking, keep the current Chaos tie-breaker tie-only, and
-compare decisions against a no-descriptor baseline. It must not be described
-as an implemented capability until those integrations and tests exist.
+The adapter is now implemented as a separate, opt-in candidate-ranking API with unit tests and a Criterion microbenchmark. Live scheduler integration, measured performance results and demonstrated workload benefit remain future work.
