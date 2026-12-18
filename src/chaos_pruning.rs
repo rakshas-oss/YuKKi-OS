@@ -18,7 +18,10 @@ pub enum PruneDecision {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecoveryOutcome {
-    Selected { candidate_index: usize, fallback: bool },
+    Selected {
+        candidate_index: usize,
+        fallback: bool,
+    },
     Deferred,
     NoFeasibleSchedule,
     InvalidInput,
@@ -41,10 +44,7 @@ pub fn recover_with_bounded_permutations<T, F>(
 where
     F: FnMut(&T) -> PruneDecision,
 {
-    if candidates.is_empty()
-        || candidates.len() > CHAOS_PRUNING_MAX_CANDIDATES
-        || max_rounds == 0
-    {
+    if candidates.is_empty() || candidates.len() > CHAOS_PRUNING_MAX_CANDIDATES || max_rounds == 0 {
         return RecoveryOutcome::InvalidInput;
     }
 
@@ -78,7 +78,10 @@ where
     if saw_deferred {
         RecoveryOutcome::Deferred
     } else if let Some(candidate_index) = fallback_candidate {
-        RecoveryOutcome::Selected { candidate_index, fallback: true }
+        RecoveryOutcome::Selected {
+            candidate_index,
+            fallback: true,
+        }
     } else {
         RecoveryOutcome::NoFeasibleSchedule
     }
@@ -92,12 +95,21 @@ mod tests {
     fn finds_eligible_candidate_after_permuting() {
         let mut context = ChaosSchedulerContext::new(0xBCA1);
         let candidates = [0, 1, 2, 3];
-        let outcome = recover_with_bounded_permutations(&candidates, &mut context, 3, |candidate| {
-            if *candidate == 2 { PruneDecision::Eligible } else { PruneDecision::HardReject }
-        });
-        assert!(matches!(outcome, RecoveryOutcome::Selected {
-            candidate_index: 2, fallback: false
-        }));
+        let outcome =
+            recover_with_bounded_permutations(&candidates, &mut context, 3, |candidate| {
+                if *candidate == 2 {
+                    PruneDecision::Eligible
+                } else {
+                    PruneDecision::HardReject
+                }
+            });
+        assert!(matches!(
+            outcome,
+            RecoveryOutcome::Selected {
+                candidate_index: 2,
+                fallback: false
+            }
+        ));
     }
 
     #[test]
@@ -110,16 +122,24 @@ mod tests {
             PruneDecision::FallbackEligible
         });
         assert_eq!(evaluations, 4);
-        assert!(matches!(outcome, RecoveryOutcome::Selected { fallback: true, .. }));
+        assert!(matches!(
+            outcome,
+            RecoveryOutcome::Selected { fallback: true, .. }
+        ));
     }
 
     #[test]
     fn unknown_candidate_is_deferred_not_pruned() {
         let mut context = ChaosSchedulerContext::new(19);
         let candidates = [0, 1];
-        let outcome = recover_with_bounded_permutations(&candidates, &mut context, 2, |candidate| {
-            if *candidate == 0 { PruneDecision::Defer } else { PruneDecision::HardReject }
-        });
+        let outcome =
+            recover_with_bounded_permutations(&candidates, &mut context, 2, |candidate| {
+                if *candidate == 0 {
+                    PruneDecision::Defer
+                } else {
+                    PruneDecision::HardReject
+                }
+            });
         assert_eq!(outcome, RecoveryOutcome::Deferred);
     }
 
@@ -127,7 +147,9 @@ mod tests {
     fn all_hard_rejections_report_no_feasible_schedule() {
         let mut context = ChaosSchedulerContext::new(23);
         assert_eq!(
-            recover_with_bounded_permutations(&[1, 2], &mut context, 2, |_| PruneDecision::HardReject),
+            recover_with_bounded_permutations(&[1, 2], &mut context, 2, |_| {
+                PruneDecision::HardReject
+            }),
             RecoveryOutcome::NoFeasibleSchedule
         );
     }
@@ -136,16 +158,25 @@ mod tests {
     fn validates_bounds_and_caps_round_count() {
         let mut context = ChaosSchedulerContext::new(29);
         assert_eq!(
-            recover_with_bounded_permutations::<u8, _>(&[], &mut context, 1, |_| PruneDecision::Eligible),
+            recover_with_bounded_permutations::<u8, _>(&[], &mut context, 1, |_| {
+                PruneDecision::Eligible
+            }),
             RecoveryOutcome::InvalidInput
         );
         assert_eq!(
-            recover_with_bounded_permutations(&[1], &mut context, 0, |_| PruneDecision::Eligible),
+            recover_with_bounded_permutations(&[1], &mut context, 0, |_| {
+                PruneDecision::Eligible
+            }),
             RecoveryOutcome::InvalidInput
         );
         assert_eq!(
-            recover_with_bounded_permutations(&[1], &mut context, usize::MAX, |_| PruneDecision::Eligible),
-            RecoveryOutcome::Selected { candidate_index: 0, fallback: false }
+            recover_with_bounded_permutations(&[1], &mut context, usize::MAX, |_| {
+                PruneDecision::Eligible
+            }),
+            RecoveryOutcome::Selected {
+                candidate_index: 0,
+                fallback: false
+            }
         );
     }
 }
