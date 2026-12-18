@@ -12,6 +12,8 @@ pub mod chaos_runtime_telemetry;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod chaos_heuristic_adapter;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod chaos_live_scheduler;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod chaos_scheduler;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod crawler;
