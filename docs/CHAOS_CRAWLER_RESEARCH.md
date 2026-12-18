@@ -20,9 +20,14 @@ HTTP acquisition or crawler page-memory placement.
 
 ## 1. Research objective
 
-Chaos Crawler explores a data-to-computation pipeline in which bounded,
-distributed acquisition of structured observations can feed multivariate and
-sparse numerical workloads, including eigensolver experiments.
+Chaos Crawler explores a data-to-computation pipeline in which explicitly
+admitted, bounded and provenance-bearing structured observations can feed
+multivariate and sparse numerical workloads, including eigensolver
+experiments. Candidate research domains include financial time series,
+environmental sensor networks, industrial telemetry and other governed
+multivariate streams. These are workload domains, not claims that the crawler
+provides financial forecasts, causal inference or validated environmental
+models.
 
 The research question is not simply whether crawling can be distributed or
 whether a sparse kernel can run on a GPU. It is whether the complete path from
@@ -40,7 +45,39 @@ sacrificing:
 The name **Chaos** refers to the existing YuKKi-OS Chaos Engine scheduling
 and tie-breaking facilities. It does not mean that numerical results are
 randomized, that the eigensolver is a chaotic numerical method, or that
-Chaos Engine decisions may change mathematical results.
+Chaos Engine decisions may change mathematical results. Its role is to
+reproducibly diversify equivalent scheduling choices; it does not generate,
+normalize or interpret the scientific observations.
+
+### Application use cases and data-domain boundaries
+
+The Chaos Crawler is suited to experiments where a researcher can define a
+stable observation schema and preserve source provenance. Examples include:
+
+- **Financial time series:** compare relationships among explicitly selected
+  market, macroeconomic or operational indicators; test rolling-window
+  covariance/correlation and sparse feature representations. These outputs
+  are exploratory statistics, not trading signals or investment advice.
+- **Environmental observations:** analyze sensor streams such as temperature,
+  air quality, precipitation or water measurements; compare spatial/temporal
+  relationships and identify candidate anomalies. Sensor calibration,
+  units, sampling gaps and station metadata must be retained.
+- **Industrial and infrastructure telemetry:** investigate multivariate
+  equipment or network measurements using bounded feature matrices and
+  reference-validated numerical routines.
+- **Cross-domain experiments:** combine datasets only when timestamps, units,
+  sampling cadence, normalization and provenance can be reconciled explicitly.
+
+In every case, Chaos scheduling is a separate experimental variable. It may
+rank equivalent eligible workers; it must not alter the observation values,
+statistical method, solver initialization, reduction order or acceptance
+criteria. Benchmark the numerical pipeline and scheduler independently.
+
+The data workflow does not imply unrestricted web acquisition. The production
+network-asset WASM HTTP crawler remains the fetch authority for its own
+approved sources, while Chaos Crawler accepts only observations deliberately
+selected and normalized under an application dataset policy. Raw HTML is not
+silently converted into numerical input.
 
 ## 2. Current implementation boundary
 
@@ -56,6 +93,10 @@ independent production qualification.
 | Fetch and extraction policy | Implemented | YuKKi retains URL validation, DNS pinning, robots enforcement, fetch limits and YCR1/YCE1 processing. |
 | Sitemap/feed bootstrap | Implemented as opt-in discovery | Registered sitemap/feed acquisition is bounded and policy-controlled; it is not an unrestricted crawl seed source. |
 | Chaos scheduling | Implemented | Chaos is a tie-break for otherwise equivalent choices, not an override of measured load, capacity, deadlines or explicit placement. |
+| Chaos workload descriptors | Implemented, opt-in | Bounded `chaos://v1/` descriptors express advisory workload preferences; they do not grant capabilities or eligibility. |
+| Runtime observation validation | Implemented, native and opt-in | `chaos-runtime-observation/v1` observations are bounded and validated; caller-owned hard eligibility remains separate from telemetry. |
+| Live Chaos ranking bridge | Implemented as an opt-in API | Validated completed-execution observations can be ranked with the heuristic adapter; caller-owned Chaos state affects exact adjusted-cost ties only. It does not dispatch or wire itself into every production admission path. |
+| Overhauled runtime telemetry producer | Contract and shared fixture defined; production emitter pending | A schema/consumer conformance fixture exists; real producer-side sampling, documented cost normalization and end-to-end runtime telemetry are still required. |
 | Multivariate numeric tooling | Implemented foundations | YuKKi has numeric data paths and benchmark-driven datasets; this does not imply automatic conversion of arbitrary pages into matrices. |
 | Sparse CSR and CPU Lanczos | Implemented in Overhauled Math Fabric | Bounded CPU reference path with validation, reorthogonalization, residual and convergence reporting. |
 | Single-GPU sparse Lanczos | Implemented as optional CUDA path | Device-resident Krylov work; no automatic dispatch or crawler integration. |
