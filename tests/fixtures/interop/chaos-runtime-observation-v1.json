@@ -1,0 +1,19 @@
+{
+  "schema": "chaos-runtime-observation/v1",
+  "candidate_id": 17,
+  "outcome": "completed",
+  "backend": "gpu",
+  "capabilities": {
+    "memory_bandwidth": true,
+    "parallel": true
+  },
+  "placement": {
+    "numa_node": 2,
+    "evidence": "worker_affinity_applied"
+  },
+  "costs": {
+    "baseline": 0.2,
+    "latency": 0.3,
+    "throughput": 0.4
+  }
+}
