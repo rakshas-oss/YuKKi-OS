@@ -99,11 +99,11 @@ impl std::fmt::Display for RuntimeTelemetryError {
             Self::UnsupportedSchema => "unsupported Chaos runtime telemetry schema",
             Self::InvalidPlacementEvidence => {
                 "NUMA node requires verified worker-affinity evidence"
-            },
+            }
             Self::InvalidCost => "runtime costs must be finite and normalized to [0, 1]",
             Self::ExecutionNotSuccessful => {
                 "only completed executions can produce ranking candidates"
-            },
+            }
         })
     }
 }
@@ -245,8 +245,7 @@ mod tests {
 
     #[test]
     fn parses_shared_overhauled_conformance_fixture() {
-        let fixture =
-            include_bytes!("../tests/fixtures/interop/chaos-runtime-observation-v1.json");
+        let fixture = include_bytes!("../tests/fixtures/interop/chaos-runtime-observation-v1.json");
         let observation = ChaosRuntimeObservation::parse_json(fixture).unwrap();
         let candidate = observation.into_candidate(true).unwrap();
         assert_eq!(candidate.candidate_id, 17);
@@ -258,7 +257,10 @@ mod tests {
     fn parses_bounded_versioned_json() {
         let value = observation();
         let encoded = serde_json::to_vec(&value).unwrap();
-        assert_eq!(ChaosRuntimeObservation::parse_json(&encoded).unwrap(), value);
+        assert_eq!(
+            ChaosRuntimeObservation::parse_json(&encoded).unwrap(),
+            value
+        );
         assert_eq!(
             ChaosRuntimeObservation::parse_json(&vec![b' '; CHAOS_RUNTIME_TELEMETRY_MAX_BYTES + 1])
                 .unwrap_err(),
