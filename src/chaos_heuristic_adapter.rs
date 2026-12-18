@@ -260,7 +260,10 @@ mod tests {
         ];
         let ranked = rank_candidates(&profile, &candidates, None).unwrap();
         assert_eq!(
-            ranked.iter().map(|item| item.candidate_id).collect::<Vec<_>>(),
+            ranked
+                .iter()
+                .map(|item| item.candidate_id)
+                .collect::<Vec<_>>(),
             vec![9, 3, 7]
         );
     }
