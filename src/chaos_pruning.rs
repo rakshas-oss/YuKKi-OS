@@ -21,7 +21,6 @@ pub enum RecoveryOutcome {
     Selected { candidate_index: usize, fallback: bool },
     Deferred,
     NoFeasibleSchedule,
-    BudgetExhausted,
     InvalidInput,
 }
 
@@ -52,7 +51,6 @@ where
     let rounds = max_rounds.min(CHAOS_PRUNING_MAX_ROUNDS);
     let mut fallback_candidate = None;
     let mut saw_deferred = false;
-    let mut saw_non_rejected = false;
 
     for _ in 0..rounds {
         let mut remaining: Vec<usize> = (0..candidates.len()).collect();
@@ -67,11 +65,9 @@ where
                     };
                 }
                 PruneDecision::FallbackEligible => {
-                    saw_non_rejected = true;
                     fallback_candidate.get_or_insert(candidate_index);
                 }
                 PruneDecision::Defer => {
-                    saw_non_rejected = true;
                     saw_deferred = true;
                 }
                 PruneDecision::HardReject => {}
@@ -83,10 +79,8 @@ where
         RecoveryOutcome::Deferred
     } else if let Some(candidate_index) = fallback_candidate {
         RecoveryOutcome::Selected { candidate_index, fallback: true }
-    } else if !saw_non_rejected {
-        RecoveryOutcome::NoFeasibleSchedule
     } else {
-        RecoveryOutcome::BudgetExhausted
+        RecoveryOutcome::NoFeasibleSchedule
     }
 }
 
