@@ -2,16 +2,16 @@
 
 ## Release state
 
-- **Latest published GitHub release:** [v6.29.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.29.0) (published 2026-12-07); no manually attached binary assets.
-- **Root Cargo package:** 6.30.0 (main-branch release candidate; not tagged).
-- **Root Cargo.lock package entry:** 6.30.0 (root package version only; dependency graph unchanged).
-- **OCI image label:** 6.30.0 (release candidate); GHCR publication remains separate.
+- **Latest published GitHub release:** [v6.30.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0) (published 2026-12-07); no manually attached binary assets.
+- **Root Cargo package:** 6.30.0 (published release).
+- **Root Cargo.lock package entry:** 6.30.0 (published root package version; dependency graph unchanged).
+- **OCI image label:** 6.30.0 (release version); GHCR publication remains separate.
 - **Immutable-tag caveat:** v6.29.0 is published and immutable. crates.io upload and OCI publication are independent actions.
 - **Rust toolchain:** 1.98.1. **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor and WASI guest remain independently versioned at 0.1.0.
 - **External package publication:** crates.io and GHCR are not implied by a GitHub source release.
 
-## v6.30.0 candidate scope
+## v6.30.0 published release scope
 
 The candidate coordinates the merged heterogeneous sparse-eigensolver work
 without overstating the current distributed implementation. YuKKi-OS owns
@@ -29,7 +29,7 @@ recovery. Those remain explicit follow-on milestones.
 
 The v6.30.0 candidate preserves the caller-owned replayable Chaos Scheduler
 contract, default crawler behavior and existing protocol identities. It is
-not tagged or published. Hardware qualification, multi-node validation and
+published and immutable. Hardware qualification, multi-node validation and
 external package publication remain separate actions.
 
 ## v6.29.0 published release assessment
