@@ -72,5 +72,8 @@ fn bench_chaos_heuristic_adapter(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(chaos_heuristic_adapter_benches, bench_chaos_heuristic_adapter);
+criterion_group!(
+    chaos_heuristic_adapter_benches,
+    bench_chaos_heuristic_adapter
+);
 criterion_main!(chaos_heuristic_adapter_benches);
