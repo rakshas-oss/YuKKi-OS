@@ -306,3 +306,8 @@ The separate [Chaos Scheduler application-domain roadmap](CHAOS_SCHEDULER_RESEAR
 ## Conditional pruning and permutation recovery
 
 The additive, opt-in conditional pruning and bounded ELSE/WHILE recovery API is documented in [Conditional Chaos Pruning](CHAOS_CONDITIONAL_PRUNING.md). It runs only when ordinary pruning has no immediately selectable candidate; it preserves hard rejection, uncertainty/defer semantics, caller-owned replay state, and explicit no-feasible-schedule outcomes. It is an allocating slow path and does not change ordinary scheduler timing or dispatch.
+
+
+## Extensible bounded case dispatch
+
+The additive case registry provides an opt-in, frozen set of workload-case descriptors. It resolves a unique highest-priority match and adapts the evaluator result to the existing conditional-pruning decisions. Unknown, ambiguous, and over-budget dispatches remain explicit non-eligible outcomes. The registry does not invoke Chaos or alter candidate ranking; Chaos remains downstream and limited to eligible equivalent candidates. See [Bounded Chaos Case Dispatch](CHAOS_CASE_DISPATCH.md) for limits, lifecycle, and validation requirements.
