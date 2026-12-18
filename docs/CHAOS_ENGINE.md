@@ -281,3 +281,16 @@ the exact restore error rather than silently counting any failure as success.
 - No SIMD, GPU, NPU, quantum, or Math Fabric acceleration is implemented.
 - The microbenchmark does not replace full crawler and system-level
   qualification.
+
+
+## Advisory workload descriptors
+
+The additive `chaos_descriptor` module parses bounded `chaos://v1/` workload
+strings into typed descriptors and advisory heuristic profiles. It is separate
+from the Lorenz engine and the tie-breaking path: descriptor preferences do
+not override measured load, capacity, deadlines, affinity, or backend
+eligibility, and do not change the existing Chaos decision sequence.
+
+See [Chaos Heuristic Workload Descriptors](CHAOS_HEURISTIC_DESCRIPTORS.md)
+for the grammar, limits, API, validation behavior and current implementation
+boundary.
