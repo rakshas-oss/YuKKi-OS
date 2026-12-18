@@ -27,4 +27,8 @@ multiple-versions = "warn"
 wildcards = "deny"
 
 [advisories]
+# Known vulnerabilities must block the dependency gate.
+vulnerability = "deny"
+# Surface maintenance risk without blocking unrelated builds.
+unmaintained = "warn"
 yanked = "deny"
