@@ -294,3 +294,10 @@ eligibility, and do not change the existing Chaos decision sequence.
 See [Chaos Heuristic Workload Descriptors](CHAOS_HEURISTIC_DESCRIPTORS.md)
 for the grammar, limits, API, validation behavior and current implementation
 boundary.
+
+
+## Application use-case guidance
+
+The scheduler's most defensible use cases are those with multiple candidates already equivalent under the application's hard policy: scientific parameter-sweep workers, eligible heterogeneous execution lanes, repeatable contention experiments, NUMA admission ties, and bounded analysis pipelines. In each case, keep task semantics, numerical inputs, security policy and hard resource checks outside the Chaos Engine. Compare against the existing scheduler and round-robin on identical traces before enabling the feature.
+
+The separate [Chaos Scheduler application-domain roadmap](CHAOS_SCHEDULER_RESEARCH.md) describes proposed distributed-science, CPU/GPU/NPU, anti-herding, resilience, digital-twin, multi-agent, NUMA, Daybreak execution-optimization and multivariate finance/environmental experiments. Those domains are research proposals, not claims of completed production integrations. In particular, Daybreak remains the security-analysis authority; Chaos may only be evaluated as an optional execution-lane ranking aid and must not change security findings, scan coverage or authorization.
