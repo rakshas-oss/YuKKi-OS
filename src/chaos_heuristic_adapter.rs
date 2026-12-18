@@ -185,9 +185,7 @@ fn accelerator_mismatch(preference: AcceleratorPreference, backend: CandidateBac
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chaos_descriptor::{
-        AcceleratorPreference, ChaosDescriptor, LatencyObjective,
-    };
+    use crate::chaos_descriptor::ChaosDescriptor;
 
     fn profile(encoded: &str) -> ChaosHeuristicProfile {
         ChaosDescriptor::parse(encoded).unwrap().heuristic_profile()
