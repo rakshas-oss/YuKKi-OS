@@ -211,3 +211,36 @@ execution evidence into adapter candidates. The caller supplies hard
 eligibility separately; unverified NUMA residency is never promoted to worker
 placement. See the [shared Overhauled schema and contract](https://github.com/rakshas-oss/overhauled/blob/main/docs/CHAOS_RUNTIME_TELEMETRY.md)
 and the identical fixture under `tests/fixtures/interop/`.
+
+
+## Opt-in live scheduler bridge
+
+The native `chaos_live_scheduler` module connects validated runtime
+observations to the existing Chaos heuristic adapter and caller-owned Lorenz
+tie-break state. A caller supplies a bounded snapshot of observations and
+separately computed eligibility. The module does not discover hardware,
+estimate capacity, dispatch work, or change broker protocols.
+
+At an admission or replanning boundary:
+
+1. YuKKi-OS performs hard checks (capacity, deadline, sandbox, policy,
+   backend availability and affinity) and marks each candidate eligible or
+   ineligible.
+2. Overhauled supplies observations of actual completed execution attempts.
+   Failed, fallback and rejected attempts are omitted from ranking.
+3. YuKKi-OS validates the observation, applies the descriptor's advisory
+   preferences, and preserves baseline cost as the primary score.
+4. The caller-owned Chaos state is consulted only for exact adjusted-cost
+   ties. The returned ranking is advisory; the caller still performs the
+   authoritative placement/admission operation.
+
+One scheduler instance should be retained per independent scheduling stream.
+Its checkpoint can be persisted for deterministic replay. Candidate batches
+remain capped at 256, duplicate IDs are rejected, and malformed completed
+observations fail closed. The preferred NUMA node must come from current
+YuKKi-OS topology context; descriptor input and page-residency evidence cannot
+assert physical worker affinity.
+
+This bridge is opt-in and is not yet connected to every broker/crawler/
+eigensolver admission path. It must be integrated at a specific caller-owned
+admission boundary and benchmarked against that path before default enablement.
