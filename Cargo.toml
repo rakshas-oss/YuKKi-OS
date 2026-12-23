@@ -137,3 +137,7 @@ harness = false
 [[bench]]
 name = "chaos_engine_integrator_benchmark"
 harness = false
+
+[[bench]]
+name = "variable_context_benchmark"
+harness = false
