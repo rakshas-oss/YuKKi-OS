@@ -429,10 +429,7 @@ mod tests {
                         match registry.snapshot(expected) {
                             Ok(snapshot) => {
                                 assert_eq!(snapshot.handle, expected);
-                                assert_eq!(
-                                    snapshot.metadata,
-                                    metadata(snapshot.metadata.type_id)
-                                );
+                                assert_eq!(snapshot.metadata, metadata(snapshot.metadata.type_id));
                             }
                             Err(ContextError::StaleHandle) => {}
                             other => panic!("unexpected outcome: {other:?}"),
