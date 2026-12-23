@@ -12,6 +12,8 @@ use std::sync::{
 
 /// Per-registry hard bound; callers may choose a smaller budget.
 pub const VARIABLE_CONTEXT_MAX_SLOTS: usize = 65_536;
+/// Maximum number of derivation edges from a root context.
+pub const VARIABLE_CONTEXT_MAX_DEPTH: u8 = 32;
 
 // Only touched during registry construction, never on lookup or mutation.
 static NEXT_REGISTRY_ID: AtomicU64 = AtomicU64::new(1);
@@ -65,6 +67,44 @@ pub struct ContextMetadata {
     pub preferred_numa_node: Option<u32>,
 }
 
+/// Explicit overrides applied to a parent's metadata snapshot. Omitted fields
+/// inherit the parent's value. Nested options distinguish inherit from clear.
+/// Sensitivity is retained and derived contexts are always marked recursive.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ContextOverrides {
+    pub type_id: Option<u32>,
+    pub lineage_id: Option<Option<u64>>,
+    pub mask: Option<ContextMask>,
+    pub worker_class: Option<WorkerClass>,
+    pub accelerator: Option<AcceleratorPreference>,
+    pub preferred_numa_node: Option<Option<u32>>,
+}
+
+impl ContextOverrides {
+    fn resolve(self, parent: ContextMetadata) -> ContextMetadata {
+        let mask = self.mask.unwrap_or(parent.mask);
+        ContextMetadata {
+            type_id: self.type_id.unwrap_or(parent.type_id),
+            lineage_id: self.lineage_id.unwrap_or(parent.lineage_id),
+            mask: derived_mask(mask, parent.mask),
+            worker_class: self.worker_class.unwrap_or(parent.worker_class),
+            accelerator: self.accelerator.unwrap_or(parent.accelerator),
+            preferred_numa_node: self
+                .preferred_numa_node
+                .unwrap_or(parent.preferred_numa_node),
+        }
+    }
+}
+
+fn derived_mask(mask: ContextMask, previous: ContextMask) -> ContextMask {
+    let mask = mask.union(ContextMask::RECURSIVE);
+    if previous.contains(ContextMask::SENSITIVE) {
+        mask.union(ContextMask::SENSITIVE)
+    } else {
+        mask
+    }
+}
+
 /// Opaque process-local handle. Slot reuse and updates invalidate old handles.
 /// Handles are deliberately not serialized or accepted from a wire protocol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -93,6 +133,21 @@ pub struct VariableContext {
     pub owner_id: u64,
     pub scope_id: u64,
     pub metadata: ContextMetadata,
+}
+
+/// Historical provenance for a derived registration. The parent is the
+/// generation used at creation, not a live reference or a payload lease.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContextLineage {
+    pub parent: ContextHandle,
+    pub depth: u8,
+}
+
+/// Coherent cached metadata and historical provenance captured under one read lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContextLineageSnapshot {
+    pub context: VariableContext,
+    pub lineage: Option<ContextLineage>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,8 +179,75 @@ impl fmt::Display for ContextError {
 
 impl std::error::Error for ContextError {}
 
+/// Dependency-specific errors keep the existing Phase 1 error enum unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContextDependencyError {
+    Registry(ContextError),
+    DepthLimit,
+    DependencyGone,
+    InvalidLineage,
+}
+
+impl From<ContextError> for ContextDependencyError {
+    fn from(error: ContextError) -> Self {
+        Self::Registry(error)
+    }
+}
+
+impl fmt::Display for ContextDependencyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Registry(error) => fmt::Display::fmt(error, f),
+            Self::DepthLimit => f.write_str("variable context derivation depth exceeded"),
+            Self::DependencyGone => f.write_str("variable context parent was removed or recycled"),
+            Self::InvalidLineage => f.write_str("invalid variable context lineage"),
+        }
+    }
+}
+
+impl std::error::Error for ContextDependencyError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Registry(error) => Some(error),
+            Self::DepthLimit | Self::DependencyGone | Self::InvalidLineage => None,
+        }
+    }
+}
+
+const MAX_PATH: usize = VARIABLE_CONTEXT_MAX_DEPTH as usize + 1;
+
+/// A coherent live resolution and all generations observed under one lock.
+/// The path is leaf first, root last. It is evidence, not a lease.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResolvedContext {
+    pub context: VariableContext,
+    path: [ContextHandle; MAX_PATH],
+    path_len: usize,
+}
+
+impl ResolvedContext {
+    pub fn path(&self) -> &[ContextHandle] {
+        &self.path[..self.path_len]
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Dependency {
+    lineage: ContextLineage,
+    parent_registration: u64,
+    overrides: ContextOverrides,
+}
+
+#[derive(Clone, Copy)]
+struct RegistryEntry {
+    context: VariableContext,
+    // Birth generation is stable until removal, unlike the current handle.
+    registration: u64,
+    dependency: Option<Dependency>,
+}
+
 struct RegistryState {
-    slots: Vec<Option<VariableContext>>,
+    slots: Vec<Option<RegistryEntry>>,
     free: Vec<u32>,
     next_generation: u64,
 }
@@ -139,12 +261,64 @@ impl RegistryState {
         Ok(generation)
     }
 
-    fn get(&self, handle: ContextHandle) -> Result<VariableContext, ContextError> {
+    fn get(&self, handle: ContextHandle) -> Result<RegistryEntry, ContextError> {
         self.slots
             .get(handle.slot as usize)
             .and_then(|entry| *entry)
-            .filter(|entry| entry.handle == handle)
+            .filter(|entry| entry.context.handle == handle)
             .ok_or(ContextError::StaleHandle)
+    }
+
+    fn parent(&self, child: RegistryEntry) -> Result<RegistryEntry, ContextDependencyError> {
+        let dependency = child
+            .dependency
+            .ok_or(ContextDependencyError::InvalidLineage)?;
+        let parent = self
+            .slots
+            .get(dependency.lineage.parent.slot as usize)
+            .and_then(|entry| *entry)
+            .filter(|entry| entry.registration == dependency.parent_registration)
+            .ok_or(ContextDependencyError::DependencyGone)?;
+        // New registrations can only refer to older registrations. Strict
+        // ordering plus the explicit depth bound rejects cycles.
+        let parent_depth = parent.dependency.map_or(0, |link| link.lineage.depth);
+        if parent.registration >= child.registration
+            || parent.context.handle.registry_id != child.context.handle.registry_id
+            || parent_depth.checked_add(1) != Some(dependency.lineage.depth)
+        {
+            return Err(ContextDependencyError::InvalidLineage);
+        }
+        Ok(parent)
+    }
+
+    fn resolve(&self, handle: ContextHandle) -> Result<ResolvedContext, ContextDependencyError> {
+        let leaf = self.get(handle)?;
+        let mut entry = leaf;
+        let mut path = [handle; MAX_PATH];
+        let mut pending = [None; VARIABLE_CONTEXT_MAX_DEPTH as usize];
+        let mut count = 0;
+        while let Some(dependency) = entry.dependency {
+            if count >= pending.len() {
+                return Err(ContextDependencyError::DepthLimit);
+            }
+            path[count] = entry.context.handle;
+            pending[count] = Some((dependency.overrides, entry.context.metadata.mask));
+            count += 1;
+            entry = self.parent(entry)?;
+        }
+        path[count] = entry.context.handle;
+        let mut metadata = entry.context.metadata;
+        for (overrides, sticky_mask) in pending[..count].iter().rev().flatten() {
+            metadata = overrides.resolve(metadata);
+            metadata.mask = derived_mask(metadata.mask, *sticky_mask);
+        }
+        let mut context = leaf.context;
+        context.metadata = metadata;
+        Ok(ResolvedContext {
+            context,
+            path,
+            path_len: count + 1,
+        })
     }
 }
 
@@ -193,6 +367,42 @@ impl VariableContextRegistry {
 
     pub fn register(&self, metadata: ContextMetadata) -> Result<ContextHandle, ContextError> {
         let mut state = self.state.write().map_err(|_| ContextError::Poisoned)?;
+        self.insert(&mut state, metadata, None)
+    }
+
+    /// Create a child from a valid live dependency chain. Later parent updates
+    /// are visible through resolve_live; snapshot still returns cached metadata.
+    /// Parent removal invalidates live resolution, even after slot reuse.
+    pub fn derive(
+        &self,
+        parent: ContextHandle,
+        overrides: ContextOverrides,
+    ) -> Result<ContextHandle, ContextDependencyError> {
+        self.check_registry(parent)?;
+        let mut state = self.state.write().map_err(|_| ContextError::Poisoned)?;
+        let entry = state.get(parent)?;
+        let depth = entry.dependency.map_or(0, |link| link.lineage.depth);
+        if depth >= VARIABLE_CONTEXT_MAX_DEPTH {
+            return Err(ContextDependencyError::DepthLimit);
+        }
+        let metadata = overrides.resolve(state.resolve(parent)?.context.metadata);
+        let dependency = Dependency {
+            lineage: ContextLineage {
+                parent,
+                depth: depth + 1,
+            },
+            parent_registration: entry.registration,
+            overrides,
+        };
+        Ok(self.insert(&mut state, metadata, Some(dependency))?)
+    }
+
+    fn insert(
+        &self,
+        state: &mut RegistryState,
+        metadata: ContextMetadata,
+        dependency: Option<Dependency>,
+    ) -> Result<ContextHandle, ContextError> {
         let slot = *state.free.last().ok_or(ContextError::Full)?;
         let generation = state.generation()?;
         let _ = state.free.pop();
@@ -201,25 +411,62 @@ impl VariableContextRegistry {
             slot,
             generation,
         };
-        state.slots[slot as usize] = Some(VariableContext {
-            handle,
-            owner_id: self.owner_id,
-            scope_id: self.scope_id,
-            metadata,
+        state.slots[slot as usize] = Some(RegistryEntry {
+            context: VariableContext {
+                handle,
+                owner_id: self.owner_id,
+                scope_id: self.scope_id,
+                metadata,
+            },
+            registration: generation,
+            dependency,
         });
         Ok(handle)
     }
 
     pub fn snapshot(&self, handle: ContextHandle) -> Result<VariableContext, ContextError> {
         self.check_registry(handle)?;
+        Ok(self
+            .state
+            .read()
+            .map_err(|_| ContextError::Poisoned)?
+            .get(handle)?
+            .context)
+    }
+
+    pub fn snapshot_with_lineage(
+        &self,
+        handle: ContextHandle,
+    ) -> Result<ContextLineageSnapshot, ContextError> {
+        self.check_registry(handle)?;
+        let entry = self
+            .state
+            .read()
+            .map_err(|_| ContextError::Poisoned)?
+            .get(handle)?;
+        Ok(ContextLineageSnapshot {
+            context: entry.context,
+            lineage: entry.dependency.map(|link| link.lineage),
+        })
+    }
+
+    /// Traverse current dependencies under a single read lock. No heap
+    /// allocation, recursion, or scheduler interaction is required.
+    pub fn resolve_live(
+        &self,
+        handle: ContextHandle,
+    ) -> Result<ResolvedContext, ContextDependencyError> {
+        self.check_registry(handle)?;
         self.state
             .read()
             .map_err(|_| ContextError::Poisoned)?
-            .get(handle)
+            .resolve(handle)
     }
 
     /// Compare-and-replace against the expected generation. Exactly one
-    /// concurrent writer using the same handle can succeed.
+    /// concurrent writer using the same handle can succeed. On a derived entry,
+    /// this replaces all local overrides, even if a dependency has gone away;
+    /// live resolution still fails until a valid chain exists.
     pub fn update(
         &self,
         expected: ContextHandle,
@@ -228,10 +475,49 @@ impl VariableContextRegistry {
         self.check_registry(expected)?;
         let mut state = self.state.write().map_err(|_| ContextError::Poisoned)?;
         let mut entry = state.get(expected)?;
-        entry.handle.generation = state.generation()?;
-        entry.metadata = metadata;
+        entry.context.handle.generation = state.generation()?;
+        let mut metadata = metadata;
+        if let Some(dependency) = &mut entry.dependency {
+            metadata.mask = derived_mask(metadata.mask, entry.context.metadata.mask);
+            // Existing update supplies a full replacement, so every field
+            // becomes a local override. The dependency remains live.
+            dependency.overrides = ContextOverrides {
+                type_id: Some(metadata.type_id),
+                lineage_id: Some(metadata.lineage_id),
+                mask: Some(metadata.mask),
+                worker_class: Some(metadata.worker_class),
+                accelerator: Some(metadata.accelerator),
+                preferred_numa_node: Some(metadata.preferred_numa_node),
+            };
+        }
+        entry.context.metadata = metadata;
         state.slots[expected.slot as usize] = Some(entry);
-        Ok(entry.handle)
+        Ok(entry.context.handle)
+    }
+
+    /// Replace a derived context's overrides, restoring inheritance for omitted
+    /// fields. Roots have no dependency and cannot use this operation.
+    pub fn update_overrides(
+        &self,
+        expected: ContextHandle,
+        overrides: ContextOverrides,
+    ) -> Result<ContextHandle, ContextDependencyError> {
+        self.check_registry(expected)?;
+        let mut state = self.state.write().map_err(|_| ContextError::Poisoned)?;
+        let mut entry = state.get(expected)?;
+        let parent = state.parent(entry)?;
+        let mut metadata =
+            overrides.resolve(state.resolve(parent.context.handle)?.context.metadata);
+        metadata.mask = derived_mask(metadata.mask, entry.context.metadata.mask);
+        let mut dependency = entry
+            .dependency
+            .ok_or(ContextDependencyError::InvalidLineage)?;
+        dependency.overrides = overrides;
+        entry.context.handle.generation = state.generation()?;
+        entry.context.metadata = metadata;
+        entry.dependency = Some(dependency);
+        state.slots[expected.slot as usize] = Some(entry);
+        Ok(entry.context.handle)
     }
 
     /// Release a slot only if the supplied generation is still current.
@@ -241,7 +527,7 @@ impl VariableContextRegistry {
         let entry = state.get(expected)?;
         state.slots[expected.slot as usize] = None;
         state.free.push(expected.slot);
-        Ok(entry)
+        Ok(entry.context)
     }
 
     fn check_registry(&self, handle: ContextHandle) -> Result<(), ContextError> {
@@ -446,6 +732,193 @@ mod tests {
         });
         let last = *published.read().unwrap();
         assert_eq!(registry.snapshot(last).unwrap().metadata, metadata(2_000));
+    }
+
+    #[test]
+    fn live_chain_tracks_parent_updates_and_local_overrides() {
+        let registry = VariableContextRegistry::new(4, 5, 9).unwrap();
+        let root = registry.register(metadata(1)).unwrap();
+        let child = registry
+            .derive(
+                root,
+                ContextOverrides {
+                    type_id: Some(42),
+                    mask: Some(ContextMask::default()),
+                    ..ContextOverrides::default()
+                },
+            )
+            .unwrap();
+        let grandchild = registry.derive(child, ContextOverrides::default()).unwrap();
+        let initial = registry.resolve_live(grandchild).unwrap();
+        assert_eq!(initial.path(), &[grandchild, child, root]);
+        assert_eq!(initial.context.metadata.type_id, 42);
+        assert!(initial.context.metadata.mask.contains(ContextMask::SENSITIVE));
+        assert!(initial.context.metadata.mask.contains(ContextMask::RECURSIVE));
+        assert!(!initial.context.metadata.mask.contains(ContextMask::MUTABLE));
+        let changed = registry
+            .update(
+                root,
+                ContextMetadata {
+                    worker_class: WorkerClass::ExactCpu,
+                    preferred_numa_node: Some(7),
+                    ..metadata(2)
+                },
+            )
+            .unwrap();
+        let live = registry.resolve_live(grandchild).unwrap();
+        assert_eq!(live.path(), &[grandchild, child, changed]);
+        assert_eq!(live.context.metadata.type_id, 42);
+        assert_eq!(live.context.metadata.lineage_id, Some(2));
+        assert_eq!(live.context.metadata.worker_class, WorkerClass::ExactCpu);
+        assert_eq!(live.context.metadata.preferred_numa_node, Some(7));
+        assert_eq!(
+            registry.snapshot(grandchild).unwrap().metadata.lineage_id,
+            Some(1)
+        );
+        let changed_child = registry
+            .update_overrides(
+                child,
+                ContextOverrides {
+                    preferred_numa_node: Some(None),
+                    ..ContextOverrides::default()
+                },
+            )
+            .unwrap();
+        let live = registry.resolve_live(grandchild).unwrap();
+        assert_eq!(live.path(), &[grandchild, changed_child, changed]);
+        assert_eq!(live.context.metadata.type_id, 2);
+        assert_eq!(live.context.metadata.preferred_numa_node, None);
+        assert_eq!(
+            registry.resolve_live(child),
+            Err(ContextError::StaleHandle.into())
+        );
+        assert_eq!(
+            registry.snapshot_with_lineage(changed_child).unwrap().lineage,
+            Some(ContextLineage {
+                parent: root,
+                depth: 1
+            })
+        );
+    }
+
+    #[test]
+    fn removed_parent_never_aliases_a_recycled_slot() {
+        let registry = VariableContextRegistry::new(3, 1, 1).unwrap();
+        let root = registry.register(metadata(1)).unwrap();
+        let child = registry.derive(root, ContextOverrides::default()).unwrap();
+        let grandchild = registry.derive(child, ContextOverrides::default()).unwrap();
+        registry.remove(root).unwrap();
+        let replacement = registry.register(metadata(9)).unwrap();
+        assert_eq!(root.slot(), replacement.slot());
+        assert_eq!(
+            registry.resolve_live(grandchild),
+            Err(ContextDependencyError::DependencyGone)
+        );
+        assert_eq!(
+            registry.update_overrides(child, ContextOverrides::default()),
+            Err(ContextDependencyError::DependencyGone)
+        );
+        assert!(registry.snapshot(child).is_ok());
+        registry.remove(child).unwrap();
+        registry.remove(grandchild).unwrap();
+        registry.remove(replacement).unwrap();
+    }
+
+    #[test]
+    fn live_depth_and_capacity_are_bounded() {
+        let registry = VariableContextRegistry::new(MAX_PATH + 1, 1, 1).unwrap();
+        let mut handle = registry.register(metadata(1)).unwrap();
+        for depth in 1..=VARIABLE_CONTEXT_MAX_DEPTH {
+            handle = registry.derive(handle, ContextOverrides::default()).unwrap();
+            assert_eq!(
+                registry.resolve_live(handle).unwrap().path().len(),
+                usize::from(depth) + 1
+            );
+        }
+        assert_eq!(
+            registry.derive(handle, ContextOverrides::default()),
+            Err(ContextDependencyError::DepthLimit)
+        );
+        assert_eq!(registry.state.read().unwrap().free.len(), 1);
+        let full = VariableContextRegistry::new(1, 1, 1).unwrap();
+        let root = full.register(metadata(1)).unwrap();
+        assert_eq!(
+            full.derive(root, ContextOverrides::default()),
+            Err(ContextError::Full.into())
+        );
+        assert_eq!(
+            registry.derive(root, ContextOverrides::default()),
+            Err(ContextError::ForeignHandle.into())
+        );
+    }
+
+    #[test]
+    fn derived_updates_preserve_sensitive_and_recursive_labels() {
+        let registry = VariableContextRegistry::new(2, 1, 1).unwrap();
+        let root = registry.register(metadata(1)).unwrap();
+        let child = registry.derive(root, ContextOverrides::default()).unwrap();
+        let replacement = ContextMetadata {
+            mask: ContextMask::default(),
+            ..metadata(9)
+        };
+        let child = registry.update(child, replacement).unwrap();
+        let live = registry.resolve_live(child).unwrap();
+        assert_eq!(
+            live.context.metadata.mask,
+            ContextMask::SENSITIVE.union(ContextMask::RECURSIVE)
+        );
+        assert_eq!(live.context.metadata.type_id, 9);
+    }
+
+    #[test]
+    fn malformed_cycle_fails_closed() {
+        let registry = VariableContextRegistry::new(2, 1, 1).unwrap();
+        let root = registry.register(metadata(1)).unwrap();
+        let child = registry.derive(root, ContextOverrides::default()).unwrap();
+        {
+            let mut state = registry.state.write().unwrap();
+            let mut entry = state.get(child).unwrap();
+            let mut dependency = entry.dependency.unwrap();
+            dependency.lineage.parent = child;
+            dependency.parent_registration = entry.registration;
+            entry.dependency = Some(dependency);
+            state.slots[child.slot as usize] = Some(entry);
+        }
+        assert_eq!(
+            registry.resolve_live(child),
+            Err(ContextDependencyError::InvalidLineage)
+        );
+    }
+
+    #[test]
+    fn live_resolution_is_coherent_during_root_updates() {
+        let registry = Arc::new(VariableContextRegistry::new(2, 1, 1).unwrap());
+        let root = registry.register(metadata(0)).unwrap();
+        let child = registry.derive(root, ContextOverrides::default()).unwrap();
+        let barrier = Arc::new(Barrier::new(2));
+        let reader = {
+            let registry = Arc::clone(&registry);
+            let barrier = Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                barrier.wait();
+                for _ in 0..2_000 {
+                    let live = registry.resolve_live(child).unwrap();
+                    let id = live.context.metadata.type_id;
+                    assert_eq!(live.context.metadata.lineage_id, Some(u64::from(id)));
+                    let generation = live.path()[1].generation();
+                    // Root registered first, then child, then sequential root
+                    // replacements; each resolved ID must match its read stamp.
+                    assert_eq!(generation, if id == 0 { 1 } else { u64::from(id) + 2 });
+                }
+            })
+        };
+        barrier.wait();
+        let mut handle = root;
+        for id in 1..=2_000 {
+            handle = registry.update(handle, metadata(id)).unwrap();
+        }
+        reader.join().unwrap();
+        assert_eq!(registry.resolve_live(child).unwrap().path(), &[child, handle]);
     }
 
     #[test]
