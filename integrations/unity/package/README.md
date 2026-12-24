@@ -106,3 +106,16 @@ read it into an appropriately sized NativeArray via SimulationIntent.DecodeResul
 with the original intent in your host; stderr reports requested and independently returned
 backend and ledger recording status. If output validation, I/O or the broker times out,
 do not replay blindly. Use authorized local CPU handling on a CPU decision.
+
+## Hardware-resident Overhauled simulation
+
+The Overhauled Unity SDK 0.3.0 preview provides a local, opt-in SYCL device-USM session
+and bounded completion tickets. Complete Unity jobs before uploading host arrays,
+poll and verify the resident operation's terminal numerical status, then explicitly
+download only the final simulation result. A successful downloaded NativeArray can be
+encoded into the existing SimulationIntent (subject to its 4,096-value bound).
+Local device ordinals, memory handles and resident tickets are never serialized to
+the VCF or the BRK2 broker. The host continues to supply authentication, exact-model
+compatibility, authoritative accelerator admission and fallback policy. There is no
+new shared-memory or remote graphics-buffer protocol; resident execution does not
+constitute evidence of broker worker placement.

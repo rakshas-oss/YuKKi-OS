@@ -10,7 +10,9 @@ use yukkios::unity_inference::{
 };
 use yukkios::variable_context::{ContextMask, VariableContextRegistry};
 use yukkios::variable_context_admission::{BackendGate, BackendGates, ContextAdmission};
-use yukkios::variable_context_execution::{ContextExecutionLedger, ExecutionStage, ReportedBackend};
+use yukkios::variable_context_execution::{
+    ContextExecutionLedger, ExecutionStage, ReportedBackend,
+};
 use yukkios::variable_context_reservation::{ContextPermitLimits, ContextPermitPool};
 use yukkios::worker_policy::WorkerDirective;
 
@@ -76,7 +78,11 @@ async fn stale_or_ineligible_context_never_submits() {
         .unwrap();
     let child = intent.derive_context(&registry, parent).unwrap();
     let snapshot = registry.resolve_live(child).unwrap();
-    assert!(snapshot.context.metadata.mask.contains(ContextMask::SENSITIVE));
+    assert!(snapshot
+        .context
+        .metadata
+        .mask
+        .contains(ContextMask::SENSITIVE));
     let plan = intent
         .prepare(&registry, child, &WorkerDirective::inference())
         .unwrap();
