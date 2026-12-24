@@ -74,6 +74,8 @@ pub mod stream_relay;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod variable_context;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod variable_context_admission;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod variable_context_broker;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod variable_context_index;
