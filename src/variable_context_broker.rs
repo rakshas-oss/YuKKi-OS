@@ -157,8 +157,7 @@ impl ContextBrokerPlan {
         }
         let config = client.broker_client().config();
         let input_bytes = request.task_id.len().saturating_add(request.payload.len());
-        if input_bytes > config.max_frame_size || input_bytes > crate::brk2::DEFAULT_MAX_PAYLOAD
-        {
+        if input_bytes > config.max_frame_size || input_bytes > crate::brk2::DEFAULT_MAX_PAYLOAD {
             return Err(ContextBrokerError::PayloadTooLarge);
         }
         let requested = self.project(registry, admission)?;
@@ -342,7 +341,9 @@ mod tests {
                 &registry,
                 admission(&[candidate(CandidateBackend::Cpu)], &policy)
             ),
-            Err(ContextBrokerError::Scheduling(ContextSchedulingError::StalePlan))
+            Err(ContextBrokerError::Scheduling(
+                ContextSchedulingError::StalePlan
+            ))
         ));
     }
 
@@ -416,7 +417,11 @@ mod tests {
             ));
             response.push(Field::utf8(1, "context-inference"));
             response.push(Field::u8(2, 0));
-            response.push(Field::new(3, WireType::I64, (-1_i64).to_be_bytes().to_vec()));
+            response.push(Field::new(
+                3,
+                WireType::I64,
+                (-1_i64).to_be_bytes().to_vec(),
+            ));
             response.push(Field::u64(4, 10));
             response.push(Field::bytes(5, &[9]));
             response.push(Field::utf8(6, ""));
