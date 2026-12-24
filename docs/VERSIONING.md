@@ -2,21 +2,31 @@
 
 ## Release state
 
-- **Latest published GitHub release:** [v6.30.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0) (published 2026-12-07); no manually attached binary assets.
-- **Root Cargo package:** 6.30.0 (published release).
-- **Root Cargo.lock package entry:** 6.30.0 (published root package version; dependency graph unchanged).
+- **Latest published GitHub release:** [v6.30.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0) (published 2026-12-07); includes source archives, 13 runtime/browser/guest/benchmark archives and SHA256SUMS.
+- **Root Cargo package and lockfile package entry:** 6.30.0; development source contains post-tag changes even though the package number is unchanged.
+- **Development baseline:** [Phase 10 merge `ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a); VCF Phases 1–10, not included in the original v6.30.0 tag. Root locked versions include Wasmtime 51.0.2, quick-xml 0.42.0, tracing 0.1.45, tracing-subscriber 0.3.24 and cc 1.15.0.
 - **OCI image label:** 6.30.0 (release version); GHCR publication remains separate.
 - **Immutable-tag caveat:** v6.29.0 is published and immutable. crates.io upload and OCI publication are independent actions.
 - **Rust toolchain:** 1.98.1. **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor and WASI guest remain independently versioned at 0.1.0.
 - **External package publication:** crates.io and GHCR are not implied by a GitHub source release.
 
+## Post-release development scope
+
+The [Hypercompiler how-to](HYPERCOMPILER_HOWTO.md) covers explicit use of the
+native VCF modules through Phase 10. Use a pinned, reviewed source revision
+when using these APIs. A context-aware plan, local admission reservation and
+execution ledger are not a new executable, protocol or physical accelerator
+guarantee. The existing v6.30.0 tag remains unchanged. The [changelog](CHANGELOG.md)
+tracks merged phase commits and dependency changes; release/package publication
+requires a separate decision.
+
 ## v6.30.0 published release scope
 
-The candidate coordinates the merged heterogeneous sparse-eigensolver work
+The published release coordinates the merged heterogeneous sparse-eigensolver work
 without overstating the current distributed implementation. YuKKi-OS owns
 workload policy and coordination; Overhauled owns the optional accelerator
-solver execution and exact CPU residual verification. The candidate records
+solver execution and exact CPU residual verification. The release records
 optional Qualcomm QNN HTP and Linux Ethos-U85 sparse SpMV adapters, subject to
 their platform and hardware requirements.
 
@@ -27,7 +37,7 @@ not yet implement authenticated numerical wire transport, remote SpMV, global
 vector exchange, complete multi-node Lanczos execution, cancellation or
 recovery. Those remain explicit follow-on milestones.
 
-The v6.30.0 candidate preserves the caller-owned replayable Chaos Scheduler
+The v6.30.0 release preserves the caller-owned replayable Chaos Scheduler
 contract, default crawler behavior and existing protocol identities. It is
 published and immutable. Hardware qualification, multi-node validation and
 external package publication remain separate actions.

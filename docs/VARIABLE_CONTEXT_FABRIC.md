@@ -5,6 +5,8 @@ It does not instrument primitive variable access, store payloads, discover
 hardware or alter the existing scheduler. Explicit adapters can project advisory
 context into scheduling and broker requests.
 
+For a function-level walkthrough assembling the existing APIs, including a CPU-only example, composed Wasm functions and the optional reserved BRK2 lifecycle, see [Hypercompiler how-to](HYPERCOMPILER_HOWTO.md). This is an orchestration pattern, not a standalone compiler. The source baseline is [Phase 10 merge `ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a); the VCF phases postdate the published v6.30.0 tag.
+
 ## Ownership and lifecycle
 
 - A caller creates a `VariableContextRegistry` for one trusted owner/scope and

@@ -1,6 +1,35 @@
-## v6.30.0 candidate — heterogeneous eigensolver coordination
+## Unreleased — development source through `ed60a3b2` (2026-12-24 UTC)
 
-The candidate documents YuKKi-OS integration with the latest merged
+The published release remains **v6.30.0**. This section describes commits
+merged after that tag; no new release, package version or benchmark result is
+implied. The following are the Variable Context Fabric build-order merges.
+
+| Phase | Merged PR and commit | Capability |
+| --- | --- | --- |
+| 1 | [#313](https://github.com/rakshas-oss/YuKKi-OS/pull/313) · [`6b42f083`](https://github.com/rakshas-oss/YuKKi-OS/commit/6b42f0831fd21ccc4b86233df7fb7e85568a24f7) | Bounded registry, masks, generational handles |
+| 2 | [#314](https://github.com/rakshas-oss/YuKKi-OS/pull/314) · [`315eae20`](https://github.com/rakshas-oss/YuKKi-OS/commit/315eae20188712551e40ac525429ff03d6a19273) | Live single-parent dependency traversal |
+| 3 | [#315](https://github.com/rakshas-oss/YuKKi-OS/pull/315) · [`ca1133cb`](https://github.com/rakshas-oss/YuKKi-OS/commit/ca1133cbe0ad60c4ba4bff48a672a78dc34d098e) | Opt-in scheduling and exact-cost tie selection |
+| 4 | [#316](https://github.com/rakshas-oss/YuKKi-OS/pull/316) · [`e34402a6`](https://github.com/rakshas-oss/YuKKi-OS/commit/e34402a6206da71a476b82007b3b1f425878877d) | Existing BRK2 heterogeneous dispatch adapter |
+| 5 | [#317](https://github.com/rakshas-oss/YuKKi-OS/pull/317) · [`65c91cd3`](https://github.com/rakshas-oss/YuKKi-OS/commit/65c91cd32ef64f75e013f310fe13500abb383ddc) | Bounded mutation journal and pull invalidation |
+| 6 | [#318](https://github.com/rakshas-oss/YuKKi-OS/pull/318) · [`45186a39`](https://github.com/rakshas-oss/YuKKi-OS/commit/45186a39d9c9936434b6d0c2370d21584b08e897) | Indexed generation dependency propagation |
+| 7 | [#319](https://github.com/rakshas-oss/YuKKi-OS/pull/319) · [`45d67545`](https://github.com/rakshas-oss/YuKKi-OS/commit/45d675456969433d338b88821dad7cdabdb59042) | Selective scheduling/broker plan rehydration |
+| 8 | [#320](https://github.com/rakshas-oss/YuKKi-OS/pull/320) · [`0ae47900`](https://github.com/rakshas-oss/YuKKi-OS/commit/0ae4790022ec97fee483d8d4339b9099ed8a8386) | Admission reconciliation with explicit backend pressure |
+| 9 | [#322](https://github.com/rakshas-oss/YuKKi-OS/pull/322) · [`ea292482`](https://github.com/rakshas-oss/YuKKi-OS/commit/ea292482f65d6ada3179c1fddb7cabac4b194bd0) | Nonblocking local owned-permit reservations |
+| 10 | [#323](https://github.com/rakshas-oss/YuKKi-OS/pull/323) · [`ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a) | Bounded execution ledger and reserved broker submission |
+
+- Phase 8 formatting correction: [#321](https://github.com/rakshas-oss/YuKKi-OS/pull/321) · [`d7d9015a`](https://github.com/rakshas-oss/YuKKi-OS/commit/d7d9015a0a5bc5b80b680955ff1a0dc0d1d13cdf). Phase 10 includes the cumulative formatting commit [`b5f508f2`](https://github.com/rakshas-oss/YuKKi-OS/commit/b5f508f298653d4c5755022f079878b6cba653af).
+- Earlier post-release Chaos work added bounded heuristic descriptors ([#298](https://github.com/rakshas-oss/YuKKi-OS/pull/298) · [`7861f8bd`](https://github.com/rakshas-oss/YuKKi-OS/commit/7861f8bdd5b5c9e500a1aa16c996a6b303816666)), validated runtime observation interchange ([#299](https://github.com/rakshas-oss/YuKKi-OS/pull/299) · [`2cc9d0e6`](https://github.com/rakshas-oss/YuKKi-OS/commit/2cc9d0e63e1f7c4aab09e2e77f3c8aa268cefb88)), and explicit conditional-pruning permutation recovery ([#304](https://github.com/rakshas-oss/YuKKi-OS/pull/304) · [`9e704d3c`](https://github.com/rakshas-oss/YuKKi-OS/commit/9e704d3c99755e0dba6ae4adc6fee7440b372819)).
+- Latest dependency merges: [#309](https://github.com/rakshas-oss/YuKKi-OS/pull/309) · [`2be5fbe7`](https://github.com/rakshas-oss/YuKKi-OS/commit/2be5fbe735759862089ff314537497c23521b94f) (tracing-subscriber 0.3.24), [#311](https://github.com/rakshas-oss/YuKKi-OS/pull/311) · [`5851d133`](https://github.com/rakshas-oss/YuKKi-OS/commit/5851d133cebb7060ac5637751c58659d7009185a) (tracing 0.1.45), [#312](https://github.com/rakshas-oss/YuKKi-OS/pull/312) · [`8fd2a332`](https://github.com/rakshas-oss/YuKKi-OS/commit/8fd2a332090902326b405cc75f5a4a76689798ac) (cc 1.15.0). The reviewed root lockfile also resolves Wasmtime 51.0.2 and quick-xml 0.42.0.
+- Native opt-in API only: no automatic crawler or scheduler calls, no new wire fields, no implicit accelerator authorization, no remote cancellation or physical placement guarantee. The existing runtime policies remain authoritative.
+
+See [Hypercompiler how-to](HYPERCOMPILER_HOWTO.md) for a complete function-level
+workflow and [VCF](VARIABLE_CONTEXT_FABRIC.md) for detailed contracts.
+
+---
+
+## v6.30.0 (published 2026-12-07 UTC) — heterogeneous eigensolver coordination
+
+The published release documents YuKKi-OS integration with the merged
 accelerator and distributed-computation work:
 
 - Track the complete Overhauled NPU sparse Lanczos solver and its bounded,
@@ -20,7 +49,7 @@ accelerator and distributed-computation work:
   scheduler contexts, existing crawler throughput safeguards and wire
   identities. Distribution and accelerator offload remain explicit choices.
 
-The v6.30.0 candidate is not tagged or published. Hardware and multi-node
+The v6.30.0 tag and GitHub Release are published. Hardware and multi-node
 qualification are distinct from CPU-only CI and planning-core tests.
 
 ---

@@ -4,7 +4,7 @@
 >
 > YuKKi-OS is a Rust platform for coordinating peers, streams, and sandboxed workloads. It supplies the control-plane and host-runtime pieces; compatible execution backends can be connected when a workload needs them.
 
-> **Latest published YuKKi-OS release:** [v6.30.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0) · Published 2026-12-07 UTC. The GitHub Release provides source archives and has no manually attached binary assets; crates.io and OCI registry publication are separate.
+> **Latest published YuKKi-OS release:** [v6.30.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0) · Published 2026-12-07 UTC. The GitHub Release provides source archives, runtime/browser/guest assets and a SHA256SUMS file; crates.io and OCI registry publication are separate.
 >
 > **Paired broker release:** [Overhauled v1.19.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.19.0) · Published 2026-12-07 UTC. Both repositories retain the `crawl-fabric/1` integration; Overhauled v1.19.0 adds multi-GPU/NPU sparse-eigensolver execution while retaining its earlier Math Fabric and media capabilities.
 >
@@ -36,6 +36,21 @@ Authenticated numerical transport, remote SpMV, global vector exchange,
 distributed cancellation and recovery remain follow-on work. Hardware
 qualification is separate from CPU-only CI. Existing protocol identities and
 the caller-owned replayable Chaos Scheduler contract remain unchanged.
+## Current development: Variable Context Fabric / Hypercompiler workflow
+
+The latest native development source, verified through [Phase 10 merge `ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a) (PR #323), implements VCF Phases 1–10 **after** the published v6.30.0 tag. The root package version is still 6.30.0; these additional APIs should be consumed from a reviewed commit, not assumed present in the release artifact.
+
+- Register bounded variable metadata, masks and generational handles; resolve a live dependency chain.
+- Prepare opt-in context-aware scheduling or BRK2 plans, observe invalidation, and selectively rehydrate affected plans.
+- Reconcile CPU/GPU/NPU policy and backpressure; reserve local capacity, recheck current evidence at start, and track local execution outcomes in a bounded ledger.
+- Preserve measured minimum-cost ranking and caller-owned Chaos tie-breaking. Default crawler paths, worker security boundaries and existing wire identities remain unchanged.
+
+**Start here:** [Hypercompiler function-level how-to](docs/HYPERCOMPILER_HOWTO.md) (native function example, composed Wasm and explicit heterogeneous broker paths) · [VCF design, limits and validation](docs/VARIABLE_CONTEXT_FABRIC.md) · [post-release commit history](docs/CHANGELOG.md).
+
+Hypercompiler is the application-level pattern for composing these existing
+functions; there is no standalone Hypercompiler CLI or automatic compiler
+pipeline. VCF does not compile source code or automatically dispatch work.
+
 ## Who this is for
 
 - **Rust and systems developers** building distributed services that need peer coordination, streaming, workload policy, or embedded WebAssembly processing.
@@ -225,8 +240,8 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 
 ## Current baseline
 - **Latest published YuKKi-OS release:** v6.30.0 (2026-12-07 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0). The paired broker release is [Overhauled v1.19.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.19.0).
-- **Release assets:** v6.29.0 has no manually attached binary assets; GitHub source archives are available.
-- **Release metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are 6.29.0 in the published v6.29.0 tag. This GitHub source release does not imply crates.io or GHCR publication.
+- **Release assets:** v6.30.0 includes source archives, runtime/browser/guest and benchmark assets, and SHA256SUMS. See the release for available platform archives.
+- **Release metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are 6.30.0. The post-release source includes VCF Phases 1–10; neither the package number nor a GitHub release implies crates.io or GHCR publication.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
@@ -586,6 +601,7 @@ The native node and browser runtime support Windows/MSVC; the browser uses Micro
 
 ## Documentation
 
+- [Hypercompiler function-level how-to](docs/HYPERCOMPILER_HOWTO.md) · [Variable Context Fabric (Phases 1–10)](docs/VARIABLE_CONTEXT_FABRIC.md) · [Conditional Chaos pruning](docs/CHAOS_CONDITIONAL_PRUNING.md)
 - [Architecture and implementation map](docs/ARCHITECTURE.md) · [Step-by-step system administration how-to](docs/SYSADMIN_HOWTO.md) · [API reference](docs/API.md) · [Worker class policy](docs/WORKER_CLASS_POLICY.md)
 - [Composed WASM programs and time-weighted replica routing](docs/WASM_PROGRAM_COMPOSITION.md) · [WASM guest worker](guest-worker/README.md)
 - [Versioning](docs/VERSIONING.md) · [Changelog](docs/CHANGELOG.md)

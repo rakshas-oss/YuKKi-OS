@@ -1,12 +1,33 @@
-# YuKKi-OS v6.27.0 release candidate — API and ABI Reference
+# YuKKi-OS — API and ABI Reference
 
-The published v6.26.0 release includes Windows/macOS crawler page-memory verification. The v6.27.0 candidate adds opt-in local and remote crawler-frontier orchestration, plus worker-local YCE1 execution through `--execute-wasm`. These additions preserve existing YKMC, BRK1/BRK2, NXR1, MED1 and WSM1 wire identities.
+The published v6.26.0 release includes Windows/macOS crawler page-memory verification. The published v6.27.0 release adds opt-in local and remote crawler-frontier orchestration, plus worker-local YCE1 execution through `--execute-wasm`. These additions preserve existing YKMC, BRK1/BRK2, NXR1, MED1 and WSM1 wire identities.
 
 The published v6.24.0 release adds the deadline-aware authenticated WASM handoff client. `HandoffCallContext` carries one monotonic deadline and a cloneable cancellation signal across prepare, chunk transfer and activation. `HandoffSender::deploy_with_context` uses `DeadlineAwareHandoffTransport`; transport implementations must apply remaining time to socket operations and stop on cancellation. The legacy `deploy` API remains available but cannot bound a blocking transport. This is a client contract, not a built-in socket transport or hard preemption mechanism. See [execution latency isolation](EXECUTION_LATENCY_ISOLATION.md).
 
 
 
-The v6.27.0 candidate adds distributed crawler workers coordinated through Overhauled's `crawl-fabric/1` lease API. Worker-only processes can opt into local YCE1 processing with `--execute-wasm`; processor execution, fetched input and result sinks remain on each YuKKi node. See [distributed crawler frontier](DISTRIBUTED_CRAWLER_FABRIC.md) and [WASM crawler](WASM_CRAWLER.md).
+The published v6.27.0 release adds distributed crawler workers coordinated through Overhauled's `crawl-fabric/1` lease API. Worker-only processes can opt into local YCE1 processing with `--execute-wasm`; processor execution, fetched input and result sinks remain on each YuKKi node. See [distributed crawler frontier](DISTRIBUTED_CRAWLER_FABRIC.md) and [WASM crawler](WASM_CRAWLER.md).
+
+## Native Variable Context Fabric APIs (post-v6.30.0)
+
+As of [Phase 10 merge `ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a), VCF Phases 1–10 provide these opt-in modules (not exported for wasm32):
+
+| Rust module | Main entry points |
+| --- | --- |
+| `variable_context` | `VariableContextRegistry::{new, new_with_changes, register, derive, snapshot, resolve_live, update, update_overrides, remove, change_cursor, read_changes}` |
+| `variable_context_scheduling` | `ContextSchedulingPlan::{prepare, check_current, ties}`, `ContextTieSet::select` |
+| `variable_context_index` | `ContextPlanIndex::{new, track, poll, drain_invalidated, rehydrate_scheduling, rehydrate_broker, remove, reset}` |
+| `variable_context_admission` | `reconcile`, `ContextAdmission`, `AdmissionObservations`, `BackendGates`, `ContextAdmissionDecision` |
+| `variable_context_reservation` | `ContextPermitPool::{new, try_reserve}`, `ContextReservation::begin`, `ActiveContextReservation` |
+| `variable_context_execution` | `ContextExecutionLedger::{new, track, snapshot, drain_terminal}`, `TrackedExecution::{mark_attempted, finish_local}` |
+| `variable_context_broker` | `ContextBrokerPlan::{prepare, project, reconcile_admission, reserve_admission, begin_admission, submit_inference, submit_wsm1, submit_reserved_inference, submit_reserved_wsm1}` |
+
+The [Hypercompiler how-to](HYPERCOMPILER_HOWTO.md) demonstrates actual function
+orchestration using these APIs, including a local CPU example and optional
+composed-Wasm and broker paths. [The VCF contract](VARIABLE_CONTEXT_FABRIC.md)
+explains bounds, freshness and failure semantics. The APIs are process-local
+Rust library interfaces, not public C ABI additions, not guest imports and not
+new BRK2 fields. Existing default scheduler/crawler paths remain unchanged.
 
 ## Incremental multivariate stream observations
 

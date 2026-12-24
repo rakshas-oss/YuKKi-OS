@@ -1,4 +1,4 @@
-# YuKKi-OS v6.26.0 — Architecture
+# YuKKi-OS — Architecture
 
 ## System identity and scope
 
@@ -15,7 +15,28 @@ Its architectural pillars are:
 
 YuKKi-OS does not implement a complete general-purpose kernel or physically pin the Overhauled broker's worker threads. YuKKi-OS owns workload semantics, stable worker-class selection, spatial-affinity keys, deadlines and advisory preferred-NUMA hints. Its topology discovery/resolver contributes hints; Overhauled independently discovers the CPUs and memory nodes allowed to its broker process. Overhauled applies best-effort worker-thread affinity and verifies explicit BRK2 generic-compute payload placement through bounded Linux and Windows arenas; macOS verifies residency only, without claiming NUMA node placement. YuKKi-OS separately owns crawler page buffers: Windows verifies requested-node placement for touched pages, while macOS reports a resident-page snapshot. These two allocators have different owners and do not cover WASM linear memory, caller-owned datasets or accelerator memory. GPU/NPU placement and accelerator execution remain broker-owned.
 
-This document describes the v6.27.0 release candidate. It includes the merged distributed crawler integration: YuKKi provides local/remote worker orchestration and worker-local YCE1 execution; Overhauled provides the bounded mTLS URL coordinator and a separate adapter for explicitly prepared broker work. The v6.26.0 Windows/macOS crawler page-memory backends and paired broker payload allocators remain as previously released. The integration preserves YKMC, BRK1/BRK2, NXR1, MED1 and WSM1 wire identities. GitHub tagging, crates.io and OCI publication remain separate release actions.
+The published v6.27.0 release describes the following crawler integration. It includes the merged distributed crawler integration: YuKKi provides local/remote worker orchestration and worker-local YCE1 execution; Overhauled provides the bounded mTLS URL coordinator and a separate adapter for explicitly prepared broker work. The v6.26.0 Windows/macOS crawler page-memory backends and paired broker payload allocators remain as previously released. The integration preserves YKMC, BRK1/BRK2, NXR1, MED1 and WSM1 wire identities. GitHub tagging, crates.io and OCI publication remain separate release actions.
+
+## Application-level context-aware function orchestration (post-v6.30.0)
+
+The optional Variable Context Fabric (Phases 1–10, through [Phase 10 merge `ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a)) is a native
+Rust integration layer at explicit workload admission and replanning boundaries.
+A trusted caller owns metadata registrations and the function payload; a plan
+resolves current dependency generations, preserves policy and measured minimum
+cost, and may project advisory worker/device intent to existing BRK2 fields.
+The caller can opt into journal/index invalidation, selective rehydration,
+admission reconciliation, local capacity guards, and local execution outcome
+records.
+
+A context-aware function orchestration workflow is described in the
+[Hypercompiler how-to](HYPERCOMPILER_HOWTO.md). Actual Wasm code compilation and
+typed linking remain in [CompositionRuntime](WASM_PROGRAM_COMPOSITION.md).
+CPU function execution stays local; Overhauled independently owns broker
+admission and accelerator execution. Neither a hint nor a local guard
+guarantees physical placement. Stovecoil remains a separate evidence-intake
+and operator-review system, not a scheduler. VCF introduces no runtime
+auto-instrumentation, no cross-node invalidation protocol and no default
+crawler integration. See [VCF limits and behavior](VARIABLE_CONTEXT_FABRIC.md).
 
 ## Bounded multivariate stream observation path
 
