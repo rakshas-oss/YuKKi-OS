@@ -73,6 +73,8 @@ pub mod stream_registry;
 pub mod stream_relay;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod variable_context;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod variable_context_scheduling;
 pub mod wasm_composition;
 pub mod wasm_handoff;
 #[cfg(not(target_arch = "wasm32"))]

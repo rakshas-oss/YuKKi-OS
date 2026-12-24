@@ -1,4 +1,4 @@
-# Variable Context Fabric (VCF), Phases 1–2
+# Variable Context Fabric (VCF), Phases 1–3
 
 VCF is an opt-in native Rust API for metadata about registered runtime variables.
 It does not instrument primitive variable access, store payloads, discover
@@ -36,7 +36,7 @@ annotation; live dependency identity is maintained separately.
 The registry is a trusted, process-local library object, not an authentication
 mechanism. Owner and scope IDs are labels, not proof of principal identity.
 Do not expose registry access to untrusted guests, treat a context flag as an
-access check, or accept handles across process or wire boundaries. Neither phase defines serialization or protocol changes.
+access check, or accept handles across process or wire boundaries. No phase defines serialization or protocol changes.
 
 ## Example
 
@@ -129,6 +129,46 @@ assert_eq!(live.path(), &[child, updated]);
 # }
 ```
 
+## Phase 3: context-aware scheduling (explicit opt-in)
+
+`variable_context_scheduling::ContextSchedulingPlan` is an admission-boundary
+adapter. It is not called by existing crawler, scheduler or broker paths.
+
+1. Supply a current variable handle, the caller-authorized `WorkerDirective`
+   and the runtime-discovered `NumaTopology`. `prepare` calls
+   `resolve_live` exactly once, validates the directive, and fills a missing
+   preferred NUMA node only when the topology identifies a CPU-bearing node.
+2. Supply a bounded slice of live `ChaosPlacementCandidate` values and the
+   current `BackendPolicy`. The caller must already have applied all hard
+   constraints: availability, deadlines, affinity, capacity, security,
+   retry safety and workload compatibility. The adapter also rejects
+   non-CPU candidates when the backend policy forbids accelerators or the
+   authoritative directive is ExactCpu.
+3. `ties` scans at most 256 candidates with fixed storage, no allocation
+   and no registry access. The lowest measured baseline cost always wins;
+   only exact minimum-cost ties may be narrowed by the number of mismatched
+   locality and accelerator preferences. Both preferences are advisory,
+   weighted equally; unknown NUMA preference contributes no mismatch.
+   Ineligible candidates never enter the result. The original input order
+   is retained for remaining ties.
+4. `check_current` explicitly resolves the variable again to detect
+   changes to any dependency generation before dispatch. A changed leaf
+   or missing parent is a dependency error, while a changed live ancestor
+   produces StalePlan; discard the plan and prepare a fresh one. The
+   caller also must revalidate current resources, topology and policy.
+   This is not an atomic admission transaction or a payload lease.
+5. `ContextTieSet::select` can use the existing caller-owned
+   `ChaosSchedulerContext` for remaining exact ties. Zero/one survivors
+   consume no Chaos signal; disabling Chaos picks the first survivor.
+
+The context worker class never replaces the authoritative baseline class;
+spatial affinity and deadlines remain unchanged. A NUMA preference is not
+placement or residency evidence. Sensitive, recursive and other metadata
+flags remain descriptive and grant no permissions. The adapter introduces no
+new wire fields, global state, implicit migration or default scheduling
+overhead. It deliberately does not implement ADI discovery broadcasts, remote
+dispatch, multi-parent graph resolution, or automatic policy decisions.
+
 ## Validation
 
 ```sh
@@ -144,8 +184,10 @@ updates and slot recycling at multiple full-arena capacities. There is no
 wall-clock assertion in the tests. Phase 2 covers live parent updates, local
 overrides, recycled parents, foreign handles, depth/capacity limits, cycle
 rejection and concurrent generation coherence. Live traversal benchmarks at
-depths 1, 8 and 32 measure its opt-in cost. Benchmark figures are not crawler
-results.
+depths 1, 8 and 32 measure its opt-in cost. Phase 3 adds eligible-candidate, measured-cost, exact-CPU, disabled
+acceleration, stale-ancestor, topology and deterministic Chaos-state tests.
+Its microbenchmarks cover admission preparation and allocation-free candidate
+scans at 8, 64 and 256 entries. Benchmark figures are not crawler results.
 
 Existing NUMA-aware, production WASM HTTP and Chaos crawlers remain separate
 and make no VCF calls. Existing Chaos Engine state, tie-breaking and conditional
