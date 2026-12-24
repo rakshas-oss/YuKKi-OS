@@ -14,6 +14,7 @@ use yukkios::variable_context_admission::{
     reconcile, AdmissionObservations, BackendGate, BackendGates, ContextAdmission,
 };
 use yukkios::variable_context_broker::{BrokerAdmission, ContextBrokerPlan};
+use yukkios::variable_context_execution::ContextExecutionLedger;
 use yukkios::variable_context_index::ContextPlanIndex;
 use yukkios::variable_context_reservation::{ContextPermitLimits, ContextPermitPool};
 use yukkios::variable_context_scheduling::ContextSchedulingPlan;
@@ -241,6 +242,7 @@ fn bench_context_scheduling(c: &mut Criterion) {
         },
     )
     .unwrap();
+    let ledger = ContextExecutionLedger::new(1).unwrap();
     for count in [8_usize, 64, 256] {
         let candidates: Vec<_> = (0..count)
             .map(|index| ChaosPlacementCandidate {
@@ -320,6 +322,39 @@ fn bench_context_scheduling(c: &mut Criterion) {
                     let active = reservation.begin(&plan, observations).unwrap();
                     black_box(active.selection());
                     active.finish();
+                });
+            },
+        );
+        group.bench_with_input(
+            BenchmarkId::new("tracked_reservation_lifecycle", count),
+            &candidates,
+            |b, input| {
+                b.iter(|| {
+                    let observations = AdmissionObservations {
+                        candidates: black_box(input),
+                        profile: black_box(&profile),
+                        policy: black_box(&policy),
+                        gates,
+                    };
+                    let reservation = pool
+                        .try_reserve(
+                            &plan,
+                            ContextAdmission {
+                                candidates: observations.candidates,
+                                profile: observations.profile,
+                                policy: observations.policy,
+                                gates: observations.gates,
+                                chaos: None,
+                            },
+                        )
+                        .unwrap();
+                    let active = reservation.begin(&plan, observations).unwrap();
+                    let mut tracked = ledger.track(active).unwrap();
+                    tracked.mark_attempted().unwrap();
+                    tracked.finish_local().unwrap();
+                    let mut records = [None; 1];
+                    black_box(ledger.drain_terminal(&mut records).unwrap());
+                    black_box(records);
                 });
             },
         );

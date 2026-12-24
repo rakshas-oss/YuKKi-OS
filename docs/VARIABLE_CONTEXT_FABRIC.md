@@ -1,4 +1,4 @@
-# Variable Context Fabric (VCF), Phases 1–9
+# Variable Context Fabric (VCF), Phases 1–10
 
 VCF is an opt-in native Rust API for metadata about registered runtime variables.
 It does not instrument primitive variable access, store payloads, discover
@@ -400,6 +400,45 @@ atomic transaction with registry writers or external resource changes. The
 caller must still enforce deadlines, compatibility, authorization and
 supervision at execution.
 
+## Phase 10: bounded execution lifecycle coordination (explicit opt-in)
+
+`variable_context_execution::ContextExecutionLedger` tracks only local
+observations of an explicitly admitted operation. It preallocates 1–4096
+records, including active and retained terminal entries. The caller owns the
+ledger within a trusted resource domain; no global ledger, payload, task ID,
+context handle, lineage, or remote worker ID is stored or transmitted.
+
+- `track` transfers a Phase 9 active guard and creates an opaque local ticket.
+  Full capacity refuses tracking and releases the supplied local permit;
+  active/terminal records are never overwritten. Retire terminal entries
+  using bounded caller-provided `drain_terminal` buffers. A recycled ticket
+  cannot alias its predecessor; foreign and exhausted tickets fail closed.
+- `mark_attempted` records entry into the local execution path, not proof of
+  transmission. `finish_local` records caller-reported local completion.
+  Dropping before attempt records abandoned; dropping after attempt records
+  outcome unknown. The owned guard releases local capacity without claiming
+  that remote work stopped. No locks are held across I/O or awaits.
+- `ContextBrokerPlan::submit_reserved_inference` and
+  `submit_reserved_wsm1` consume a reservation plus fresh observations,
+  validate plan and transport boundaries, transfer the active guard to
+  the ledger, and invoke the existing one-candidate BRK2 path with no second
+  Chaos draw. CPU remains local; NPU uses inference, not WSM1; WSM1 retries
+  remain prohibited. Existing broker/worker admission and payload checks
+  remain authoritative, and no new wire fields are emitted.
+- Successful calls return the original execution response, local ticket and
+  independent ledger recording result. A broker response records only
+  reported backend (known CPU/GPU/NPU, absent or unrecognized) and telemetry
+  presence, separate from requested placement. An I/O or execution error
+  after attempt is conservatively outcome unknown, with the ticket returned
+  in the typed failure. Local cancellation also records outcome unknown if
+  recording succeeds. A poisoned ledger fails closed; independent permit
+  release still operates. A reported backend is not physical attestation.
+
+Local ledger capacity and local admission capacity are distinct. The caller
+must drain retained records and enforce authorization, fallback safety,
+deadlines and remote supervision independently. No automatic retry, remote
+cancellation, background work or crawler hooks are introduced.
+
 ## Validation
 
 ```sh
@@ -442,7 +481,10 @@ Phase 9 tests cover capacity and overflow, independent backend claims,
 revalidation failures, stale/foreign context, Chaos state, concurrent claims
 and cancellation-safe release. The mock BRK2 fixture now holds an active local
 permit through the request. Reservation/start/release microbenchmarks span
-8, 64 and 256 candidates. Benchmark figures are not crawler results.
+8, 64 and 256 candidates. Phase 10 adds bounded lifecycle, foreign/recycled tickets, transition
+validation, exhaustion, cancellation and mock BRK2 response-evidence tests.
+Tracked reservation lifecycle microbenchmarks cover 8, 64 and 256 candidates.
+Benchmark figures are not crawler results.
 
 Existing NUMA-aware, production WASM HTTP and Chaos crawlers remain separate
 and make no VCF calls. Existing Chaos Engine state, tie-breaking and conditional
