@@ -233,9 +233,7 @@ pub fn decode_unity_inference_result(bytes: &[u8]) -> Result<Vec<f64>, UnityInfe
         return Err(UnityInferenceError::InvalidResult);
     }
     let mut values = Vec::with_capacity(bytes.len() / 8);
-    for chunk in bytes.chunks_exact(8) {
-        let mut packed = [0; 8];
-        packed.copy_from_slice(chunk);
+    for &packed in bytes.as_chunks::<8>().0 {
         let value = f64::from_be_bytes(packed);
         if !value.is_finite() {
             return Err(UnityInferenceError::InvalidResult);
