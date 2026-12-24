@@ -67,6 +67,27 @@ pub struct ContextAdmission<'a> {
     pub chaos: Option<&'a mut ChaosSchedulerContext>,
 }
 
+/// Fresh admission observations without a Chaos draw. Used to revalidate
+/// a reserved candidate before starting work.
+#[derive(Clone, Copy)]
+pub struct AdmissionObservations<'a> {
+    pub candidates: &'a [ChaosPlacementCandidate],
+    pub profile: &'a TaskProfile,
+    pub policy: &'a BackendPolicy,
+    pub gates: BackendGates,
+}
+
+impl ContextAdmission<'_> {
+    pub fn observations(&self) -> AdmissionObservations<'_> {
+        AdmissionObservations {
+            candidates: self.candidates,
+            profile: self.profile,
+            policy: self.policy,
+            gates: self.gates,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackpressureTier {
     Soft,
@@ -114,6 +135,33 @@ pub fn reconcile(
     registry: &VariableContextRegistry,
     admission: ContextAdmission<'_>,
 ) -> Result<ContextAdmissionDecision, ContextAdmissionError> {
+    let backend = match check_gate(plan, registry, admission.observations())? {
+        AdmissionGate::Ready(backend) => backend,
+        AdmissionGate::Denied(decision) => return Ok(decision),
+    };
+    let ties = plan.ties_for_backend(admission.candidates, admission.policy, backend)?;
+    let Some(candidate_index) = ties.select(admission.chaos) else {
+        return Ok(ContextAdmissionDecision::NoEligibleCandidate { backend });
+    };
+    Ok(ContextAdmissionDecision::Ready {
+        backend,
+        candidate_index,
+        candidate_id: admission.candidates[candidate_index].candidate_id,
+    })
+}
+
+pub(crate) enum AdmissionGate {
+    Ready(CandidateBackend),
+    Denied(ContextAdmissionDecision),
+}
+
+/// Share Phase 8 policy and pressure checks with the reservation path,
+/// without consuming Chaos state or creating a resource claim.
+pub(crate) fn check_gate(
+    plan: &ContextSchedulingPlan,
+    registry: &VariableContextRegistry,
+    admission: AdmissionObservations<'_>,
+) -> Result<AdmissionGate, ContextAdmissionError> {
     if admission.candidates.len() > CHAOS_HEURISTIC_MAX_CANDIDATES {
         return Err(ContextSchedulingError::TooManyCandidates.into());
     }
@@ -133,33 +181,27 @@ pub fn reconcile(
     };
     match admission.gates.for_backend(backend) {
         BackendGate::Unavailable => {
-            return Ok(ContextAdmissionDecision::Unavailable { backend });
+            return Ok(AdmissionGate::Denied(
+                ContextAdmissionDecision::Unavailable { backend },
+            ));
         }
         BackendGate::SoftBackpressure { retry_after_ms } => {
-            return Ok(ContextAdmissionDecision::Deferred {
+            return Ok(AdmissionGate::Denied(ContextAdmissionDecision::Deferred {
                 backend,
                 tier: BackpressureTier::Soft,
                 retry_after_ms,
-            });
+            }));
         }
         BackendGate::HardBackpressure { retry_after_ms } => {
-            return Ok(ContextAdmissionDecision::Deferred {
+            return Ok(AdmissionGate::Denied(ContextAdmissionDecision::Deferred {
                 backend,
                 tier: BackpressureTier::Hard,
                 retry_after_ms,
-            });
+            }));
         }
         BackendGate::Ready => {}
     }
-    let ties = plan.ties_for_backend(admission.candidates, admission.policy, backend)?;
-    let Some(candidate_index) = ties.select(admission.chaos) else {
-        return Ok(ContextAdmissionDecision::NoEligibleCandidate { backend });
-    };
-    Ok(ContextAdmissionDecision::Ready {
-        backend,
-        candidate_index,
-        candidate_id: admission.candidates[candidate_index].candidate_id,
-    })
+    Ok(AdmissionGate::Ready(backend))
 }
 
 #[cfg(test)]
