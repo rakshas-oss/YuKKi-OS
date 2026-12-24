@@ -3,11 +3,15 @@
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use std::hint::black_box;
 use yukkios::chaos_descriptor::AcceleratorPreference;
+use yukkios::chaos_heuristic_adapter::{CandidateBackend, ChaosPlacementCandidate};
+use yukkios::exec_policy::BackendPolicy;
+use yukkios::numa::{NumaNode, NumaTopology, TopologySource};
 use yukkios::variable_context::{
     ContextMask, ContextMetadata, ContextOverrides, VariableContextRegistry,
     VARIABLE_CONTEXT_MAX_DEPTH,
 };
-use yukkios::worker_policy::WorkerClass;
+use yukkios::variable_context_scheduling::ContextSchedulingPlan;
+use yukkios::worker_policy::{WorkerClass, WorkerDirective};
 
 fn metadata() -> ContextMetadata {
     ContextMetadata {
@@ -78,9 +82,75 @@ fn bench_live_dependencies(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_context_scheduling(c: &mut Criterion) {
+    let mut group = c.benchmark_group("variable_context_scheduling");
+    let registry = VariableContextRegistry::new(2, 1, 1).unwrap();
+    let root = registry
+        .register(ContextMetadata {
+            accelerator: AcceleratorPreference::Gpu,
+            preferred_numa_node: Some(1),
+            ..metadata()
+        })
+        .unwrap();
+    let child = registry.derive(root, ContextOverrides::default()).unwrap();
+    let topology = NumaTopology {
+        nodes: vec![NumaNode {
+            id: 1,
+            cpus: vec![0],
+            memory_bytes: None,
+        }],
+        source: TopologySource::LinuxSysfs,
+        numa_enabled: true,
+    };
+    let directive = WorkerDirective::throughput();
+    let policy = BackendPolicy::default();
+    group.bench_function("prepare_live", |b| {
+        b.iter(|| {
+            black_box(
+                ContextSchedulingPlan::prepare(
+                    black_box(&registry),
+                    black_box(child),
+                    black_box(&directive),
+                    black_box(&topology),
+                )
+                .unwrap(),
+            )
+        });
+    });
+    let plan = ContextSchedulingPlan::prepare(&registry, child, &directive, &topology).unwrap();
+    for count in [8_usize, 64, 256] {
+        let candidates: Vec<_> = (0..count)
+            .map(|index| ChaosPlacementCandidate {
+                candidate_id: index as u64,
+                eligible: index % 7 != 0,
+                baseline_cost: 0.2,
+                numa_node: Some((index % 2) as u32),
+                backend: if index % 3 == 0 {
+                    CandidateBackend::Gpu
+                } else {
+                    CandidateBackend::Cpu
+                },
+                memory_bandwidth_capable: true,
+                parallel_capable: true,
+                latency_cost: 0.5,
+                throughput_cost: 0.5,
+            })
+            .collect();
+        group.bench_with_input(
+            BenchmarkId::new("scan_ties", count),
+            &candidates,
+            |b, input| {
+                b.iter(|| black_box(plan.ties(black_box(input), black_box(&policy)).unwrap()));
+            },
+        );
+    }
+    group.finish();
+}
+
 criterion_group!(
     variable_context_benches,
     bench_variable_context,
-    bench_live_dependencies
+    bench_live_dependencies,
+    bench_context_scheduling
 );
 criterion_main!(variable_context_benches);
