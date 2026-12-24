@@ -375,8 +375,8 @@ impl<'a> ContextPlanIndex<'a> {
 mod tests {
     use super::*;
     use crate::chaos_descriptor::AcceleratorPreference;
-    use crate::variable_context::{ContextMask, ContextMetadata, ContextOverrides};
     use crate::numa::{NumaNode, TopologySource};
+    use crate::variable_context::{ContextMask, ContextMetadata, ContextOverrides};
     use crate::worker_policy::WorkerClass;
 
     fn metadata(type_id: u32) -> ContextMetadata {
@@ -410,13 +410,9 @@ mod tests {
         let other = registry.register(metadata(2)).unwrap();
         let mut index = ContextPlanIndex::new(&registry, 2, 3).unwrap();
         let topo = topology();
-        let old = ContextSchedulingPlan::prepare(
-            &registry,
-            child,
-            &WorkerDirective::throughput(),
-            &topo,
-        )
-        .unwrap();
+        let old =
+            ContextSchedulingPlan::prepare(&registry, child, &WorkerDirective::throughput(), &topo)
+                .unwrap();
         index.track(1, old.resolved()).unwrap();
         index
             .track(2, &registry.resolve_live(other).unwrap())
@@ -491,8 +487,8 @@ mod tests {
             let child = registry.derive(root, ContextOverrides::default()).unwrap();
             let mut index = ContextPlanIndex::new(&registry, 1, 2).unwrap();
             index
-            .track(1, &registry.resolve_live(child).unwrap())
-            .unwrap();
+                .track(1, &registry.resolve_live(child).unwrap())
+                .unwrap();
             let removed = if remove_parent { root } else { child };
             registry.remove(removed).unwrap();
             let recycled = registry.register(metadata(9)).unwrap();
@@ -513,13 +509,9 @@ mod tests {
         let registry = VariableContextRegistry::new_with_changes(1, 1, 1, 8).unwrap();
         let root = registry.register(metadata(1)).unwrap();
         let mut index = ContextPlanIndex::new(&registry, 1, 1).unwrap();
-        let original = ContextBrokerPlan::prepare(
-            &registry,
-            root,
-            &WorkerDirective::inference(),
-            None,
-        )
-        .unwrap();
+        let original =
+            ContextBrokerPlan::prepare(&registry, root, &WorkerDirective::inference(), None)
+                .unwrap();
         index.track(1, original.resolved()).unwrap();
         let root2 = registry
             .update(
