@@ -78,6 +78,8 @@ pub mod variable_context_admission;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod variable_context_broker;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod variable_context_execution;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod variable_context_index;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod variable_context_reservation;

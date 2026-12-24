@@ -16,6 +16,9 @@ use crate::variable_context::{
 use crate::variable_context_admission::{
     self, AdmissionObservations, ContextAdmission, ContextAdmissionDecision, ContextAdmissionError,
 };
+use crate::variable_context_execution::{
+    ContextExecutionLedger, ExecutionLedgerError, ExecutionTicket,
+};
 use crate::variable_context_reservation::{
     ActiveContextReservation, ContextPermitPool, ContextReservation, ContextReservationError,
 };
@@ -86,6 +89,31 @@ impl ContextBrokerHints {
 pub struct ContextBrokerExecution<T> {
     pub requested: ContextBrokerHints,
     pub execution: T,
+}
+
+/// A response and independent local ledger recording result. Even if
+/// recording fails, an actual broker response is not discarded.
+#[derive(Debug)]
+pub struct ContextTrackedBrokerExecution<T> {
+    pub ticket: ExecutionTicket,
+    pub execution: ContextBrokerExecution<T>,
+    pub recorded: Result<(), ExecutionLedgerError>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ContextTrackedBrokerError {
+    #[error("broker validation: {0}")]
+    Broker(#[from] ContextBrokerError),
+    #[error("local reservation: {0}")]
+    Reservation(#[from] ContextReservationError),
+    #[error("local execution ledger: {0}")]
+    Ledger(#[from] ExecutionLedgerError),
+    #[error("broker attempt {ticket:?}: {error}")]
+    AttemptFailed {
+        ticket: ExecutionTicket,
+        #[source]
+        error: ContextBrokerError,
+    },
 }
 
 /// Admission-time context prepared for an explicitly opted-in broker task.
@@ -219,18 +247,7 @@ impl ContextBrokerPlan {
         request: ContextInferenceRequest<'_>,
     ) -> Result<ContextBrokerExecution<BrokerTaskExecution>, ContextBrokerError> {
         validate_boundary(client)?;
-        if request.task_id.trim().is_empty()
-            || !(crate::broker_client::MIN_TASK_TIMEOUT_MS
-                ..=crate::broker_client::MAX_TASK_TIMEOUT_MS)
-                .contains(&request.timeout_ms)
-        {
-            return Err(ContextBrokerError::InvalidInferenceRequest);
-        }
-        let config = client.broker_client().config();
-        let input_bytes = request.task_id.len().saturating_add(request.payload.len());
-        if input_bytes > config.max_frame_size || input_bytes > crate::brk2::DEFAULT_MAX_PAYLOAD {
-            return Err(ContextBrokerError::PayloadTooLarge);
-        }
+        validate_inference_request(client, &request)?;
         let requested = self.project(registry, admission)?;
         let execution = client
             .submit_inference_task_with_directive(
@@ -246,6 +263,64 @@ impl ContextBrokerPlan {
             requested,
             execution,
         })
+    }
+
+    /// Consume a Phase 9 reservation and journal a single explicit BRK2
+    /// inference attempt. Existing transport/payload and generation checks
+    /// still run. The active guard is held across I/O; cancellation records
+    /// outcome unknown and releases local admission only.
+    pub async fn submit_reserved_inference(
+        &self,
+        client: &LifecycleClient,
+        registry: &VariableContextRegistry,
+        ledger: &ContextExecutionLedger,
+        reservation: ContextReservation<'_>,
+        current: AdmissionObservations<'_>,
+        request: ContextInferenceRequest<'_>,
+    ) -> Result<ContextTrackedBrokerExecution<BrokerTaskExecution>, ContextTrackedBrokerError> {
+        validate_boundary(client)?;
+        validate_inference_request(client, &request)?;
+        if reservation.selection().backend == CandidateBackend::Cpu {
+            return Err(ContextBrokerError::LocalCpuRequired.into());
+        }
+        self.plan
+            .check_current(registry)
+            .map_err(ContextBrokerError::from)?;
+        let active = self.begin_admission(reservation, current)?;
+        let mut tracked = ledger.track(active)?;
+        let ticket = tracked.ticket();
+        let selected =
+            std::slice::from_ref(&current.candidates[tracked.selection().candidate_index]);
+        tracked.mark_attempted()?;
+        let result = self
+            .submit_inference(
+                client,
+                registry,
+                BrokerAdmission {
+                    candidates: selected,
+                    policy: current.policy,
+                    chaos: None,
+                },
+                request,
+            )
+            .await;
+        match result {
+            Ok(execution) => {
+                let recorded = tracked.finish_broker(
+                    execution.execution.backend.as_deref(),
+                    execution.execution.worker_telemetry.is_some(),
+                );
+                Ok(ContextTrackedBrokerExecution {
+                    ticket,
+                    execution,
+                    recorded,
+                })
+            }
+            Err(error) => {
+                drop(tracked);
+                Err(ContextTrackedBrokerError::AttemptFailed { ticket, error })
+            }
+        }
     }
 
     /// Use the existing WSM1-over-BRK2 path for compatible CPU/GPU modules.
@@ -278,6 +353,84 @@ impl ContextBrokerPlan {
             execution,
         })
     }
+    /// Reserved WSM1-over-BRK2 path. CPU remains local, NPU inference is
+    /// separate, and the existing no-automatic-retry rule remains mandatory.
+    pub async fn submit_reserved_wsm1(
+        &self,
+        client: &LifecycleClient,
+        registry: &VariableContextRegistry,
+        ledger: &ContextExecutionLedger,
+        reservation: ContextReservation<'_>,
+        current: AdmissionObservations<'_>,
+        task: &WasmTaskRequest,
+    ) -> Result<ContextTrackedBrokerExecution<WasmTaskExecution>, ContextTrackedBrokerError> {
+        validate_boundary(client)?;
+        if client.broker_client().config().max_retries != 0 {
+            return Err(ContextBrokerError::RetryRequiresRefresh.into());
+        }
+        match reservation.selection().backend {
+            CandidateBackend::Cpu => return Err(ContextBrokerError::LocalCpuRequired.into()),
+            CandidateBackend::Npu => return Err(ContextBrokerError::UnsupportedWsmBackend.into()),
+            CandidateBackend::Gpu => {}
+        }
+        self.plan
+            .check_current(registry)
+            .map_err(ContextBrokerError::from)?;
+        let active = self.begin_admission(reservation, current)?;
+        let mut tracked = ledger.track(active)?;
+        let ticket = tracked.ticket();
+        let selected =
+            std::slice::from_ref(&current.candidates[tracked.selection().candidate_index]);
+        tracked.mark_attempted()?;
+        let result = self
+            .submit_wsm1(
+                client,
+                registry,
+                BrokerAdmission {
+                    candidates: selected,
+                    policy: current.policy,
+                    chaos: None,
+                },
+                task,
+            )
+            .await;
+        match result {
+            Ok(execution) => {
+                let recorded = tracked.finish_broker(
+                    execution.execution.backend.as_deref(),
+                    execution.execution.worker_telemetry.is_some(),
+                );
+                Ok(ContextTrackedBrokerExecution {
+                    ticket,
+                    execution,
+                    recorded,
+                })
+            }
+            Err(error) => {
+                drop(tracked);
+                Err(ContextTrackedBrokerError::AttemptFailed { ticket, error })
+            }
+        }
+    }
+}
+
+fn validate_inference_request(
+    client: &LifecycleClient,
+    request: &ContextInferenceRequest<'_>,
+) -> Result<(), ContextBrokerError> {
+    if request.task_id.trim().is_empty()
+        || !(crate::broker_client::MIN_TASK_TIMEOUT_MS
+            ..=crate::broker_client::MAX_TASK_TIMEOUT_MS)
+            .contains(&request.timeout_ms)
+    {
+        return Err(ContextBrokerError::InvalidInferenceRequest);
+    }
+    let config = client.broker_client().config();
+    let input_bytes = request.task_id.len().saturating_add(request.payload.len());
+    if input_bytes > config.max_frame_size || input_bytes > crate::brk2::DEFAULT_MAX_PAYLOAD {
+        return Err(ContextBrokerError::PayloadTooLarge);
+    }
+    Ok(())
 }
 
 fn validate_boundary(client: &LifecycleClient) -> Result<(), ContextBrokerError> {
@@ -456,6 +609,122 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn tracked_reservation_rejects_legacy_and_records_unknown_on_disconnect() {
+        use crate::exec_policy::TaskProfile;
+        use crate::variable_context_admission::{BackendGate, BackendGates};
+        use crate::variable_context_execution::ExecutionStage;
+        use crate::variable_context_reservation::ContextPermitLimits;
+        use tokio::io::AsyncReadExt;
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = listener.local_addr().unwrap().to_string();
+        let registry = VariableContextRegistry::new(1, 1, 1).unwrap();
+        let handle = registry.register(metadata()).unwrap();
+        let plan = ContextBrokerPlan::prepare(
+            &registry,
+            handle,
+            &WorkerDirective::inference(),
+            None,
+        )
+        .unwrap();
+        let pool = ContextPermitPool::new(
+            &registry,
+            ContextPermitLimits {
+                cpu: 0,
+                gpu: 0,
+                npu: 1,
+            },
+        )
+        .unwrap();
+        let ledger = ContextExecutionLedger::new(1).unwrap();
+        let candidates = [candidate(CandidateBackend::Npu)];
+        let profile = TaskProfile {
+            is_inference: true,
+            ..TaskProfile::default()
+        };
+        let policy = BackendPolicy::default();
+        let observations = AdmissionObservations {
+            candidates: &candidates,
+            profile: &profile,
+            policy: &policy,
+            gates: BackendGates {
+                cpu: BackendGate::Unavailable,
+                gpu: BackendGate::Unavailable,
+                npu: BackendGate::Ready,
+            },
+        };
+        let reserve = || {
+            plan.reserve_admission(
+                &pool,
+                ContextAdmission {
+                    candidates: observations.candidates,
+                    profile: observations.profile,
+                    policy: observations.policy,
+                    gates: observations.gates,
+                    chaos: None,
+                },
+            )
+            .unwrap()
+        };
+        let request = || ContextInferenceRequest {
+            task_id: "context-disconnect",
+            payload: &[1],
+            priority: 1,
+            timeout_ms: 1000,
+        };
+        let legacy = LifecycleClient::new(GpuAdapterConfig::new(endpoint.clone()))
+            .unwrap()
+            .with_wire_mode(LifecycleWireMode::Brk1);
+        assert!(matches!(
+            plan.submit_reserved_inference(
+                &legacy,
+                &registry,
+                &ledger,
+                reserve(),
+                observations,
+                request()
+            )
+            .await,
+            Err(ContextTrackedBrokerError::Broker(
+                ContextBrokerError::UntrustedBoundary
+            ))
+        ));
+        assert_eq!(pool.available(CandidateBackend::Npu), 1);
+        assert_eq!(ledger.drain_terminal(&mut [None; 1]), Ok(0));
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut length = [0_u8; 4];
+            stream.read_exact(&mut length).await.unwrap();
+            // Close without a response. The local caller cannot know whether
+            // a real remote worker started or completed after disconnect.
+        });
+        let brk2 = LifecycleClient::new(GpuAdapterConfig::new(endpoint))
+            .unwrap()
+            .with_wire_mode(LifecycleWireMode::Brk2);
+        let error = plan
+            .submit_reserved_inference(
+                &brk2,
+                &registry,
+                &ledger,
+                reserve(),
+                observations,
+                request(),
+            )
+            .await
+            .unwrap_err();
+        let ContextTrackedBrokerError::AttemptFailed { ticket, .. } = error else {
+            panic!("expected unknown broker outcome");
+        };
+        assert_eq!(
+            ledger.snapshot(ticket).unwrap().stage,
+            ExecutionStage::OutcomeUnknown
+        );
+        assert_eq!(pool.available(CandidateBackend::Npu), 1);
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
     async fn inference_uses_existing_brk2_fields_and_returns_reported_backend() {
         use crate::brk2::{self, Field, Header, Limits, Message, WireType};
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -550,8 +819,13 @@ mod tests {
             chaos: None,
         };
         let reservation = plan.reserve_admission(&pool, inputs).unwrap();
-        let active = plan
-            .begin_admission(
+        use crate::variable_context_execution::{ExecutionStage, ReportedBackend};
+        let ledger = ContextExecutionLedger::new(1).unwrap();
+        let result = plan
+            .submit_reserved_inference(
+                &client,
+                &registry,
+                &ledger,
                 reservation,
                 AdmissionObservations {
                     candidates: &candidates,
@@ -563,16 +837,6 @@ mod tests {
                         npu: BackendGate::Ready,
                     },
                 },
-            )
-            .unwrap();
-        assert_eq!(active.selection().backend, CandidateBackend::Npu);
-        assert_eq!(pool.available(CandidateBackend::Npu), 0);
-        let selected = std::slice::from_ref(&candidates[active.selection().candidate_index]);
-        let result = plan
-            .submit_inference(
-                &client,
-                &registry,
-                admission(selected, &policy),
                 ContextInferenceRequest {
                     task_id: "context-inference",
                     payload: &[1, 2, 3],
@@ -582,11 +846,20 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(result.requested.device_preference(), "npu");
-        assert_eq!(result.execution.backend.as_deref(), Some("cpu"));
-        assert_eq!(result.execution.result, vec![9]);
-        assert!(result.execution.worker_telemetry.is_none());
-        active.finish();
+        assert_eq!(result.recorded, Ok(()));
+        assert_eq!(result.execution.requested.device_preference(), "npu");
+        assert_eq!(result.execution.execution.backend.as_deref(), Some("cpu"));
+        assert_eq!(result.execution.execution.result, vec![9]);
+        assert!(result.execution.execution.worker_telemetry.is_none());
+        let record = ledger.snapshot(result.ticket).unwrap();
+        assert_eq!(record.requested.backend, CandidateBackend::Npu);
+        assert_eq!(
+            record.stage,
+            ExecutionStage::BrokerResponse {
+                backend: ReportedBackend::Known(CandidateBackend::Cpu),
+                worker_telemetry_present: false,
+            }
+        );
         assert_eq!(pool.available(CandidateBackend::Npu), 1);
         server.await.unwrap();
     }
