@@ -3,13 +3,19 @@
 ## Release state
 
 - **Latest published GitHub release:** [v6.30.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0) (published 2026-12-07); includes source archives, 13 runtime/browser/guest/benchmark archives and SHA256SUMS.
-- **Root Cargo package and lockfile package entry:** 6.30.0; development source contains post-tag changes even though the package number is unchanged.
-- **Development baseline:** [Phase 10 merge `ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a); VCF Phases 1–10, not included in the original v6.30.0 tag. Root locked versions include Wasmtime 51.0.2, quick-xml 0.42.0, tracing 0.1.45, tracing-subscriber 0.3.24 and cc 1.15.0.
-- **OCI image label:** 6.30.0 (release version); GHCR publication remains separate.
-- **Immutable-tag caveat:** v6.29.0 is published and immutable. crates.io upload and OCI publication are independent actions.
+- **Root Cargo package and lockfile package entry:** 6.31.0 (unreleased candidate; not tagged).
+- **Development baseline:** [`c1b6abb9`](https://github.com/rakshas-oss/YuKKi-OS/commit/c1b6abb902ba0c77c14095234e6efda07a8f9d69) (Unity SDK PR #325 merged; includes VCF Phases 1–10). Root locked dependency versions remain unchanged by this bump.
+- **OCI image label:** 6.31.0 (candidate version); GHCR publication remains separate.
+- **Immutable-tag caveat:** v6.30.0 is published and immutable. crates.io upload and OCI publication are independent actions.
 - **Rust toolchain:** 1.98.1. **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor and WASI guest remain independently versioned at 0.1.0.
 - **External package publication:** crates.io and GHCR are not implied by a GitHub source release.
+
+## v6.31.0 candidate scope
+
+The v6.31.0 candidate consolidates the post-v6.30.0 [Variable Context Fabric (VCF)](VARIABLE_CONTEXT_FABRIC.md), including all ten phases, bounded dependency traversal and invalidation, admission reservations, and execution tracking. It includes the opt-in Unity SDK `com.rakshas.yukkios` 0.2.0 ([PR #325](https://github.com/rakshas-oss/YuKKi-OS/pull/325)): authenticated multivariate telemetry and validated simulation intents prepared by a trusted Rust host for explicit BRK2 dispatch. No new wire identity, implicit scheduler/accelerator eligibility, or crawler hot-path dependency is introduced. Unity Editor/player, actual accelerator execution and end-to-end deployment qualification are separate gates.
+
+The Unity UPM package is independently versioned at 0.2.0; it is not a Cargo package. The paired Overhauled v1.20.0 and Stovecoil v0.2.0 candidates are independent release decisions. The published v6.30.0 tag and artifacts remain unchanged.
 
 ## Post-release development scope
 

@@ -1,9 +1,11 @@
-# YuKKi-OS v6.30.0
+# YuKKi-OS v6.31.0 (unreleased candidate)
 
 > **Coordinate the system. Connect the workload. Keep execution flexible.**
 >
 > YuKKi-OS is a Rust platform for coordinating peers, streams, and sandboxed workloads. It supplies the control-plane and host-runtime pieces; compatible execution backends can be connected when a workload needs them.
 
+> **Development candidate:** v6.31.0 · Not tagged or published. Includes VCF Phases 1–10, the post-release Chaos/ADI and benchmark work, and the opt-in [Unity SDK 0.2.0](integrations/unity/package/README.md). Paired development candidates: Overhauled v1.20.0 and Stovecoil v0.2.0; their published releases remain independent.
+>
 > **Latest published YuKKi-OS release:** [v6.30.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0) · Published 2026-12-07 UTC. The GitHub Release provides source archives, runtime/browser/guest assets and a SHA256SUMS file; crates.io and OCI registry publication are separate.
 >
 > **Paired broker release:** [Overhauled v1.19.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.19.0) · Published 2026-12-07 UTC. Both repositories retain the `crawl-fabric/1` integration; Overhauled v1.19.0 adds multi-GPU/NPU sparse-eigensolver execution while retaining its earlier Math Fabric and media capabilities.
@@ -38,7 +40,7 @@ qualification is separate from CPU-only CI. Existing protocol identities and
 the caller-owned replayable Chaos Scheduler contract remain unchanged.
 ## Current development: Variable Context Fabric / Hypercompiler workflow
 
-The latest native development source, verified through [Phase 10 merge `ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a) (PR #323), implements VCF Phases 1–10 **after** the published v6.30.0 tag. The root package version is still 6.30.0; these additional APIs should be consumed from a reviewed commit, not assumed present in the release artifact.
+The latest native development source, verified through [Phase 10 merge `ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a) (PR #323), implements VCF Phases 1–10 **after** the published v6.30.0 tag. The root package is now prepared at 6.31.0; these additional APIs should be consumed from a reviewed commit, not assumed present in the v6.30.0 release artifact.
 
 - Register bounded variable metadata, masks and generational handles; resolve a live dependency chain.
 - Prepare opt-in context-aware scheduling or BRK2 plans, observe invalidation, and selectively rehydrate affected plans.
@@ -241,7 +243,7 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 ## Current baseline
 - **Latest published YuKKi-OS release:** v6.30.0 (2026-12-07 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0). The paired broker release is [Overhauled v1.19.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.19.0).
 - **Release assets:** v6.30.0 includes source archives, runtime/browser/guest and benchmark assets, and SHA256SUMS. See the release for available platform archives.
-- **Release metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are 6.30.0. The post-release source includes VCF Phases 1–10; neither the package number nor a GitHub release implies crates.io or GHCR publication.
+- **Candidate metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are 6.31.0. The published v6.30.0 artifact is unchanged; neither the candidate number nor a GitHub release implies crates.io or GHCR publication.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
@@ -656,4 +658,4 @@ See [docs/RESEARCH_PUBLICATION.md](docs/RESEARCH_PUBLICATION.md) for the project
 
 ## Unity SDK (preview)
 
-Authenticated, bounded multivariate stream publication to YuKKi-OS. See [installation, usage, and validation instructions](integrations/unity/package/README.md). This optional package does not introduce a Unity dependency into the core runtime.
+The independently versioned Unity 2022.3+ package `com.rakshas.yukkios` 0.2.0 provides authenticated bounded telemetry and host-owned VCF simulation intent/BRK2 dispatch. See [installation, usage, and validation instructions](integrations/unity/package/README.md). It introduces no Unity dependency into the core runtime, grants no scheduling or backend authorization, and is not a claim of Unity/physical accelerator validation.
