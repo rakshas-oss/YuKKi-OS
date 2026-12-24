@@ -596,7 +596,10 @@ impl VariableContextRegistry {
     /// cursor before resolving plans; after history loss discard old plans,
     /// capture a fresh cursor, and resolve again.
     pub fn change_cursor(&self) -> Result<ContextChangeCursor, ContextChangeError> {
-        let state = self.state.read().map_err(|_| ContextChangeError::Poisoned)?;
+        let state = self
+            .state
+            .read()
+            .map_err(|_| ContextChangeError::Poisoned)?;
         let journal = state.changes.as_ref().ok_or(ContextChangeError::Disabled)?;
         journal.check_sequence()?;
         Ok(ContextChangeCursor {
@@ -617,7 +620,10 @@ impl VariableContextRegistry {
         if cursor.registry_id != self.id {
             return Err(ContextChangeError::ForeignCursor);
         }
-        let state = self.state.read().map_err(|_| ContextChangeError::Poisoned)?;
+        let state = self
+            .state
+            .read()
+            .map_err(|_| ContextChangeError::Poisoned)?;
         let journal = state.changes.as_ref().ok_or(ContextChangeError::Disabled)?;
         journal.check_sequence()?;
         let oldest = journal.next_sequence - journal.entries.len() as u64;
