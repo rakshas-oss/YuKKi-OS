@@ -367,10 +367,10 @@ mod tests {
                 ContextSchedulingPlan::prepare(&registry, handle, &directive, &topology()).unwrap();
             assert_eq!(
                 reconcile(
-                &plan,
-                &registry,
-                inputs(&candidates, &task, &policy, ready())
-            ),
+                    &plan,
+                    &registry,
+                    inputs(&candidates, &task, &policy, ready())
+                ),
                 Ok(ContextAdmissionDecision::Ready {
                     backend: CandidateBackend::Cpu,
                     candidate_index: 1,
@@ -383,10 +383,10 @@ mod tests {
             };
             assert_eq!(
                 reconcile(
-                &plan,
-                &registry,
-                inputs(&candidates, &task, &policy, unavailable)
-            ),
+                    &plan,
+                    &registry,
+                    inputs(&candidates, &task, &policy, unavailable)
+                ),
                 Ok(ContextAdmissionDecision::Unavailable {
                     backend: CandidateBackend::Cpu
                 })
@@ -415,8 +415,8 @@ mod tests {
                 inputs(&candidates, &profile(), &BackendPolicy::default(), ready())
             ),
             Ok(ContextAdmissionDecision::NoEligibleCandidate {
-                    backend: CandidateBackend::Npu
-                })
+                backend: CandidateBackend::Npu
+            })
         );
         let small = TaskProfile {
             is_data_parallel: true,
@@ -430,8 +430,8 @@ mod tests {
                 inputs(&candidates, &small, &BackendPolicy::default(), ready())
             ),
             Ok(ContextAdmissionDecision::NoEligibleCandidate {
-                    backend: CandidateBackend::Cpu
-                })
+                backend: CandidateBackend::Cpu
+            })
         );
     }
 
@@ -442,13 +442,9 @@ mod tests {
         let leaf = registry.derive(root, ContextOverrides::default()).unwrap();
         let mut index = ContextPlanIndex::new(&registry, 1, 2).unwrap();
         let topo = topology();
-        let plan = ContextSchedulingPlan::prepare(
-            &registry,
-            leaf,
-            &WorkerDirective::inference(),
-            &topo,
-        )
-        .unwrap();
+        let plan =
+            ContextSchedulingPlan::prepare(&registry, leaf, &WorkerDirective::inference(), &topo)
+                .unwrap();
         index.track(1, plan.resolved()).unwrap();
         registry.update(root, metadata()).unwrap();
         let candidates = [candidate(5, CandidateBackend::Npu, 0.1)];
