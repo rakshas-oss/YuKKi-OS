@@ -181,9 +181,9 @@ pub(crate) fn check_gate(
     };
     match admission.gates.for_backend(backend) {
         BackendGate::Unavailable => {
-            return Ok(AdmissionGate::Denied(ContextAdmissionDecision::Unavailable {
-                backend,
-            }));
+            return Ok(AdmissionGate::Denied(
+                ContextAdmissionDecision::Unavailable { backend },
+            ));
         }
         BackendGate::SoftBackpressure { retry_after_ms } => {
             return Ok(AdmissionGate::Denied(ContextAdmissionDecision::Deferred {
