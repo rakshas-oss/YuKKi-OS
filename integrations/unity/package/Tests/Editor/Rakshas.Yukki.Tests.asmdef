@@ -1,0 +1,14 @@
+{
+  "name": "Rakshas.Yukki.Tests",
+  "rootNamespace": "Rakshas.Yukki.Tests",
+  "references": [
+    "Rakshas.Yukki"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ],
+  "autoReferenced": false
+}
