@@ -76,6 +76,8 @@ pub mod variable_context;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod variable_context_broker;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod variable_context_index;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod variable_context_scheduling;
 pub mod wasm_composition;
 pub mod wasm_handoff;

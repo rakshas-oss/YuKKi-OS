@@ -1,4 +1,4 @@
-# Variable Context Fabric (VCF), Phases 1–5
+# Variable Context Fabric (VCF), Phases 1–6
 
 VCF is an opt-in native Rust API for metadata about registered runtime variables.
 It does not instrument primitive variable access, store payloads, discover
@@ -244,6 +244,44 @@ waiting for a reader. Each reader has an independent opaque cursor.
 No push or cross-node invalidation transport is introduced. This pull-based
 design bounds producer work and lets each caller choose a polling cadence.
 
+## Phase 6: indexed dependency propagation (explicit opt-in)
+
+`variable_context_index::ContextPlanIndex` is a caller-owned, single-consumer
+reverse index over exact dependency generations. It borrows one observed
+registry and captures its own Phase 5 cursor. Callers keep ownership of actual
+plans and payloads. No crawler, existing scheduler or registry writer calls
+the index.
+
+- Construct with explicit budgets (up to 4096 plans and 135168 edges).
+  Allocation is reserved at construction; each root-to-leaf dependency path
+  contributes at most 33 edges. Track a unique local plan ID using
+  `plan.resolved()` for either scheduling or broker plans. Tracking revalidates
+  the exact path against the registry, including a plan prepared before
+  subscription. Duplicate IDs, stale paths, foreign handles and capacity
+  failures leave the index unchanged.
+- Poll up to 64 changes per call. Sorted edges locate the matching generation
+  range with two binary searches. Only matching edges and indexed plan records
+  are visited, rather than every cached plan. A single high-fanout change may
+  affect up to the whole configured plan capacity. Each plan is invalidated
+  and enqueued at most once per tracked lifetime.
+- Drain IDs in bounded caller-owned batches; undrained notifications remain
+  queued. Removing a plan clears its edges and any pending notification before
+  reuse of its ID. Invalidation persists until removal, even after draining.
+  Registrations and replayed changes to old generations do not invalidate
+  newer plans.
+- History loss or another observation error latches a reset-required state.
+  Discard **all** associated cached plans before resetting; reset captures a
+  fresh cursor and clears index storage without reallocation. If observation
+  is exhausted, use direct live validation instead.
+- Polling is not a lease or authorization. Retain live dependency checks before
+  actual dispatch, and keep records, IDs and events within the trusted local
+  registry domain.
+
+Sorted vector insertion/removal may shift entries (bounded by configured edge
+and plan capacities), an intentional tradeoff for deterministic allocation-free
+polling. No network propagation, implicit plan cache, background threads or
+registry write-path changes are introduced.
+
 ## Validation
 
 ```sh
@@ -270,6 +308,10 @@ projection benchmark includes live revalidation and candidate selection at
 independent cursors, overflow/resynchronization, failed-mutation, sequence
 exhaustion and concurrent generation-chain tests. Journal microbenchmarks
 compare opt-in and unobserved updates and batches of 8, 64 and 256 changes.
+Phase 6 covers fanout, duplicate notification suppression, capacity,
+foreign/stale paths, recycled slots, history loss and concurrent batched
+polling. Indexed single-target polling is benchmarked at 8, 64 and 256
+tracked plans with fixture preparation outside the measured operation.
 Benchmark figures are not crawler results.
 
 Existing NUMA-aware, production WASM HTTP and Chaos crawlers remain separate

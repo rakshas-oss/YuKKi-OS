@@ -108,7 +108,7 @@ fn derived_mask(mask: ContextMask, previous: ContextMask) -> ContextMask {
 
 /// Opaque process-local handle. Slot reuse and updates invalidate old handles.
 /// Handles are deliberately not serialized or accepted from a wire protocol.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ContextHandle {
     registry_id: u64,
     slot: u32,
