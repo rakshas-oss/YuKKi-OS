@@ -1,7 +1,13 @@
-## Unreleased — development source through `ed60a3b2` (2026-12-24 UTC)
+## v6.31.0 — unreleased candidate (2026-12-24)
+
+Development baseline: [`c1b6abb9`](https://github.com/rakshas-oss/YuKKi-OS/commit/c1b6abb902ba0c77c14095234e6efda07a8f9d69). Root Cargo/lockfile and OCI metadata are aligned at 6.31.0.
+
+The v6.31.0 candidate consolidates the post-v6.30.0 [Variable Context Fabric (VCF)](VARIABLE_CONTEXT_FABRIC.md), including all ten phases, bounded dependency traversal and invalidation, admission reservations, and execution tracking. It includes the opt-in Unity SDK `com.rakshas.yukkios` 0.2.0 ([PR #325](https://github.com/rakshas-oss/YuKKi-OS/pull/325)): authenticated multivariate telemetry and validated simulation intents prepared by a trusted Rust host for explicit BRK2 dispatch. No new wire identity, implicit scheduler/accelerator eligibility, or crawler hot-path dependency is introduced. Unity Editor/player, actual accelerator execution and end-to-end deployment qualification are separate gates.
+
+### Variable Context Fabric build order
 
 The published release remains **v6.30.0**. This section describes commits
-merged after that tag; no new release, package version or benchmark result is
+merged after that tag; no tag, package publication or new benchmark result is
 implied. The following are the Variable Context Fabric build-order merges.
 
 | Phase | Merged PR and commit | Capability |

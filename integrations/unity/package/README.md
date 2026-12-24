@@ -1,4 +1,6 @@
-# YuKKi-OS Unity SDK (preview)
+# YuKKi-OS Unity SDK 0.2.0 (preview)
+
+Included in the YuKKi-OS v6.31.0 unreleased candidate. The v6.30.0 published release predates this integration; pin a reviewed candidate commit. The Unity package version is independent of the Rust runtime release.
 
 Unity 2022.3+ package providing schema-v1 multivariate telemetry publication to the existing authenticated YuKKi-OS gateway. No Rust build or crawler hot-path changes are needed. It does not grant mesh membership, execute WASM, or change scheduler eligibility.
 
