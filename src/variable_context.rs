@@ -318,6 +318,8 @@ pub struct ResolvedContext {
     pub context: VariableContext,
     path: [ContextHandle; MAX_PATH],
     path_len: usize,
+    // Stable birth identity; never exposed as a wire or authority token.
+    registration: u64,
 }
 
 impl ResolvedContext {
@@ -420,6 +422,7 @@ impl RegistryState {
             context,
             path,
             path_len: count + 1,
+            registration: leaf.registration,
         })
     }
 }
@@ -590,6 +593,25 @@ impl VariableContextRegistry {
             .read()
             .map_err(|_| ContextError::Poisoned)?
             .resolve(handle)
+    }
+
+    /// Refresh a previously resolved leaf within its original registration.
+    /// Only the trusted local plan index uses this path. Ordinary handles
+    /// remain strict: removal/recycling cannot be repaired by slot identity.
+    pub(crate) fn refresh_live(
+        &self,
+        previous: &ResolvedContext,
+    ) -> Result<ResolvedContext, ContextDependencyError> {
+        let handle = previous.path[0];
+        self.check_registry(handle)?;
+        let state = self.state.read().map_err(|_| ContextError::Poisoned)?;
+        let entry = state
+            .slots
+            .get(handle.slot as usize)
+            .and_then(|entry| *entry)
+            .filter(|entry| entry.registration == previous.registration)
+            .ok_or(ContextError::StaleHandle)?;
+        state.resolve(entry.context.handle)
     }
 
     /// Subscribe at the current tail, not the retained history. Capture this
