@@ -67,6 +67,41 @@ fn bench_variable_context(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_context_changes(c: &mut Criterion) {
+    let mut group = c.benchmark_group("variable_context_changes");
+    for observed in [false, true] {
+        let registry = if observed {
+            VariableContextRegistry::new_with_changes(1, 1, 1, 256).unwrap()
+        } else {
+            VariableContextRegistry::new(1, 1, 1).unwrap()
+        };
+        let mut handle = registry.register(metadata()).unwrap();
+        group.bench_function(BenchmarkId::new("update", observed), |b| {
+            b.iter(|| {
+                handle = registry.update(black_box(handle), metadata()).unwrap();
+                black_box(handle)
+            });
+        });
+    }
+    for count in [8_usize, 64, 256] {
+        let registry = VariableContextRegistry::new_with_changes(1, 1, 1, count).unwrap();
+        let mut handle = registry.register(metadata()).unwrap();
+        let start = registry.change_cursor().unwrap();
+        for _ in 0..count {
+            handle = registry.update(handle, metadata()).unwrap();
+        }
+        let mut output = vec![None; count];
+        group.bench_function(BenchmarkId::new("poll", count), |b| {
+            b.iter(|| {
+                let mut cursor = black_box(start);
+                let n = registry.read_changes(&mut cursor, &mut output).unwrap();
+                black_box(&output[..n]);
+            });
+        });
+    }
+    group.finish();
+}
+
 fn bench_live_dependencies(c: &mut Criterion) {
     let mut group = c.benchmark_group("variable_context_live");
     let registry = VariableContextRegistry::new(64, 1, 1).unwrap();
@@ -173,6 +208,7 @@ fn bench_context_scheduling(c: &mut Criterion) {
 criterion_group!(
     variable_context_benches,
     bench_variable_context,
+    bench_context_changes,
     bench_live_dependencies,
     bench_context_scheduling
 );

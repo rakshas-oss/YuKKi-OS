@@ -1,4 +1,4 @@
-# Variable Context Fabric (VCF), Phases 1–4
+# Variable Context Fabric (VCF), Phases 1–5
 
 VCF is an opt-in native Rust API for metadata about registered runtime variables.
 It does not instrument primitive variable access, store payloads, discover
@@ -205,6 +205,45 @@ schema or dispatch from existing crawler paths.
   requested placement. Use this advisory route only for workloads that can
   safely execute on any backend the broker may choose.
 
+## Phase 5: bounded live invalidation (explicit opt-in)
+
+`VariableContextRegistry::new_with_changes` enables a preallocated journal of
+1–4096 committed mutations per registry. The default constructor has no journal
+and no extra heap allocation. Journal writes share the existing mutation lock;
+no callback, dependency reverse-index, background worker, global allocation,
+or crawler call is introduced. Each successful register, derive, update,
+override update or removal emits exactly one process-local change. Failed
+mutations emit nothing. A full journal overwrites its oldest entry rather than
+waiting for a reader. Each reader has an independent opaque cursor.
+
+1. Capture `change_cursor` **before** preparing any plans. This subscribes at
+   the current tail. Resolve/prepare plans as usual.
+2. Poll via `read_changes` with a caller-owned `[Option<ContextChange>]` buffer.
+   The returned count identifies the initialized prefix. The cursor advances
+   only for copied entries; the rest of the buffer is unchanged. Polling is
+   bounded by journal capacity, not registry size or descendant count.
+3. For each cached scheduling plan, apply
+   `change.invalidates(plan.resolved())`; for broker plans use
+   `plan.invalidated_by(change)`. Only an exact previous dependency handle
+   matches, including registry identity and generation. A changed root thus
+   invalidates plans depending on it without scanning the registry. The caller
+   owns its plan collection and may index plans by dependency handle if needed.
+   Registration and unrelated mutations do not invalidate existing plans.
+4. On `HistoryLost`, discard all plans associated with that cursor, capture a
+   new cursor **before** preparing replacements, and repeat. No partial batch is
+   returned on loss. Sequence exhaustion permanently disables the journal but
+   leaves normal registry mutations and direct resolution intact. Foreign
+   cursors and poisoned locks fail closed. No wraparound is permitted.
+5. Keep the authoritative generation check before dispatch. Polling is advisory
+   and can race with later mutations; it is not a transaction, payload lease,
+   authorization, or execution cancellation. Updates to a leaf require the
+   caller to obtain its new current handle; removal cannot be repaired by slot
+   reuse. Changes and cursors must remain within the trusted registry owner's
+   domain; they are not wire fields.
+
+No push or cross-node invalidation transport is introduced. This pull-based
+design bounds producer work and lets each caller choose a polling cadence.
+
 ## Validation
 
 ```sh
@@ -227,7 +266,11 @@ scans at 8, 64 and 256 entries. Phase 4 tests cover namespace isolation, stale d
 CPU-only admission, BRK2 mode gating and a loopback inference fixture that
 checks the existing wire fields and independently reported backend. Its
 projection benchmark includes live revalidation and candidate selection at
-8, 64 and 256 entries. Benchmark figures are not crawler results.
+8, 64 and 256 entries. Phase 5 adds selective replay, journal capacity,
+independent cursors, overflow/resynchronization, failed-mutation, sequence
+exhaustion and concurrent generation-chain tests. Journal microbenchmarks
+compare opt-in and unobserved updates and batches of 8, 64 and 256 changes.
+Benchmark figures are not crawler results.
 
 Existing NUMA-aware, production WASM HTTP and Chaos crawlers remain separate
 and make no VCF calls. Existing Chaos Engine state, tie-breaking and conditional
