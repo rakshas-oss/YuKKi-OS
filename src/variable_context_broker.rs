@@ -419,8 +419,7 @@ fn validate_inference_request(
     request: &ContextInferenceRequest<'_>,
 ) -> Result<(), ContextBrokerError> {
     if request.task_id.trim().is_empty()
-        || !(crate::broker_client::MIN_TASK_TIMEOUT_MS
-            ..=crate::broker_client::MAX_TASK_TIMEOUT_MS)
+        || !(crate::broker_client::MIN_TASK_TIMEOUT_MS..=crate::broker_client::MAX_TASK_TIMEOUT_MS)
             .contains(&request.timeout_ms)
     {
         return Err(ContextBrokerError::InvalidInferenceRequest);
@@ -621,13 +620,9 @@ mod tests {
         let endpoint = listener.local_addr().unwrap().to_string();
         let registry = VariableContextRegistry::new(1, 1, 1).unwrap();
         let handle = registry.register(metadata()).unwrap();
-        let plan = ContextBrokerPlan::prepare(
-            &registry,
-            handle,
-            &WorkerDirective::inference(),
-            None,
-        )
-        .unwrap();
+        let plan =
+            ContextBrokerPlan::prepare(&registry, handle, &WorkerDirective::inference(), None)
+                .unwrap();
         let pool = ContextPermitPool::new(
             &registry,
             ContextPermitLimits {

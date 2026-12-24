@@ -308,7 +308,10 @@ impl Drop for TrackedExecution {
         let (expected, terminal) = if self.attempted {
             (ExecutionStage::Attempted, ExecutionStage::OutcomeUnknown)
         } else {
-            (ExecutionStage::Admitted, ExecutionStage::AbandonedBeforeAttempt)
+            (
+                ExecutionStage::Admitted,
+                ExecutionStage::AbandonedBeforeAttempt,
+            )
         };
         // Never panic in Drop. If the lock is poisoned, all ledger APIs fail
         // closed; the independent owned semaphore guard still releases.
