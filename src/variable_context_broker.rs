@@ -113,6 +113,25 @@ impl ContextBrokerPlan {
         Ok(Self { plan })
     }
 
+    /// Reuse the current local dependency snapshot, never an old broker hint.
+    pub(crate) fn from_resolved(
+        resolved: ResolvedContext,
+        baseline: &WorkerDirective,
+        shared_topology: Option<&NumaTopology>,
+    ) -> Result<Self, ContextSchedulingError> {
+        let unknown = NumaTopology {
+            nodes: Vec::new(),
+            source: TopologySource::PortableFallback,
+            numa_enabled: false,
+        };
+        let plan = ContextSchedulingPlan::from_resolved(
+            resolved,
+            baseline,
+            shared_topology.unwrap_or(&unknown),
+        )?;
+        Ok(Self { plan })
+    }
+
     /// Local dependency evidence for the optional consumer-side index.
     pub fn resolved(&self) -> &ResolvedContext {
         self.plan.resolved()

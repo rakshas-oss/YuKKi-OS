@@ -1,4 +1,4 @@
-# Variable Context Fabric (VCF), Phases 1–6
+# Variable Context Fabric (VCF), Phases 1–7
 
 VCF is an opt-in native Rust API for metadata about registered runtime variables.
 It does not instrument primitive variable access, store payloads, discover
@@ -282,6 +282,39 @@ and plan capacities), an intentional tradeoff for deterministic allocation-free
 polling. No network propagation, implicit plan cache, background threads or
 registry write-path changes are introduced.
 
+## Phase 7: selective context rehydration (explicit opt-in)
+
+After an index poll invalidates a plan, the caller can invoke
+`ContextPlanIndex::rehydrate_scheduling` or `rehydrate_broker` for its local ID.
+No plan is automatically dispatched or retried. The caller must discard the old
+plan and replace it with the returned plan.
+
+- Supply the current authoritative worker directive and discovered topology
+  on every rebuild. Broker topology may be supplied only for a known shared
+  NUMA numbering domain. Actual eligibility, measured costs, backend policy,
+  admission, authorization and fallback safety are still evaluated by the
+  existing dispatch/selection paths; none is cached by this index.
+- Rehydration uses the same original leaf registration, verified by a private
+  stable birth stamp saved during live resolution. A leaf update can therefore
+  be refreshed without accepting stale handles through ordinary APIs. A removed
+  leaf or parent, even if its slot was recycled, fails closed. All live metadata
+  and dependency generations are resolved again under one registry read lock.
+- Only invalidated IDs can be rebuilt. Unknown IDs, invalid directives,
+  dependency loss and known journal loss fail without replacing dependencies.
+  A zero-length journal read detects history loss before the rebuild. The
+  existing reset requirement still applies.
+- Replace only changed generation edges, retaining unaffected edges and other
+  tracked plans. Clear the rebuilt plan's invalidation and queued notification
+  only on successful preparation. Replay of older updates cannot invalidate
+  a new generation. If a new mutation races with rehydration, subsequent
+  journal polling can invalidate the new path; direct pre-dispatch validation
+  remains mandatory. No registry lock is held across selection or network I/O.
+
+The index stores evidence, not an authorization or payload lease. Rehydration
+does not revive a removed registration or guarantee placement; callers must
+explicitly track a new registration if appropriate. No automatic retry,
+background processing, cross-domain propagation or crawler integration occurs.
+
 ## Validation
 
 ```sh
@@ -312,7 +345,11 @@ Phase 6 covers fanout, duplicate notification suppression, capacity,
 foreign/stale paths, recycled slots, history loss and concurrent batched
 polling. Indexed single-target polling is benchmarked at 8, 64 and 256
 tracked plans with fixture preparation outside the measured operation.
-Benchmark figures are not crawler results.
+Phase 7 tests cover ancestor and leaf updates, current directives,
+NUMA namespace isolation, removal/recycling, replay, failed preparation and
+journal overrun before refresh. Selective rehydration microbenchmarks cover
+paths of depth 1, 8 and 32, with preparation and invalidation outside the
+measured operation. Benchmark figures are not crawler results.
 
 Existing NUMA-aware, production WASM HTTP and Chaos crawlers remain separate
 and make no VCF calls. Existing Chaos Engine state, tie-breaking and conditional

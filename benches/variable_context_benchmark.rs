@@ -103,6 +103,47 @@ fn bench_context_changes(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_selective_rehydration(c: &mut Criterion) {
+    let mut group = c.benchmark_group("variable_context_rehydration");
+    let topology = NumaTopology {
+        nodes: Vec::new(),
+        source: TopologySource::PortableFallback,
+        numa_enabled: false,
+    };
+    let directive = WorkerDirective::throughput();
+    for depth in [1_usize, 8, VARIABLE_CONTEXT_MAX_DEPTH as usize] {
+        let registry = VariableContextRegistry::new_with_changes(depth + 1, 1, 1, 8).unwrap();
+        let mut root = registry.register(metadata()).unwrap();
+        let mut leaf = root;
+        for _ in 0..depth {
+            leaf = registry.derive(leaf, ContextOverrides::default()).unwrap();
+        }
+        group.bench_function(BenchmarkId::new("refresh_one", depth), |b| {
+            b.iter_batched(
+                || {
+                    let mut index = ContextPlanIndex::new(&registry, 1, depth + 1).unwrap();
+                    index
+                        .track(1, &registry.resolve_live(leaf).unwrap())
+                        .unwrap();
+                    root = registry.update(root, metadata()).unwrap();
+                    index.poll().unwrap();
+                    index
+                },
+                |mut index| {
+                    black_box(
+                        index
+                            .rehydrate_scheduling(1, &directive, &topology)
+                            .unwrap(),
+                    );
+                    index
+                },
+                BatchSize::PerIteration,
+            );
+        });
+    }
+    group.finish();
+}
+
 fn bench_indexed_invalidation(c: &mut Criterion) {
     let mut group = c.benchmark_group("variable_context_index");
     for count in [8_usize, 64, 256] {
@@ -241,6 +282,7 @@ criterion_group!(
     bench_variable_context,
     bench_context_changes,
     bench_indexed_invalidation,
+    bench_selective_rehydration,
     bench_live_dependencies,
     bench_context_scheduling
 );

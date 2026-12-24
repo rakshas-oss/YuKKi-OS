@@ -78,6 +78,26 @@ impl ContextSchedulingPlan {
             .validate()
             .map_err(ContextSchedulingError::InvalidDirective)?;
         let resolved = registry.resolve_live(handle)?;
+        Ok(Self::from_validated(resolved, baseline, topology))
+    }
+
+    /// Construct from coherent registry evidence on the index refresh path.
+    pub(crate) fn from_resolved(
+        resolved: ResolvedContext,
+        baseline: &WorkerDirective,
+        topology: &NumaTopology,
+    ) -> Result<Self, ContextSchedulingError> {
+        baseline
+            .validate()
+            .map_err(ContextSchedulingError::InvalidDirective)?;
+        Ok(Self::from_validated(resolved, baseline, topology))
+    }
+
+    fn from_validated(
+        resolved: ResolvedContext,
+        baseline: &WorkerDirective,
+        topology: &NumaTopology,
+    ) -> Self {
         let mut directive = baseline.clone();
         let known_node = |node| {
             topology.numa_enabled
@@ -96,11 +116,11 @@ impl ContextSchedulingPlan {
         if directive.preferred_numa_node.is_none() {
             directive.preferred_numa_node = preferred_node;
         }
-        Ok(Self {
+        Self {
             resolved,
             directive,
             preferred_node,
-        })
+        }
     }
 
     pub fn directive(&self) -> &WorkerDirective {
