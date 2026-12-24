@@ -1,4 +1,4 @@
-# Variable Context Fabric (VCF), Phases 1–8
+# Variable Context Fabric (VCF), Phases 1–9
 
 VCF is an opt-in native Rust API for metadata about registered runtime variables.
 It does not instrument primitive variable access, store payloads, discover
@@ -351,6 +351,55 @@ The new adapter does not bypass existing scheduler, broker, deadline or
 sandbox decisions. Caller-supplied observations may become stale after
 reconciliation; current admission and generation checks remain mandatory.
 
+## Phase 9: bounded local admission reservations (explicit opt-in)
+
+`variable_context_reservation::ContextPermitPool` uses the same Tokio owned
+semaphore primitive as existing runtime components. It is bound to one trusted
+registry and configured with explicit CPU/GPU/NPU local admission budgets, with
+an aggregate maximum of 65536 permits. A zero backend budget prevents local
+claims for that backend. Create one pool per resource domain being bounded,
+not a separate pool for each request. No global pool or crawler integration
+is introduced.
+
+1. Call `try_reserve` for a scheduling plan, or `reserve_admission` for a
+   broker plan, using fresh Phase 8 inputs. Check existing policy, pressure,
+   exact generation evidence and eligible minimum-cost ties. Attempt a
+   nonblocking owned permit acquisition on the selected backend. Denials and
+   pool exhaustion are structured errors; there is no waiter queue or automatic
+   fallback. Recheck context after acquisition and draw Chaos at most once,
+   only when a permit and remaining exact ties exist.
+2. A non-cloneable `ContextReservation` holds the permit, the local candidate
+   selection, dependency path and authoritative directive. Call `begin` (or
+   broker `begin_admission`) with the current plan and new
+   `AdmissionObservations` before starting. A changed context/directive,
+   backend, pressure, eligible minimum tie or original candidate identity
+   rejects and releases the reservation. No second Chaos draw occurs.
+   Candidate ordering and IDs must identify the same caller-authorized
+   observations; if they change, acquire again.
+3. The returned `ActiveContextReservation` owns the permit for the local
+   operation lifetime. Completion, drop, errors and cancellation of a task
+   actually owning the guard release exactly one permit. A guard can be moved
+   into a local async task; no explicit unlock callback is needed. Available
+   and in-use counts are instantaneous observations, not atomic cross-backend
+   snapshots.
+4. CPU reservations stay on the authoritative local CPU route. For a broker
+   accelerator route, hold the active guard while using the existing BRK2
+   dispatch with the selected one-element candidate slice and Chaos disabled.
+   The existing security, generation, payload, worker admission and placement
+   checks remain mandatory. A reservation is a **local admission budget for
+   requested placement**, not physical GPU/NPU capacity, a payload lease,
+   remote cancellation or backend attestation. The broker can report fallback
+   and actual worker evidence independently. The caller must ensure fallback
+   safety and any separate resource admission, and retain guards for actual
+   local work until it stops. Canceling a local task does not prove remote
+   termination.
+
+No extra heap allocation occurs on successful acquisition/start beyond
+preallocated semaphore state and fixed-size context evidence. This is not an
+atomic transaction with registry writers or external resource changes. The
+caller must still enforce deadlines, compatibility, authorization and
+supervision at execution.
+
 ## Validation
 
 ```sh
@@ -389,7 +438,11 @@ measured operation. Phase 8 adds policy precedence, unavailable/pressured backen
 CPU-only paths, candidate bounds, stale/rehydrated contexts and Chaos-state
 tests. The existing mock BRK2 inference fixture also exercises reconciliation
 before dispatch. Its microbenchmarks cover 8, 64 and 256 candidates.
-Benchmark figures are not crawler results.
+Phase 9 tests cover capacity and overflow, independent backend claims,
+revalidation failures, stale/foreign context, Chaos state, concurrent claims
+and cancellation-safe release. The mock BRK2 fixture now holds an active local
+permit through the request. Reservation/start/release microbenchmarks span
+8, 64 and 256 candidates. Benchmark figures are not crawler results.
 
 Existing NUMA-aware, production WASM HTTP and Chaos crawlers remain separate
 and make no VCF calls. Existing Chaos Engine state, tie-breaking and conditional

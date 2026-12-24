@@ -14,7 +14,10 @@ use crate::variable_context::{
     ContextChange, ContextHandle, ResolvedContext, VariableContextRegistry,
 };
 use crate::variable_context_admission::{
-    self, ContextAdmission, ContextAdmissionDecision, ContextAdmissionError,
+    self, AdmissionObservations, ContextAdmission, ContextAdmissionDecision, ContextAdmissionError,
+};
+use crate::variable_context_reservation::{
+    ActiveContextReservation, ContextPermitPool, ContextReservation, ContextReservationError,
 };
 use crate::variable_context_scheduling::{ContextSchedulingError, ContextSchedulingPlan};
 use crate::worker_policy::{WorkerClass, WorkerDirective};
@@ -156,6 +159,27 @@ impl ContextBrokerPlan {
         admission: ContextAdmission<'_>,
     ) -> Result<ContextAdmissionDecision, ContextAdmissionError> {
         variable_context_admission::reconcile(&self.plan, registry, admission)
+    }
+
+    /// Reserve one local admission permit for a broker plan. This is not
+    /// a remote worker slot or an authorization to transmit the payload.
+    pub fn reserve_admission<'a>(
+        &self,
+        pool: &ContextPermitPool<'a>,
+        admission: ContextAdmission<'_>,
+    ) -> Result<ContextReservation<'a>, ContextReservationError> {
+        pool.try_reserve(&self.plan, admission)
+    }
+
+    /// Start the local admission guard using fresh observations. The caller
+    /// retains the guard for the local operation and uses the existing broker
+    /// trust, payload, generation and admission checks before any I/O.
+    pub fn begin_admission(
+        &self,
+        reservation: ContextReservation<'_>,
+        current: AdmissionObservations<'_>,
+    ) -> Result<ActiveContextReservation, ContextReservationError> {
+        reservation.begin(&self.plan, current)
     }
 
     /// Revalidate context and select only among current caller-eligible
@@ -504,10 +528,32 @@ mod tests {
             is_inference: true,
             ..TaskProfile::default()
         };
-        let decision = plan
-            .reconcile_admission(
-                &registry,
-                ContextAdmission {
+        use crate::variable_context_reservation::ContextPermitLimits;
+        let pool = ContextPermitPool::new(
+            &registry,
+            ContextPermitLimits {
+                cpu: 1,
+                gpu: 0,
+                npu: 1,
+            },
+        )
+        .unwrap();
+        let inputs = ContextAdmission {
+            candidates: &candidates,
+            profile: &task_profile,
+            policy: &policy,
+            gates: BackendGates {
+                cpu: BackendGate::Ready,
+                gpu: BackendGate::Unavailable,
+                npu: BackendGate::Ready,
+            },
+            chaos: None,
+        };
+        let reservation = plan.reserve_admission(&pool, inputs).unwrap();
+        let active = plan
+            .begin_admission(
+                reservation,
+                AdmissionObservations {
                     candidates: &candidates,
                     profile: &task_profile,
                     policy: &policy,
@@ -516,19 +562,12 @@ mod tests {
                         gpu: BackendGate::Unavailable,
                         npu: BackendGate::Ready,
                     },
-                    chaos: None,
                 },
             )
             .unwrap();
-        let ContextAdmissionDecision::Ready {
-            backend: CandidateBackend::Npu,
-            candidate_index,
-            ..
-        } = decision
-        else {
-            panic!("expected ready NPU admission");
-        };
-        let selected = std::slice::from_ref(&candidates[candidate_index]);
+        assert_eq!(active.selection().backend, CandidateBackend::Npu);
+        assert_eq!(pool.available(CandidateBackend::Npu), 0);
+        let selected = std::slice::from_ref(&candidates[active.selection().candidate_index]);
         let result = plan
             .submit_inference(
                 &client,
@@ -547,6 +586,8 @@ mod tests {
         assert_eq!(result.execution.backend.as_deref(), Some("cpu"));
         assert_eq!(result.execution.result, vec![9]);
         assert!(result.execution.worker_telemetry.is_none());
+        active.finish();
+        assert_eq!(pool.available(CandidateBackend::Npu), 1);
         server.await.unwrap();
     }
 }
