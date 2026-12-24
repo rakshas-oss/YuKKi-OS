@@ -82,3 +82,27 @@ the same operation as Math Fabric Add/Dot.
 
 Run `cargo test --locked --test test_unity_vcf` for contract, fail-closed stale/ineligible
 context, and simulated BRK2 loopback tests. Unity tests cover the same intent fixture.
+
+### One-shot native host example
+
+For an operator-reviewed fixture, write intent bytes to a file (without credentials)
+and run from the YuKKi-OS checkout:
+
+```sh
+cargo run --locked --example unity_inference_host -- 127.0.0.1:9000 7 gpu --operator-verified < intent.json > result.bin
+```
+
+The explicit flag is an operator assertion: verify producer authorization, exact model/type,
+input shape, numeric listener trust, live GPU/NPU availability/capacity, deadlines, and
+CPU fallback safety before using it. It does not run a hardware or security probe.
+The host verifies the type, applies the existing backend policy (including the GPU size
+threshold and forced-CPU setting), and attempts at most one request. CPU-only admission,
+an unavailable route or a mismatched type fails closed. Pass npu instead of gpu only for
+an independently verified compatible NPU model. This demo is not a daemon or an automated
+admission authority.
+
+On successful exit, result.bin contains one bounded, finite, big-endian f64 response;
+read it into an appropriately sized NativeArray via SimulationIntent.DecodeResult. Correlate
+with the original intent in your host; stderr reports requested and independently returned
+backend and ledger recording status. If output validation, I/O or the broker times out,
+do not replay blindly. Use authorized local CPU handling on a CPU decision.
