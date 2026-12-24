@@ -10,7 +10,9 @@ use crate::gpu_adapter::{
     WasmTaskRequest,
 };
 use crate::numa::{NumaTopology, TopologySource};
-use crate::variable_context::{ContextChange, ContextHandle, VariableContextRegistry};
+use crate::variable_context::{
+    ContextChange, ContextHandle, ResolvedContext, VariableContextRegistry,
+};
 use crate::variable_context_scheduling::{ContextSchedulingError, ContextSchedulingPlan};
 use crate::worker_policy::{WorkerClass, WorkerDirective};
 use std::net::SocketAddr;
@@ -109,6 +111,11 @@ impl ContextBrokerPlan {
             shared_topology.unwrap_or(&unknown),
         )?;
         Ok(Self { plan })
+    }
+
+    /// Local dependency evidence for the optional consumer-side index.
+    pub fn resolved(&self) -> &ResolvedContext {
+        self.plan.resolved()
     }
 
     /// Selective early invalidation from the optional registry journal.

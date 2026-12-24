@@ -1,6 +1,6 @@
 //! Opt-in VCF microbenchmarks; not end-to-end crawler throughput measurements.
 
-use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
+use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion};
 use std::hint::black_box;
 use yukkios::chaos_descriptor::AcceleratorPreference;
 use yukkios::chaos_heuristic_adapter::{CandidateBackend, ChaosPlacementCandidate};
@@ -11,6 +11,7 @@ use yukkios::variable_context::{
     VARIABLE_CONTEXT_MAX_DEPTH,
 };
 use yukkios::variable_context_broker::{BrokerAdmission, ContextBrokerPlan};
+use yukkios::variable_context_index::ContextPlanIndex;
 use yukkios::variable_context_scheduling::ContextSchedulingPlan;
 use yukkios::worker_policy::{WorkerClass, WorkerDirective};
 
@@ -97,6 +98,36 @@ fn bench_context_changes(c: &mut Criterion) {
                 let n = registry.read_changes(&mut cursor, &mut output).unwrap();
                 black_box(&output[..n]);
             });
+        });
+    }
+    group.finish();
+}
+
+fn bench_indexed_invalidation(c: &mut Criterion) {
+    let mut group = c.benchmark_group("variable_context_index");
+    for count in [8_usize, 64, 256] {
+        let registry = VariableContextRegistry::new_with_changes(count, 1, 1, 8).unwrap();
+        let mut handles: Vec<_> = (0..count)
+            .map(|_| registry.register(metadata()).unwrap())
+            .collect();
+        group.bench_function(BenchmarkId::new("single_affected_poll", count), |b| {
+            b.iter_batched(
+                || {
+                    let mut index = ContextPlanIndex::new(&registry, count, count).unwrap();
+                    for (id, &handle) in handles.iter().enumerate() {
+                        index
+                            .track(id as u64, &registry.resolve_live(handle).unwrap())
+                            .unwrap();
+                    }
+                    handles[0] = registry.update(handles[0], metadata()).unwrap();
+                    index
+                },
+                |mut index| {
+                    black_box(index.poll().unwrap());
+                    index
+                },
+                BatchSize::PerIteration,
+            );
         });
     }
     group.finish();
@@ -209,6 +240,7 @@ criterion_group!(
     variable_context_benches,
     bench_variable_context,
     bench_context_changes,
+    bench_indexed_invalidation,
     bench_live_dependencies,
     bench_context_scheduling
 );
