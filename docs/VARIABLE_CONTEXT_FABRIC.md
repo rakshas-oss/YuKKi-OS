@@ -1,8 +1,9 @@
-# Variable Context Fabric (VCF), Phases 1–3
+# Variable Context Fabric (VCF), Phases 1–4
 
 VCF is an opt-in native Rust API for metadata about registered runtime variables.
 It does not instrument primitive variable access, store payloads, discover
-hardware, select execution backends, or alter the existing scheduler.
+hardware or alter the existing scheduler. Explicit adapters can project advisory
+context into scheduling and broker requests.
 
 ## Ownership and lifecycle
 
@@ -169,6 +170,41 @@ new wire fields, global state, implicit migration or default scheduling
 overhead. It deliberately does not implement ADI discovery broadcasts, remote
 dispatch, multi-parent graph resolution, or automatic policy decisions.
 
+## Phase 4: heterogeneous broker dispatch (explicit opt-in)
+
+`variable_context_broker::ContextBrokerPlan` reuses the Phase 3 plan and
+existing `LifecycleClient` BRK2 dispatch methods. It does not add a wire
+schema or dispatch from existing crawler paths.
+
+- Prepare with a caller-authorized directive and a topology only when the
+  broker and variable share a known NUMA numbering domain. Otherwise omit
+  the topology; inherited locality is not exported. Explicit baseline NUMA
+  preferences already authored for that broker remain intact.
+- Project against live eligible candidates and policy. The exact cost and
+  Chaos tie rules in Phase 3 still apply. Dependency generations are checked
+  again before each explicit dispatch, without holding a registry lock across
+  network I/O. This is an observation, not an atomic distributed admission.
+- The existing BRK2 device preference and worker directive carry only advisory
+  placement intent. No registry handle, owner/scope, type, mask, lineage or
+  dependency stamps are forwarded. The caller owns the payload and must
+  authorize its disclosure. The candidate ID is local bookkeeping, not a
+  specific broker worker selector.
+- Inference uses the existing BRK2 inference task; compatible CPU/GPU WASM
+  modules use the existing WSM1-over-BRK2 task. NPU inference is a separate
+  task kind, not a WSM1 accelerator. CPU-only policy and ExactCpu requests
+  are rejected by this adapter so callers keep their authoritative CPU route.
+- Only explicitly enabled BRK2 clients with numeric loopback endpoints are
+  accepted. Loopback is not peer authentication: the operator must establish
+  a trusted local broker or authenticated local mTLS proxy using the existing
+  deployment practices. The caller retains authorization, resource admission,
+  workload compatibility, sandboxing and fallback-safety responsibilities.
+- WSM1 dispatch requires zero configured retries; inference already makes
+  a single request. Re-prepare and revalidate before intentional retries.
+  Broker backend and worker telemetry remain separate from requested hints.
+  Missing telemetry is unknown, and a reported fallback is not evidence of
+  requested placement. Use this advisory route only for workloads that can
+  safely execute on any backend the broker may choose.
+
 ## Validation
 
 ```sh
@@ -187,7 +223,11 @@ rejection and concurrent generation coherence. Live traversal benchmarks at
 depths 1, 8 and 32 measure its opt-in cost. Phase 3 adds eligible-candidate, measured-cost, exact-CPU, disabled
 acceleration, stale-ancestor, topology and deterministic Chaos-state tests.
 Its microbenchmarks cover admission preparation and allocation-free candidate
-scans at 8, 64 and 256 entries. Benchmark figures are not crawler results.
+scans at 8, 64 and 256 entries. Phase 4 tests cover namespace isolation, stale dependencies, eligibility,
+CPU-only admission, BRK2 mode gating and a loopback inference fixture that
+checks the existing wire fields and independently reported backend. Its
+projection benchmark includes live revalidation and candidate selection at
+8, 64 and 256 entries. Benchmark figures are not crawler results.
 
 Existing NUMA-aware, production WASM HTTP and Chaos crawlers remain separate
 and make no VCF calls. Existing Chaos Engine state, tie-breaking and conditional
