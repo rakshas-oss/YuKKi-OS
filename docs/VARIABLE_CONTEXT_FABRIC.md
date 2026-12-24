@@ -1,4 +1,4 @@
-# Variable Context Fabric (VCF), Phase 1
+# Variable Context Fabric (VCF), Phases 1–2
 
 VCF is an opt-in native Rust API for metadata about registered runtime variables.
 It does not instrument primitive variable access, store payloads, discover
@@ -18,7 +18,7 @@ hardware, select execution backends, or alter the existing scheduler.
   snapshot. No lock guard or reference into the arena is exposed.
 - Registry creation reserves the slot array and free list. Lookups are indexed,
   and registration, update and removal are O(1) with no post-construction heap
-  allocation. The per-registry read/write lock may contend; no lock-free or
+  allocation. Phase 2 adds fixed-size provenance and override storage per slot. The per-registry read/write lock may contend; no lock-free or
   hard-real-time guarantee is made.
 
 ## Reuse and policy boundary
@@ -30,14 +30,13 @@ remains the responsibility of the existing page-memory verification path.
 `BackendPolicy`, authorization, sandboxing, measured resource availability and
 admission checks remain authoritative. The context mask describes mutable,
 distributed, recursive and sensitive metadata; it grants no permissions.
-Unknown mask bits are rejected. A lineage ID is opaque; traversal, inheritance,
-and recursive resolution are explicitly out of scope.
+Unknown mask bits are rejected. The caller's lineage ID remains an opaque
+annotation; live dependency identity is maintained separately.
 
 The registry is a trusted, process-local library object, not an authentication
 mechanism. Owner and scope IDs are labels, not proof of principal identity.
 Do not expose registry access to untrusted guests, treat a context flag as an
-access check, or accept handles across process or wire boundaries. Phase 1
-defines no serialization or protocol change.
+access check, or accept handles across process or wire boundaries. Neither phase defines serialization or protocol changes.
 
 ## Example
 
@@ -63,6 +62,73 @@ registry.remove(updated)?;
 # Ok::<(), yukkios::variable_context::ContextError>(())
 ```
 
+## Phase 2: live dependency traversal
+
+A root is created with `register`. A child is created with
+`derive(parent_handle, overrides)`, and may itself become a parent.
+A relationship is single-parent and within one registry (owner/scope).
+No reparenting, arbitrary graph mutation or cross-registry edges are accepted.
+
+- `snapshot` preserves Phase 1's cached O(1) behavior. For a derived
+  context it returns metadata recorded at registration or its last local
+  update; it deliberately does not claim ancestor freshness.
+- `snapshot_with_lineage` also returns the historical parent generation
+  and edge depth.
+- `resolve_live` follows the current parent registration through to the
+  root under a single read lock, then applies overrides root-to-leaf.
+  The result contains the resolved leaf metadata and the exact current
+  generations of every dependency, leaf first. The result can become
+  stale immediately after the lock is released; it is not a payload lease
+  or a transactional authorization.
+- A parent's current generation may change without breaking a child
+  reference. Removal is different: stable registration generations prevent
+  a reused slot from impersonating the former parent. Resolution fails
+  with `DependencyGone` until the caller creates a new valid chain.
+- `update_overrides` replaces the local override set and advances the
+  child's generation. Omitted fields inherit live values; nested options
+  allow explicit clearing of optional fields. Existing `update` applies
+  a full local replacement (all fields become overrides), leaving the
+  dependency edge intact. Root update semantics are unchanged.
+- Derived masks always include RECURSIVE. SENSITIVE is propagated from
+  live ancestor metadata and is sticky once recorded in a derived entry's
+  cached metadata; the other descriptive bits inherit unless overridden.
+  A transient sensitive reading alone does not mutate that cache. These
+  attributes never grant access, establish physical residency, or override
+  authoritative scheduling/security policy.
+
+Traversal is iterative and bounded at 32 edges (33 registrations). Strictly
+older parent registration identity and depth checks prevent cycles; broken
+or malformed dependencies fail closed. Each resolution uses fixed stack
+storage and no per-call heap allocation, with O(depth) time and a bounded
+read-lock duration in number of steps, not a hard real-time latency guarantee.
+There are no reverse edges, fan-out notifications, multi-parent DAGs, or
+automatic migration. The caller explicitly requests live resolution, so
+existing crawlers and the Chaos Engine remain outside this path.
+
+```rust
+# use yukkios::variable_context::*;
+# use yukkios::chaos_descriptor::AcceleratorPreference;
+# use yukkios::worker_policy::WorkerClass;
+# fn example() -> Result<(), Box<dyn std::error::Error>> {
+let registry = VariableContextRegistry::new(64, 1, 7)?;
+let metadata = ContextMetadata {
+    type_id: 1,
+    lineage_id: None,
+    mask: ContextMask::SENSITIVE,
+    worker_class: WorkerClass::Throughput,
+    accelerator: AcceleratorPreference::Auto,
+    preferred_numa_node: None,
+};
+let root = registry.register(metadata)?;
+let child = registry.derive(root, ContextOverrides::default())?;
+let updated = registry.update(root, ContextMetadata { type_id: 2, ..metadata })?;
+let live = registry.resolve_live(child)?;
+assert_eq!(live.context.metadata.type_id, 2);
+assert_eq!(live.path(), &[child, updated]);
+# Ok(())
+# }
+```
+
 ## Validation
 
 ```sh
@@ -75,7 +141,11 @@ isolation, generation exhaustion, concurrent compare-and-replace and snapshot
 consistency, and fixed-capacity churn. The Criterion benchmark compares copied
 snapshot access with indexed registry lookup plus filtering, and measures
 updates and slot recycling at multiple full-arena capacities. There is no
-wall-clock assertion in the tests. Benchmark figures are not crawler results.
+wall-clock assertion in the tests. Phase 2 covers live parent updates, local
+overrides, recycled parents, foreign handles, depth/capacity limits, cycle
+rejection and concurrent generation coherence. Live traversal benchmarks at
+depths 1, 8 and 32 measure its opt-in cost. Benchmark figures are not crawler
+results.
 
 Existing NUMA-aware, production WASM HTTP and Chaos crawlers remain separate
 and make no VCF calls. Existing Chaos Engine state, tie-breaking and conditional

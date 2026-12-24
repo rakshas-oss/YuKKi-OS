@@ -3,7 +3,10 @@
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use std::hint::black_box;
 use yukkios::chaos_descriptor::AcceleratorPreference;
-use yukkios::variable_context::{ContextMask, ContextMetadata, VariableContextRegistry};
+use yukkios::variable_context::{
+    ContextMask, ContextMetadata, ContextOverrides, VariableContextRegistry,
+    VARIABLE_CONTEXT_MAX_DEPTH,
+};
 use yukkios::worker_policy::WorkerClass;
 
 fn metadata() -> ContextMetadata {
@@ -59,5 +62,25 @@ fn bench_variable_context(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(variable_context_benches, bench_variable_context);
+fn bench_live_dependencies(c: &mut Criterion) {
+    let mut group = c.benchmark_group("variable_context_live");
+    let registry = VariableContextRegistry::new(64, 1, 1).unwrap();
+    let root = registry.register(metadata()).unwrap();
+    let mut leaf = root;
+    for depth in 1..=VARIABLE_CONTEXT_MAX_DEPTH {
+        leaf = registry.derive(leaf, ContextOverrides::default()).unwrap();
+        if [1, 8, VARIABLE_CONTEXT_MAX_DEPTH].contains(&depth) {
+            group.bench_function(BenchmarkId::new("resolve", depth), |b| {
+                b.iter(|| black_box(registry.resolve_live(black_box(leaf)).unwrap()));
+            });
+        }
+    }
+    group.finish();
+}
+
+criterion_group!(
+    variable_context_benches,
+    bench_variable_context,
+    bench_live_dependencies
+);
 criterion_main!(variable_context_benches);
