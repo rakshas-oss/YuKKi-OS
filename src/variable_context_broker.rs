@@ -10,7 +10,7 @@ use crate::gpu_adapter::{
     WasmTaskRequest,
 };
 use crate::numa::{NumaTopology, TopologySource};
-use crate::variable_context::{ContextHandle, VariableContextRegistry};
+use crate::variable_context::{ContextChange, ContextHandle, VariableContextRegistry};
 use crate::variable_context_scheduling::{ContextSchedulingError, ContextSchedulingPlan};
 use crate::worker_policy::{WorkerClass, WorkerDirective};
 use std::net::SocketAddr;
@@ -109,6 +109,12 @@ impl ContextBrokerPlan {
             shared_topology.unwrap_or(&unknown),
         )?;
         Ok(Self { plan })
+    }
+
+    /// Selective early invalidation from the optional registry journal.
+    /// Dispatch still performs its authoritative live dependency check.
+    pub fn invalidated_by(&self, change: ContextChange) -> bool {
+        change.invalidates(self.plan.resolved())
     }
 
     /// Revalidate context and select only among current caller-eligible
@@ -322,9 +328,10 @@ mod tests {
 
     #[test]
     fn stale_dependencies_and_ineligible_candidates_fail_closed() {
-        let registry = VariableContextRegistry::new(2, 1, 1).unwrap();
+        let registry = VariableContextRegistry::new_with_changes(2, 1, 1, 4).unwrap();
         let root = registry.register(metadata()).unwrap();
         let child = registry.derive(root, ContextOverrides::default()).unwrap();
+        let mut cursor = registry.change_cursor().unwrap();
         let plan =
             ContextBrokerPlan::prepare(&registry, child, &WorkerDirective::inference(), None)
                 .unwrap();
@@ -336,6 +343,9 @@ mod tests {
             Err(ContextBrokerError::NoCandidate)
         ));
         registry.update(root, metadata()).unwrap();
+        let mut changes = [None; 1];
+        assert_eq!(registry.read_changes(&mut cursor, &mut changes), Ok(1));
+        assert!(plan.invalidated_by(changes[0].unwrap()));
         assert!(matches!(
             plan.project(
                 &registry,

@@ -4,6 +4,7 @@
 
 use crate::chaos_descriptor::AcceleratorPreference;
 use crate::worker_policy::WorkerClass;
+use std::collections::VecDeque;
 use std::fmt;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -216,6 +217,100 @@ impl std::error::Error for ContextDependencyError {
 
 const MAX_PATH: usize = VARIABLE_CONTEXT_MAX_DEPTH as usize + 1;
 
+/// Maximum retained changes per explicitly observed registry.
+pub const VARIABLE_CONTEXT_MAX_CHANGES: usize = 4_096;
+
+/// A committed mutation. Handles are process-local and carry no payload
+/// or permission. Only replacement/removal can invalidate existing plans.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContextChange {
+    Registered(ContextHandle),
+    Updated {
+        previous: ContextHandle,
+        current: ContextHandle,
+    },
+    Removed(ContextHandle),
+}
+
+impl ContextChange {
+    /// Exact generation matching avoids invalidating a freshly rebuilt plan
+    /// on replay of an older change, even if the slot has been recycled.
+    pub fn invalidates(self, resolved: &ResolvedContext) -> bool {
+        let previous = match self {
+            Self::Registered(_) => return false,
+            Self::Updated { previous, .. } | Self::Removed(previous) => previous,
+        };
+        resolved.path().contains(&previous)
+    }
+}
+
+/// Independent reader position; only the originating registry can advance it.
+/// Capture before resolving plans, so changes during preparation are observed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContextChangeCursor {
+    registry_id: u64,
+    next_sequence: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ContextChangeError {
+    #[error("variable context change observation is disabled")]
+    Disabled,
+    #[error("change cursor belongs to another registry")]
+    ForeignCursor,
+    #[error("change history lost; discard cached plans and resynchronize")]
+    HistoryLost,
+    #[error("change sequence exhausted; use direct live validation")]
+    SequenceExhausted,
+    #[error("variable context registry lock poisoned")]
+    Poisoned,
+}
+
+struct ChangeJournal {
+    entries: VecDeque<ContextChange>,
+    capacity: usize,
+    next_sequence: u64,
+    exhausted: bool,
+}
+
+impl ChangeJournal {
+    fn new(capacity: usize) -> Result<Self, ContextError> {
+        if capacity == 0 || capacity > VARIABLE_CONTEXT_MAX_CHANGES {
+            return Err(ContextError::InvalidCapacity);
+        }
+        let mut entries = VecDeque::new();
+        entries
+            .try_reserve_exact(capacity)
+            .map_err(|_| ContextError::AllocationFailed)?;
+        Ok(Self {
+            entries,
+            capacity,
+            next_sequence: 0,
+            exhausted: false,
+        })
+    }
+
+    fn publish(&mut self, change: ContextChange) {
+        let Some(next) = self.next_sequence.checked_add(1) else {
+            self.exhausted = true;
+            return;
+        };
+        if self.entries.len() == self.capacity {
+            let _ = self.entries.pop_front();
+        }
+        self.entries.push_back(change);
+        self.next_sequence = next;
+    }
+
+    fn check_sequence(&self) -> Result<(), ContextChangeError> {
+        if self.exhausted {
+            Err(ContextChangeError::SequenceExhausted)
+        } else {
+            Ok(())
+        }
+    }
+}
+
 /// A coherent live resolution and all generations observed under one lock.
 /// The path is leaf first, root last. It is evidence, not a lease.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,9 +345,16 @@ struct RegistryState {
     slots: Vec<Option<RegistryEntry>>,
     free: Vec<u32>,
     next_generation: u64,
+    changes: Option<ChangeJournal>,
 }
 
 impl RegistryState {
+    fn publish(&mut self, change: ContextChange) {
+        if let Some(journal) = &mut self.changes {
+            journal.publish(change);
+        }
+    }
+
     fn generation(&mut self) -> Result<u64, ContextError> {
         let generation = self.next_generation;
         self.next_generation = generation
@@ -336,6 +438,31 @@ pub struct VariableContextRegistry {
 
 impl VariableContextRegistry {
     pub fn new(capacity: usize, owner_id: u64, scope_id: u64) -> Result<Self, ContextError> {
+        Self::with_journal(capacity, owner_id, scope_id, None)
+    }
+
+    /// Opt in to a bounded, preallocated journal, with independent cursors.
+    /// Writers never wait for consumers or execute subscriber callbacks.
+    pub fn new_with_changes(
+        capacity: usize,
+        owner_id: u64,
+        scope_id: u64,
+        change_capacity: usize,
+    ) -> Result<Self, ContextError> {
+        Self::with_journal(
+            capacity,
+            owner_id,
+            scope_id,
+            Some(ChangeJournal::new(change_capacity)?),
+        )
+    }
+
+    fn with_journal(
+        capacity: usize,
+        owner_id: u64,
+        scope_id: u64,
+        changes: Option<ChangeJournal>,
+    ) -> Result<Self, ContextError> {
         if capacity == 0 || capacity > VARIABLE_CONTEXT_MAX_SLOTS {
             return Err(ContextError::InvalidCapacity);
         }
@@ -361,6 +488,7 @@ impl VariableContextRegistry {
                 slots,
                 free,
                 next_generation: 1,
+                changes,
             }),
         })
     }
@@ -421,6 +549,7 @@ impl VariableContextRegistry {
             registration: generation,
             dependency,
         });
+        state.publish(ContextChange::Registered(handle));
         Ok(handle)
     }
 
@@ -463,6 +592,57 @@ impl VariableContextRegistry {
             .resolve(handle)
     }
 
+    /// Subscribe at the current tail, not the retained history. Capture this
+    /// cursor before resolving plans; after history loss discard old plans,
+    /// capture a fresh cursor, and resolve again.
+    pub fn change_cursor(&self) -> Result<ContextChangeCursor, ContextChangeError> {
+        let state = self
+            .state
+            .read()
+            .map_err(|_| ContextChangeError::Poisoned)?;
+        let journal = state.changes.as_ref().ok_or(ContextChangeError::Disabled)?;
+        journal.check_sequence()?;
+        Ok(ContextChangeCursor {
+            registry_id: self.id,
+            next_sequence: journal.next_sequence,
+        })
+    }
+
+    /// Copy a bounded batch in commit order, without allocating. Only the
+    /// first returned count of output entries is written. On error, cursor
+    /// and output remain unchanged. Even a zero-length read detects loss.
+    /// Notifications are hints, never a substitute for live dispatch checks.
+    pub fn read_changes(
+        &self,
+        cursor: &mut ContextChangeCursor,
+        output: &mut [Option<ContextChange>],
+    ) -> Result<usize, ContextChangeError> {
+        if cursor.registry_id != self.id {
+            return Err(ContextChangeError::ForeignCursor);
+        }
+        let state = self
+            .state
+            .read()
+            .map_err(|_| ContextChangeError::Poisoned)?;
+        let journal = state.changes.as_ref().ok_or(ContextChangeError::Disabled)?;
+        journal.check_sequence()?;
+        let oldest = journal.next_sequence - journal.entries.len() as u64;
+        if cursor.next_sequence < oldest || cursor.next_sequence > journal.next_sequence {
+            return Err(ContextChangeError::HistoryLost);
+        }
+        let offset = (cursor.next_sequence - oldest) as usize;
+        let count = output.len().min(journal.entries.len() - offset);
+        for (destination, change) in output
+            .iter_mut()
+            .zip(journal.entries.iter().skip(offset))
+            .take(count)
+        {
+            *destination = Some(*change);
+        }
+        cursor.next_sequence += count as u64;
+        Ok(count)
+    }
+
     /// Compare-and-replace against the expected generation. Exactly one
     /// concurrent writer using the same handle can succeed. On a derived entry,
     /// this replaces all local overrides, even if a dependency has gone away;
@@ -492,6 +672,10 @@ impl VariableContextRegistry {
         }
         entry.context.metadata = metadata;
         state.slots[expected.slot as usize] = Some(entry);
+        state.publish(ContextChange::Updated {
+            previous: expected,
+            current: entry.context.handle,
+        });
         Ok(entry.context.handle)
     }
 
@@ -517,6 +701,10 @@ impl VariableContextRegistry {
         entry.context.metadata = metadata;
         entry.dependency = Some(dependency);
         state.slots[expected.slot as usize] = Some(entry);
+        state.publish(ContextChange::Updated {
+            previous: expected,
+            current: entry.context.handle,
+        });
         Ok(entry.context.handle)
     }
 
@@ -527,6 +715,7 @@ impl VariableContextRegistry {
         let entry = state.get(expected)?;
         state.slots[expected.slot as usize] = None;
         state.free.push(expected.slot);
+        state.publish(ContextChange::Removed(expected));
         Ok(entry.context)
     }
 
@@ -553,6 +742,216 @@ mod tests {
             accelerator: AcceleratorPreference::Auto,
             preferred_numa_node: None,
         }
+    }
+
+    #[test]
+    fn change_journal_is_opt_in_and_bounded() {
+        let registry = VariableContextRegistry::new(1, 1, 1).unwrap();
+        assert_eq!(registry.change_cursor(), Err(ContextChangeError::Disabled));
+        for capacity in [0, VARIABLE_CONTEXT_MAX_CHANGES + 1, usize::MAX] {
+            assert!(matches!(
+                VariableContextRegistry::new_with_changes(1, 1, 1, capacity),
+                Err(ContextError::InvalidCapacity)
+            ));
+        }
+    }
+
+    #[test]
+    fn selective_invalidation_and_replay_follow_exact_generations() {
+        let registry = VariableContextRegistry::new_with_changes(4, 1, 1, 8).unwrap();
+        let root = registry.register(metadata(1)).unwrap();
+        let child = registry.derive(root, ContextOverrides::default()).unwrap();
+        let other = registry.register(metadata(2)).unwrap();
+        let mut cursor = registry.change_cursor().unwrap();
+        let before = registry.resolve_live(child).unwrap();
+        let unrelated = registry.resolve_live(other).unwrap();
+        let root2 = registry.update(root, metadata(3)).unwrap();
+        let after = registry.resolve_live(child).unwrap();
+        assert_eq!(
+            registry.update(root, metadata(4)),
+            Err(ContextError::StaleHandle)
+        );
+        registry.remove(root2).unwrap();
+        let recycled = registry.register(metadata(5)).unwrap();
+        assert_eq!(recycled.slot(), root.slot());
+        let mut output = [None; 4];
+        assert_eq!(registry.read_changes(&mut cursor, &mut output), Ok(3));
+        assert_eq!(
+            output,
+            [
+                Some(ContextChange::Updated {
+                    previous: root,
+                    current: root2,
+                }),
+                Some(ContextChange::Removed(root2)),
+                Some(ContextChange::Registered(recycled)),
+                None,
+            ]
+        );
+        let update = output[0].unwrap();
+        assert!(update.invalidates(&before));
+        assert!(!update.invalidates(&after));
+        assert!(!update.invalidates(&unrelated));
+        assert!(output[1].unwrap().invalidates(&after));
+        assert!(!output[2].unwrap().invalidates(&before));
+        assert_eq!(registry.read_changes(&mut cursor, &mut output), Ok(0));
+        assert!(registry.resolve_live(child).is_err());
+    }
+
+    #[test]
+    fn independent_readers_detect_overrun_and_recover_explicitly() {
+        let registry = VariableContextRegistry::new_with_changes(1, 1, 1, 2).unwrap();
+        let root = registry.register(metadata(1)).unwrap();
+        let mut slow = registry.change_cursor().unwrap();
+        let mut fast = slow;
+        let root2 = registry.update(root, metadata(2)).unwrap();
+        let mut output = [None; 1];
+        assert_eq!(registry.read_changes(&mut fast, &mut output), Ok(1));
+        let root3 = registry.update(root2, metadata(3)).unwrap();
+        let root4 = registry.update(root3, metadata(4)).unwrap();
+        let saved = slow;
+        let saved_output = output;
+        assert_eq!(
+            registry.read_changes(&mut slow, &mut output),
+            Err(ContextChangeError::HistoryLost)
+        );
+        assert_eq!(slow, saved);
+        assert_eq!(output, saved_output);
+        assert_eq!(
+            registry.read_changes(&mut slow, &mut []),
+            Err(ContextChangeError::HistoryLost)
+        );
+        assert_eq!(registry.read_changes(&mut fast, &mut output), Ok(1));
+        assert_eq!(registry.read_changes(&mut fast, &mut output), Ok(1));
+        assert_eq!(
+            output[0],
+            Some(ContextChange::Updated {
+                previous: root3,
+                current: root4,
+            })
+        );
+        let foreign = VariableContextRegistry::new_with_changes(1, 1, 1, 2).unwrap();
+        assert_eq!(
+            foreign.read_changes(&mut fast, &mut output),
+            Err(ContextChangeError::ForeignCursor)
+        );
+        slow = registry.change_cursor().unwrap();
+        assert_eq!(registry.read_changes(&mut slow, &mut output), Ok(0));
+        assert_eq!(
+            registry.resolve_live(root4).unwrap().context.metadata,
+            metadata(4)
+        );
+    }
+
+    #[test]
+    fn update_overrides_and_failed_operations_publish_only_commits() {
+        let registry = VariableContextRegistry::new_with_changes(2, 1, 1, 4).unwrap();
+        let root = registry.register(metadata(1)).unwrap();
+        let mut cursor = registry.change_cursor().unwrap();
+        let child = registry.derive(root, ContextOverrides::default()).unwrap();
+        let updated = registry
+            .update_overrides(child, ContextOverrides::default())
+            .unwrap();
+        assert_eq!(registry.register(metadata(2)), Err(ContextError::Full));
+        assert!(registry
+            .update_overrides(root, ContextOverrides::default())
+            .is_err());
+        let mut output = [None; 4];
+        assert_eq!(registry.read_changes(&mut cursor, &mut output), Ok(2));
+        assert_eq!(output[0], Some(ContextChange::Registered(child)));
+        assert_eq!(
+            output[1],
+            Some(ContextChange::Updated {
+                previous: child,
+                current: updated,
+            })
+        );
+    }
+
+    #[test]
+    fn sequence_exhaustion_disables_observation_not_registry_mutation() {
+        let registry = VariableContextRegistry::new_with_changes(1, 1, 1, 1).unwrap();
+        let root = registry.register(metadata(1)).unwrap();
+        let mut cursor = registry.change_cursor().unwrap();
+        registry
+            .state
+            .write()
+            .unwrap()
+            .changes
+            .as_mut()
+            .unwrap()
+            .next_sequence = u64::MAX;
+        let updated = registry.update(root, metadata(2)).unwrap();
+        assert_eq!(registry.snapshot(updated).unwrap().metadata, metadata(2));
+        assert_eq!(
+            registry.change_cursor(),
+            Err(ContextChangeError::SequenceExhausted)
+        );
+        assert_eq!(
+            registry.read_changes(&mut cursor, &mut [None; 1]),
+            Err(ContextChangeError::SequenceExhausted)
+        );
+    }
+
+    #[test]
+    fn concurrent_writes_and_reads_preserve_generation_chain() {
+        let registry = Arc::new(VariableContextRegistry::new_with_changes(1, 1, 1, 64).unwrap());
+        let root = registry.register(metadata(1)).unwrap();
+        let mut cursor = registry.change_cursor().unwrap();
+        let barrier = Arc::new(Barrier::new(2));
+        let writer = {
+            let registry = Arc::clone(&registry);
+            let barrier = Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                barrier.wait();
+                let mut handle = root;
+                for i in 2..=65 {
+                    handle = registry.update(handle, metadata(i)).unwrap();
+                }
+                handle
+            })
+        };
+        barrier.wait();
+        let mut previous = root;
+        let mut seen = 0;
+        let mut output = [None; 7];
+        // Bounded concurrent polls, then finish after the writer joins.
+        for _ in 0..64 {
+            let count = registry.read_changes(&mut cursor, &mut output).unwrap();
+            for change in output[..count].iter().flatten() {
+                let ContextChange::Updated {
+                    previous: old,
+                    current,
+                } = *change
+                else {
+                    panic!("unexpected change");
+                };
+                assert_eq!(previous, old);
+                previous = current;
+                seen += 1;
+            }
+        }
+        let final_handle = writer.join().unwrap();
+        loop {
+            let count = registry.read_changes(&mut cursor, &mut output).unwrap();
+            if count == 0 {
+                break;
+            }
+            for change in output[..count].iter().flatten() {
+                let ContextChange::Updated {
+                    previous: old,
+                    current,
+                } = *change
+                else {
+                    panic!("unexpected change");
+                };
+                assert_eq!(previous, old);
+                previous = current;
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, 64);
+        assert_eq!(previous, final_handle);
     }
 
     #[test]
