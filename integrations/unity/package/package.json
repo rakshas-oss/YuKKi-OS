@@ -1,0 +1,11 @@
+{
+  "name": "com.rakshas.yukkios",
+  "version": "0.1.0",
+  "displayName": "YuKKi-OS Unity SDK",
+  "description": "Authenticated, bounded multivariate stream publication to YuKKi-OS.",
+  "unity": "2022.3",
+  "license": "GPL-3.0-only",
+  "author": {
+    "name": "Rakshas-OSS"
+  }
+}
