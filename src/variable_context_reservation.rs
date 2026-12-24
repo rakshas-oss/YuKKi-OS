@@ -592,14 +592,16 @@ mod tests {
             for _ in 0..8 {
                 scope.spawn(|| {
                     barrier.wait();
-                    let outcome = pool
-                        .try_reserve(&plan, inputs(&candidates, &task, &policy))
-                        .unwrap();
+                    let outcome = pool.try_reserve(&plan, inputs(&candidates, &task, &policy));
                     if outcome.is_ok() {
                         observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     }
                     // Hold the winner until every concurrent attempt has run.
                     barrier.wait();
+                    assert!(matches!(
+                        &outcome,
+                        Ok(_) | Err(ContextReservationError::PoolExhausted { .. })
+                    ));
                     drop(outcome);
                 });
             }
