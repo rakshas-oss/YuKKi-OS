@@ -13,6 +13,9 @@ use crate::numa::{NumaTopology, TopologySource};
 use crate::variable_context::{
     ContextChange, ContextHandle, ResolvedContext, VariableContextRegistry,
 };
+use crate::variable_context_admission::{
+    self, ContextAdmission, ContextAdmissionDecision, ContextAdmissionError,
+};
 use crate::variable_context_scheduling::{ContextSchedulingError, ContextSchedulingPlan};
 use crate::worker_policy::{WorkerClass, WorkerDirective};
 use std::net::SocketAddr;
@@ -141,6 +144,18 @@ impl ContextBrokerPlan {
     /// Dispatch still performs its authoritative live dependency check.
     pub fn invalidated_by(&self, change: ContextChange) -> bool {
         change.invalidates(self.plan.resolved())
+    }
+
+    /// Reconcile a prepared or rehydrated broker plan with current admission
+    /// inputs. A ready CPU decision stays local; a ready accelerator decision
+    /// remains advisory, with existing broker admission and trust checks
+    /// still required. No I/O or automatic retry is performed.
+    pub fn reconcile_admission(
+        &self,
+        registry: &VariableContextRegistry,
+        admission: ContextAdmission<'_>,
+    ) -> Result<ContextAdmissionDecision, ContextAdmissionError> {
+        variable_context_admission::reconcile(&self.plan, registry, admission)
     }
 
     /// Revalidate context and select only among current caller-eligible
@@ -482,11 +497,43 @@ mod tests {
             .unwrap()
             .with_wire_mode(LifecycleWireMode::Brk2);
         let candidates = [candidate(CandidateBackend::Npu)];
+        use crate::exec_policy::TaskProfile;
+        use crate::variable_context_admission::{BackendGate, BackendGates};
+        let policy = BackendPolicy::default();
+        let task_profile = TaskProfile {
+            is_inference: true,
+            ..TaskProfile::default()
+        };
+        let decision = plan
+            .reconcile_admission(
+                &registry,
+                ContextAdmission {
+                    candidates: &candidates,
+                    profile: &task_profile,
+                    policy: &policy,
+                    gates: BackendGates {
+                        cpu: BackendGate::Ready,
+                        gpu: BackendGate::Unavailable,
+                        npu: BackendGate::Ready,
+                    },
+                    chaos: None,
+                },
+            )
+            .unwrap();
+        let ContextAdmissionDecision::Ready {
+            backend: CandidateBackend::Npu,
+            candidate_index,
+            ..
+        } = decision
+        else {
+            panic!("expected ready NPU admission");
+        };
+        let selected = std::slice::from_ref(&candidates[candidate_index]);
         let result = plan
             .submit_inference(
                 &client,
                 &registry,
-                admission(&candidates, &BackendPolicy::default()),
+                admission(selected, &policy),
                 ContextInferenceRequest {
                     task_id: "context-inference",
                     payload: &[1, 2, 3],

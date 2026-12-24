@@ -159,6 +159,26 @@ impl ContextSchedulingPlan {
         candidates: &[ChaosPlacementCandidate],
         policy: &BackendPolicy,
     ) -> Result<ContextTieSet, ContextSchedulingError> {
+        self.ties_matching(candidates, policy, |_| true)
+    }
+
+    /// Additional authoritative backend gate for explicit reconciliation.
+    /// Preserve original indices, measured costs and exact tie semantics.
+    pub(crate) fn ties_for_backend(
+        &self,
+        candidates: &[ChaosPlacementCandidate],
+        policy: &BackendPolicy,
+        backend: CandidateBackend,
+    ) -> Result<ContextTieSet, ContextSchedulingError> {
+        self.ties_matching(candidates, policy, |candidate| candidate.backend == backend)
+    }
+
+    fn ties_matching(
+        &self,
+        candidates: &[ChaosPlacementCandidate],
+        policy: &BackendPolicy,
+        permitted: impl Fn(&ChaosPlacementCandidate) -> bool,
+    ) -> Result<ContextTieSet, ContextSchedulingError> {
         if candidates.len() > CHAOS_HEURISTIC_MAX_CANDIDATES {
             return Err(ContextSchedulingError::TooManyCandidates);
         }
@@ -171,7 +191,10 @@ impl ContextSchedulingPlan {
         let mut best_cost = f64::INFINITY;
         let mut best_mismatches = u8::MAX;
         for (index, candidate) in candidates.iter().enumerate() {
-            if !candidate.eligible || (cpu_only && candidate.backend != CandidateBackend::Cpu) {
+            if !candidate.eligible
+                || !permitted(candidate)
+                || (cpu_only && candidate.backend != CandidateBackend::Cpu)
+            {
                 continue;
             }
             let cost = candidate.baseline_cost;

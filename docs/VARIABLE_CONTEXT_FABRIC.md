@@ -1,4 +1,4 @@
-# Variable Context Fabric (VCF), Phases 1–7
+# Variable Context Fabric (VCF), Phases 1–8
 
 VCF is an opt-in native Rust API for metadata about registered runtime variables.
 It does not instrument primitive variable access, store payloads, discover
@@ -315,6 +315,42 @@ does not revive a removed registration or guarantee placement; callers must
 explicitly track a new registration if appropriate. No automatic retry,
 background processing, cross-domain propagation or crawler integration occurs.
 
+## Phase 8: admission reconciliation (explicit opt-in)
+
+`variable_context_admission::reconcile` and
+`ContextBrokerPlan::reconcile_admission` connect freshly prepared or
+rehydrated plans to caller-authorized live resource observations. No default
+runtime or crawler route invokes these APIs.
+
+- Supply the existing `TaskProfile` and `BackendPolicy`, a bounded slice of
+  already eligible/ineligible candidates, and CPU/GPU/NPU `BackendGates`.
+  Gates express unavailable, ready, soft backpressure or hard backpressure
+  (with a nonzero advisory retry interval). They are observations, not leases.
+- Revalidate context generations. Select the primary backend using the
+  existing policy and reported GPU/NPU presence; ExactCpu directives and
+  exact-precision/CPU-only policy remain CPU-only. An accelerator under
+  backpressure is present but not ready: return a structured deferred
+  decision rather than silently switching backend. An absent accelerator is
+  handled by the existing policy, while an unavailable CPU is explicitly
+  rejected. No remote backend is inferred.
+- For a ready primary, narrow the supplied candidate set to that backend
+  without allocation or changing source indices. Only already eligible
+  candidates may win. Measured minimum cost and contextual exact ties are
+  unchanged within the selected backend; Chaos advances only for remaining
+  ties. No eligible candidate returns a structured denial. No automatic retry,
+  cooldown timer, reservation or fallback is introduced.
+- A ready CPU decision stays on the authoritative local CPU path. A ready
+  accelerator is advisory: revalidate resource admission, authorization and
+  fallback safety before using the existing BRK2 dispatch methods. Pass the
+  selected original candidate as a one-element slice with Chaos disabled to
+  avoid a second tie draw. Existing broker dispatch repeats generation and
+  transport checks. WSM1 remains CPU/GPU only, NPU inference is separate;
+  no broker device preference can guarantee the backend eventually used.
+
+The new adapter does not bypass existing scheduler, broker, deadline or
+sandbox decisions. Caller-supplied observations may become stale after
+reconciliation; current admission and generation checks remain mandatory.
+
 ## Validation
 
 ```sh
@@ -349,7 +385,11 @@ Phase 7 tests cover ancestor and leaf updates, current directives,
 NUMA namespace isolation, removal/recycling, replay, failed preparation and
 journal overrun before refresh. Selective rehydration microbenchmarks cover
 paths of depth 1, 8 and 32, with preparation and invalidation outside the
-measured operation. Benchmark figures are not crawler results.
+measured operation. Phase 8 adds policy precedence, unavailable/pressured backends, exact and
+CPU-only paths, candidate bounds, stale/rehydrated contexts and Chaos-state
+tests. The existing mock BRK2 inference fixture also exercises reconciliation
+before dispatch. Its microbenchmarks cover 8, 64 and 256 candidates.
+Benchmark figures are not crawler results.
 
 Existing NUMA-aware, production WASM HTTP and Chaos crawlers remain separate
 and make no VCF calls. Existing Chaos Engine state, tie-breaking and conditional

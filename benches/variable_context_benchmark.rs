@@ -4,12 +4,13 @@ use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkId, Criteri
 use std::hint::black_box;
 use yukkios::chaos_descriptor::AcceleratorPreference;
 use yukkios::chaos_heuristic_adapter::{CandidateBackend, ChaosPlacementCandidate};
-use yukkios::exec_policy::BackendPolicy;
+use yukkios::exec_policy::{BackendPolicy, TaskProfile};
 use yukkios::numa::{NumaNode, NumaTopology, TopologySource};
 use yukkios::variable_context::{
     ContextMask, ContextMetadata, ContextOverrides, VariableContextRegistry,
     VARIABLE_CONTEXT_MAX_DEPTH,
 };
+use yukkios::variable_context_admission::{reconcile, BackendGate, BackendGates, ContextAdmission};
 use yukkios::variable_context_broker::{BrokerAdmission, ContextBrokerPlan};
 use yukkios::variable_context_index::ContextPlanIndex;
 use yukkios::variable_context_scheduling::ContextSchedulingPlan;
@@ -251,6 +252,38 @@ fn bench_context_scheduling(c: &mut Criterion) {
             &candidates,
             |b, input| {
                 b.iter(|| black_box(plan.ties(black_box(input), black_box(&policy)).unwrap()));
+            },
+        );
+        let profile = TaskProfile {
+            is_data_parallel: true,
+            estimated_bytes: 1 << 20,
+            ..TaskProfile::default()
+        };
+        let gates = BackendGates {
+            cpu: BackendGate::Ready,
+            gpu: BackendGate::Ready,
+            npu: BackendGate::Unavailable,
+        };
+        group.bench_with_input(
+            BenchmarkId::new("reconcile_admission", count),
+            &candidates,
+            |b, input| {
+                b.iter(|| {
+                    black_box(
+                        reconcile(
+                            &plan,
+                            black_box(&registry),
+                            ContextAdmission {
+                                candidates: black_box(input),
+                                profile: black_box(&profile),
+                                policy: black_box(&policy),
+                                gates,
+                                chaos: None,
+                            },
+                        )
+                        .unwrap(),
+                    )
+                });
             },
         );
         group.bench_with_input(
