@@ -752,8 +752,16 @@ mod tests {
         let initial = registry.resolve_live(grandchild).unwrap();
         assert_eq!(initial.path(), &[grandchild, child, root]);
         assert_eq!(initial.context.metadata.type_id, 42);
-        assert!(initial.context.metadata.mask.contains(ContextMask::SENSITIVE));
-        assert!(initial.context.metadata.mask.contains(ContextMask::RECURSIVE));
+        assert!(initial
+            .context
+            .metadata
+            .mask
+            .contains(ContextMask::SENSITIVE));
+        assert!(initial
+            .context
+            .metadata
+            .mask
+            .contains(ContextMask::RECURSIVE));
         assert!(!initial.context.metadata.mask.contains(ContextMask::MUTABLE));
         let changed = registry
             .update(
@@ -793,7 +801,10 @@ mod tests {
             Err(ContextError::StaleHandle.into())
         );
         assert_eq!(
-            registry.snapshot_with_lineage(changed_child).unwrap().lineage,
+            registry
+                .snapshot_with_lineage(changed_child)
+                .unwrap()
+                .lineage,
             Some(ContextLineage {
                 parent: root,
                 depth: 1
@@ -829,7 +840,9 @@ mod tests {
         let registry = VariableContextRegistry::new(MAX_PATH + 1, 1, 1).unwrap();
         let mut handle = registry.register(metadata(1)).unwrap();
         for depth in 1..=VARIABLE_CONTEXT_MAX_DEPTH {
-            handle = registry.derive(handle, ContextOverrides::default()).unwrap();
+            handle = registry
+                .derive(handle, ContextOverrides::default())
+                .unwrap();
             assert_eq!(
                 registry.resolve_live(handle).unwrap().path().len(),
                 usize::from(depth) + 1
@@ -918,7 +931,10 @@ mod tests {
             handle = registry.update(handle, metadata(id)).unwrap();
         }
         reader.join().unwrap();
-        assert_eq!(registry.resolve_live(child).unwrap().path(), &[child, handle]);
+        assert_eq!(
+            registry.resolve_live(child).unwrap().path(),
+            &[child, handle]
+        );
     }
 
     #[test]
