@@ -10,6 +10,7 @@ use yukkios::variable_context::{
     ContextMask, ContextMetadata, ContextOverrides, VariableContextRegistry,
     VARIABLE_CONTEXT_MAX_DEPTH,
 };
+use yukkios::variable_context_broker::{BrokerAdmission, ContextBrokerPlan};
 use yukkios::variable_context_scheduling::ContextSchedulingPlan;
 use yukkios::worker_policy::{WorkerClass, WorkerDirective};
 
@@ -118,6 +119,8 @@ fn bench_context_scheduling(c: &mut Criterion) {
         });
     });
     let plan = ContextSchedulingPlan::prepare(&registry, child, &directive, &topology).unwrap();
+    let broker_plan =
+        ContextBrokerPlan::prepare(&registry, child, &directive, Some(&topology)).unwrap();
     for count in [8_usize, 64, 256] {
         let candidates: Vec<_> = (0..count)
             .map(|index| ChaosPlacementCandidate {
@@ -141,6 +144,26 @@ fn bench_context_scheduling(c: &mut Criterion) {
             &candidates,
             |b, input| {
                 b.iter(|| black_box(plan.ties(black_box(input), black_box(&policy)).unwrap()));
+            },
+        );
+        group.bench_with_input(
+            BenchmarkId::new("broker_projection", count),
+            &candidates,
+            |b, input| {
+                b.iter(|| {
+                    black_box(
+                        broker_plan
+                            .project(
+                                black_box(&registry),
+                                BrokerAdmission {
+                                    candidates: black_box(input),
+                                    policy: black_box(&policy),
+                                    chaos: None,
+                                },
+                            )
+                            .unwrap(),
+                    )
+                });
             },
         );
     }
