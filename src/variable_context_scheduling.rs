@@ -142,8 +142,8 @@ impl ContextSchedulingPlan {
         if candidates.len() > CHAOS_HEURISTIC_MAX_CANDIDATES {
             return Err(ContextSchedulingError::TooManyCandidates);
         }
-        let cpu_only = !policy.accelerators_allowed
-            || self.directive.worker_class == WorkerClass::ExactCpu;
+        let cpu_only =
+            !policy.accelerators_allowed || self.directive.worker_class == WorkerClass::ExactCpu;
         let mut result = ContextTieSet {
             indices: [0; CHAOS_HEURISTIC_MAX_CANDIDATES],
             len: 0,

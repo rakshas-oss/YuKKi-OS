@@ -136,9 +136,13 @@ fn bench_context_scheduling(c: &mut Criterion) {
                 throughput_cost: 0.5,
             })
             .collect();
-        group.bench_with_input(BenchmarkId::new("scan_ties", count), &candidates, |b, input| {
-            b.iter(|| black_box(plan.ties(black_box(input), black_box(&policy)).unwrap()));
-        });
+        group.bench_with_input(
+            BenchmarkId::new("scan_ties", count),
+            &candidates,
+            |b, input| {
+                b.iter(|| black_box(plan.ties(black_box(input), black_box(&policy)).unwrap()));
+            },
+        );
     }
     group.finish();
 }
