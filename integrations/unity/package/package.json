@@ -1,6 +1,6 @@
 {
   "name": "com.rakshas.yukkios",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "YuKKi-OS Unity SDK",
   "description": "Authenticated, bounded multivariate stream publication to YuKKi-OS.",
   "unity": "2022.3",

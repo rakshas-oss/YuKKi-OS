@@ -72,6 +72,8 @@ pub mod stream_observation;
 pub mod stream_registry;
 pub mod stream_relay;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod unity_inference;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod variable_context;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod variable_context_admission;

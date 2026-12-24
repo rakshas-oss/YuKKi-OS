@@ -32,3 +32,53 @@ The gateway requires strictly increasing sequence numbers per source and fixed d
 ## Tests
 
 Enable this package as testable in the Unity project manifest (`"testables": ["com.rakshas.yukkios"]`) with Unity Test Framework installed and run EditMode tests. For a live smoke test, publish a single record as above and GET the authenticated data-stream observations route. The package does not embed or redistribute Unity.
+
+## Variable Context Fabric simulation inference
+
+After an Overhauled Unity job completes successfully, encode the caller-owned NativeArray<double>
+result into a bounded model-input intent (up to 4096 finite f64 values):
+
+```csharp
+// Only after handle.Complete() and a successful native status:
+byte[] intent = Rakshas.Yukki.SimulationIntent.Encode(
+    "scene-1", 7, Rakshas.Yukki.AcceleratorHint.Gpu, completedValues);
+```
+
+Pass the bytes to a trusted, application-owned YuKKi host using its authorized transport.
+Do not POST inference intents to the telemetry gateway. There is no new unauthenticated
+execution endpoint, implicit GPU/NPU routing, or network operation inside a Unity job.
+
+On the Rust host, use `yukkios::unity_inference`:
+
+1. Authenticate the producer and authorize its model, tenant, task and payload.
+   Parse with `UnityInferenceIntent::parse`. Check type_id and inputs against your model.
+2. Register or derive a context in a host-owned bounded VariableContextRegistry
+   (`register_context` or `derive_context`); supply your own sensitivity mask and
+   parent handle. Never send its local handle back to Unity.
+3. Call `intent.prepare(&registry, handle, &WorkerDirective::inference())`.
+   Bind the policy/profile and fresh eligible candidates on the host. Set
+   TaskProfile.is_inference and estimated_bytes to plan.payload_bytes(). The workload
+   must support the existing broker's CPU fallback; profile.cpu_retry_safe must be true.
+4. Call `plan.submit(UnityInferenceDispatch { client, registry, pool, ledger, admission, priority, timeout_ms })`
+   with a trusted numeric loopback BRK2 LifecycleClient (or trusted local authenticated proxy),
+   host-scoped permit pool and execution ledger. This uses the existing live generation,
+   policy, candidate, backpressure, admission reservation, and broker checks.
+   The broker determines actual backend; a CPU-only decision stays local.
+5. Retain the tracked execution and returned backend, then use
+   `decode_unity_inference_result(&tracked.execution.execution.result)`.
+   The model-specific result is a bounded packed big-endian f64 vector; return it using
+   your authenticated application transport (the original packed bytes can be decoded with
+   `SimulationIntent.DecodeResult(packed, destination)` only after validating/correlating the
+   trusted success envelope). Unknown outcome does not justify a blind retry.
+   Drain terminal ledger entries and remove unused context handles.
+
+A device hint is advisory; it never grants accelerator eligibility. Input metadata is
+not authority. No hardware discovery, NUMA mapping or proof of remote execution is
+inferred from Unity. The transport bridge deliberately leaves model configuration,
+producer authentication, trusted candidate observations, and local CPU execution to
+the host. For real GPU/NPU operations, configure the Overhauled broker's compatible
+backend/model and verify CPU fallback semantics. Generic broker inference is not
+the same operation as Math Fabric Add/Dot.
+
+Run `cargo test --locked --test test_unity_vcf` for contract, fail-closed stale/ineligible
+context, and simulated BRK2 loopback tests. Unity tests cover the same intent fixture.
