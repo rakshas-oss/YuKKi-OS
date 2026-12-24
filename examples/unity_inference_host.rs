@@ -123,9 +123,7 @@ mod native {
             tracked.execution.execution.backend,
             tracked.recorded
         );
-        drop(decode_unity_inference_result(
-            &tracked.execution.execution.result,
-        )?);
+        drop(decode_unity_inference_result(&tracked.execution.execution.result)?);
         std::io::stdout()
             .lock()
             .write_all(&tracked.execution.execution.result)?;
