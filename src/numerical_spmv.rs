@@ -229,8 +229,8 @@ fn decode_response(bytes: &[u8], binding: &RequestBinding) -> Result<Vec<f64>, N
         return Err(NumericalError::Wire);
     }
     let mut values = Vec::with_capacity(binding.rows);
-    for chunk in bytes[HEADER_BYTES + 32..].chunks_exact(8) {
-        let value = f64::from_be_bytes(chunk.try_into().map_err(|_| NumericalError::Wire)?);
+    for &chunk in bytes[HEADER_BYTES + 32..].as_chunks::<8>().0 {
+        let value = f64::from_be_bytes(chunk);
         if !value.is_finite() {
             return Err(NumericalError::Wire);
         }

@@ -88,18 +88,24 @@ mod native {
             }
             let offset_end = 24 + (rows + 1) * 8;
             let column_end = offset_end + nnz * 4;
-            let offsets = bytes[24..offset_end]
-                .chunks_exact(8)
-                .map(|chunk| Ok(u64::from_le_bytes(chunk.try_into()?)))
-                .collect::<Result<Vec<_>, std::array::TryFromSliceError>>()?;
-            let columns = bytes[offset_end..column_end]
-                .chunks_exact(4)
-                .map(|chunk| Ok(u32::from_le_bytes(chunk.try_into()?)))
-                .collect::<Result<Vec<_>, std::array::TryFromSliceError>>()?;
-            let values = bytes[column_end..]
-                .chunks_exact(8)
-                .map(|chunk| Ok(f64::from_le_bytes(chunk.try_into()?)))
-                .collect::<Result<Vec<_>, std::array::TryFromSliceError>>()?;
+            let (offset_chunks, _) = bytes[24..offset_end].as_chunks::<8>();
+            let (column_chunks, _) = bytes[offset_end..column_end].as_chunks::<4>();
+            let (value_chunks, _) = bytes[column_end..].as_chunks::<8>();
+            let offsets = offset_chunks
+                .iter()
+                .copied()
+                .map(u64::from_le_bytes)
+                .collect();
+            let columns = column_chunks
+                .iter()
+                .copied()
+                .map(u32::from_le_bytes)
+                .collect();
+            let values = value_chunks
+                .iter()
+                .copied()
+                .map(f64::from_le_bytes)
+                .collect();
             Ok(Self {
                 rows,
                 offsets,
