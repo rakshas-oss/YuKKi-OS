@@ -36,8 +36,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: rakshas-oss/overhauled
-          # Immutable paired reference worker revision from Overhauled PR #173.
-          ref: 5e2fd3924931812f5bd52981d989809983473ce0
+          # Immutable merged reference worker revision from canonical Overhauled main (PR #173).
+          ref: 7002c1738bc007822d36d6f231cc736a7eeeafac
           path: overhauled-peer
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
