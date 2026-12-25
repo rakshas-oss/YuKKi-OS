@@ -6,6 +6,8 @@ service in Overhauled ([worker PR #173](https://github.com/rakshas-oss/overhaule
 SpMV means sparse matrix-vector multiply; CSR means compressed sparse row;
 Lanczos approximates extremal eigenpairs of a large symmetric matrix.
 
+**Development status (2026-12-25 UTC):** YuKKi-OS [PR #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) is merged into `main` at [`d4f773d5`](https://github.com/rakshas-oss/YuKKi-OS/commit/d4f773d526f49ecf17a776c2a8e224dfac6606d8); its paired Overhauled [PR #173](https://github.com/rakshas-oss/overhauled/pull/173) worker is under review, tested at [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0). Neither published v6.31.0 nor v1.20.0 includes this new transport.
+
 ## What this increment implements
 
 1. **Authenticated numerical wire** — bounded YSP1 binary frames carried inside
@@ -111,6 +113,8 @@ within the stated bounds after reviewing the workload. Do not infer remote
 GPU execution from this CPU reference or an authenticated peer.
 
 ## Verification and limitations
+
+[Paired numerical CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741293065) passed six Rust numerical unit tests and a real two-worker loopback TLS process test (including authentication/identity negative cases and a known eigenpair). [Rustfmt and Clippy](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292635) passed, as did the [separate fixture-to-CPU-eigenpair benchmark](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292611); macOS jobs were cancelled in the broader workflows. These results are correctness/conformance evidence, not physical multi-host, accelerator, production security or measured distributed throughput qualification.
 
 The unit tests exercise stable ordering, shared wire fixture, malformed or
 mismatched responses, false finite worker data, cancellation, deadline, budget

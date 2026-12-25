@@ -536,3 +536,20 @@ Hosted-runner wall-clock values are uploaded for diagnosis only. Correctness,
 source/matrix provenance, exact Chaos tie usage, and bounded solver resource
 limits are gates; no hard throughput threshold is imposed until a stable
 same-host baseline exists.
+
+## Authenticated distributed numerical conformance (post-release)
+
+The [paired numerical workflow](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741293065) is separate from the local
+fixture-to-eigenpair benchmark above ([passing run](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292611)). It builds the
+Rust coordinator and the pinned C++ worker, provisions transient TLS 1.3
+certificates and runs two loopback worker processes to verify a known eigenpair,
+residual rejection, frame/identity rejection and restart/cancellation behavior
+through the relevant unit and live tests.
+
+**Development status (2026-12-25 UTC):** YuKKi-OS [PR #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) is merged into `main` at [`d4f773d5`](https://github.com/rakshas-oss/YuKKi-OS/commit/d4f773d526f49ecf17a776c2a8e224dfac6606d8); its paired Overhauled [PR #173](https://github.com/rakshas-oss/overhauled/pull/173) worker is under review, tested at [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0). Neither published v6.31.0 nor v1.20.0 includes this new transport.
+
+See [setup and limitations](DISTRIBUTED_NUMERICAL_TRANSPORT.md). This is not a
+throughput benchmark. Before publishing performance comparisons, measure
+physical hosts and record CPU/GPU/NPU backend, partitions, network topology,
+matrix identity, repeated end-to-end latency, transferred bytes, memory and
+failure/recovery costs. Do not use local fixture timings as distributed timings.

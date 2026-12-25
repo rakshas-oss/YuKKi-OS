@@ -35,6 +35,14 @@ The Unity UPM package is independently versioned at 0.2.0; it is not a Cargo pac
 
 ## Post-release development scope
 
+**Development status (2026-12-25 UTC):** YuKKi-OS [PR #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) is merged into `main` at [`d4f773d5`](https://github.com/rakshas-oss/YuKKi-OS/commit/d4f773d526f49ecf17a776c2a8e224dfac6606d8); its paired Overhauled [PR #173](https://github.com/rakshas-oss/overhauled/pull/173) worker is under review, tested at [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0). Neither published v6.31.0 nor v1.20.0 includes this new transport.
+
+The reference implementation uses a central coordinator to send full vectors and row-local compressed sparse row (CSR) shards sequentially to mutually authenticated TLS 1.3 CPU workers. It gathers complete rounds, performs global reductions and Lanczos iteration, verifies the final residual against the original matrix locally, and supports cooperative cancellation, absolute deadlines and fresh-attempt restart. It does not remotely preempt admitted CPU work or implement durable checkpoints, reassignment, persistent device-resident shards or peer halo exchange.
+
+[Paired numerical CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741293065) passed six Rust numerical unit tests and a real two-worker loopback TLS process test (including authentication/identity negative cases and a known eigenpair). [Rustfmt and Clippy](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292635) passed, as did the [separate fixture-to-CPU-eigenpair benchmark](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292611); macOS jobs were cancelled in the broader workflows. These results are correctness/conformance evidence, not physical multi-host, accelerator, production security or measured distributed throughput qualification.
+
+See the [distributed numerical transport guide](DISTRIBUTED_NUMERICAL_TRANSPORT.md). The published tag and package versions have not changed.
+
 The [Hypercompiler how-to](HYPERCOMPILER_HOWTO.md) covers explicit use of the
 native VCF modules through Phase 10. Use a pinned, reviewed source revision
 when using these APIs. A context-aware plan, local admission reservation and
@@ -52,12 +60,12 @@ solver execution and exact CPU residual verification. The release records
 optional Qualcomm QNN HTP and Linux Ethos-U85 sparse SpMV adapters, subject to
 their platform and hardware requirements.
 
-The distributed eigensolver core currently validates bounded symmetric jobs,
+The v6.30.0 distributed eigensolver core validates bounded symmetric jobs,
 plans stable weighted CSR row partitions, estimates per-node shard/Krylov
 workspace and performs deterministic scalar collective aggregation. It does
 not yet implement authenticated numerical wire transport, remote SpMV, global
 vector exchange, complete multi-node Lanczos execution, cancellation or
-recovery. Those remain explicit follow-on milestones.
+recovery. The post-release CPU reference described above addresses these at preview scope; durable recovery and physical qualification remain follow-on milestones.
 
 The v6.30.0 release preserves the caller-owned replayable Chaos Scheduler
 contract, default crawler behavior and existing protocol identities. It is
