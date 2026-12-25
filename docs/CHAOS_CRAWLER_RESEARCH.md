@@ -1,10 +1,8 @@
 # Chaos Crawler: distributed data-to-computation research
 
-**Status:** Research and integration plan. This document describes the current
-crawler and numerical foundations, then identifies the work still required to
-connect them into an end-to-end distributed sparse-computation pipeline. It
-does not claim that the complete Chaos Crawler eigensolver pipeline is already
-implemented.
+**Status:** Research and integration plan with an implemented opt-in CPU
+numerical reference. **Development status (2026-12-25 UTC):** YuKKi-OS [PR #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) is merged into `main` at [`d4f773d5`](https://github.com/rakshas-oss/YuKKi-OS/commit/d4f773d526f49ecf17a776c2a8e224dfac6606d8); its paired Overhauled [PR #173](https://github.com/rakshas-oss/overhauled/pull/173) worker is under review, tested at [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0). Neither published v6.31.0 nor v1.20.0 includes this new transport. The full live source-to-result pipeline and
+physical multi-host/heterogeneous hardware qualification remain open.
 
 **Repository boundary:** YuKKi-OS owns crawler policy, data acquisition,
 distributed frontier participation, workload meaning and Chaos Engine
@@ -282,16 +280,14 @@ independent residual verification, a deadline/cancellation fence and a fresh
 attempt restart. No automatic crawler or broker path invokes it. The worker
 is CPU-only, not physical multi-host or heterogeneous accelerator qualification.
 
-The reference implementation and remaining production qualification must cover:
+The reference implements versioned authenticated messages, bounded CSR/vector
+transfer, per-node and aggregate workspace estimates, cancellation/deadline
+fences and whole-attempt restart. Production work must qualify actual process
+and device allocations, remote preemption and teardown, durable checkpoints,
+reassignment and node/device-loss handling. A failed round never publishes
+partial output.
 
-- versioned wire messages and authenticated node/worker identity;
-- bounded CSR shard, vector and intermediate transfer sizes;
-- per-node and cluster-wide admission limits including transport/backend
-  staging allocations;
-- cancellation propagation and bounded teardown;
-- retry rules for pure computation and duplicate-result suppression;
-- node-loss, device-loss and partial-result handling;
-- durable checkpointing only if restart recovery is explicitly implemented.
+[Paired numerical CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741293065) passed six Rust numerical unit tests and a real two-worker loopback TLS process test (including authentication/identity negative cases and a known eigenpair). [Rustfmt and Clippy](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292635) passed, as did the [separate fixture-to-CPU-eigenpair benchmark](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292611); macOS jobs were cancelled in the broader workflows. These results are correctness/conformance evidence, not physical multi-host, accelerator, production security or measured distributed throughput qualification.
 
 Do not reuse crawler URL leases as numerical task leases. A URL lease
 represents permission to fetch a resource; a numerical partition has
@@ -544,7 +540,7 @@ its own correctness and measured benefit.
   `distributed_eigensolver` job validation, stable weighted CSR row planning,
   per-node shard/Krylov workspace estimates, and ordered scalar collective
   rounds with duplicate/non-finite/missing-contribution rejection.
-- **Reference increment:** implement authenticated YSP1 and bounded CSR/vector
+- **Implemented reference increment (#330 / #173):** authenticated YSP1 and bounded CSR/vector
   transfer to a separate Overhauled CPU worker; explicit global vector assembly,
   coordinator-owned Lanczos and independent residual verification.
 - **Reference cancellation/recovery:** absolute deadline, cooperative cancellation,
@@ -617,4 +613,4 @@ Overhauled provides the shared bounded `NpuSpmvExecutor` contract and two vendor
 - **Qualcomm QNN HTP:** the optional Windows ARM64 matrix-specific quantized CSR SpMV adapter is merged. Its graph and QDQ model are generated offline, bound to a matrix fingerprint, and calibrated against representative input vectors. Runtime rejects inputs outside the recorded magnitude envelope and caller tolerances tighter than the measured calibration error. Calibration is empirical, not a worst-case numerical guarantee. Physical Snapdragon HTP validation remains outstanding.
 - **Arm Ethos-U85:** the opt-in Linux DRM `EthosU85SparseSpmvExecutor` implementation was merged in [Overhauled PR #153](https://github.com/rakshas-oss/overhauled/pull/153). It runs a Vela-compiled, matrix-specialized signed-int8 CSR SpMV graph from a `YU85BND1` bundle. A `Y85CSR1` sidecar binds the bundle to the exact canonical CSR matrix and records the target-board calibration error and input magnitude envelope. The PR includes a bounded Vela bundle packer and sidecar generator; these package artifacts and record operator-supplied calibration measurements, but do not compile the Vela graph or perform calibration. The DRM-enabled Linux build and software-side conformance tests pass. Physical U85 execution, Vela graph correctness, calibration quality and performance still require a target board.
 
-A complete opt-in NPU-backed Lanczos solver is implemented in Overhauled [PR #154](https://github.com/rakshas-oss/overhauled/pull/154), currently under review. It repeatedly dispatches matrix-bound CSR SpMV to the selected QNN or Ethos-U85 adapter, while deterministic initialization, FP64 alpha/beta reductions, two-pass reorthogonalization and the projected eigensolve remain on the host. It uses caller-owned bounded workspaces and verifies the final Rayleigh quotient and residual with the CPU FP64 reference before committing the result. Accelerator calibration is not treated as a universal error guarantee. The solver is not yet merged, and it is not a distributed multi-node solver or an automatic crawler-to-eigensolver execution path. Physical U85/HTP graph validation, calibration and performance still require target hardware. See the [Overhauled NPU sparse Lanczos document](https://github.com/rakshas-oss/overhauled/blob/main/docs/NPU_SPARSE_LANCZOS.md) and [Ethos-U85 bundle contract](https://github.com/rakshas-oss/overhauled/blob/main/docs/ETHOSU_U85_BUNDLE.md).
+A complete opt-in NPU-backed Lanczos solver is implemented in Overhauled [PR #154](https://github.com/rakshas-oss/overhauled/pull/154), merged at `5aedd820` (separate from YSP1). It repeatedly dispatches matrix-bound CSR SpMV to the selected QNN or Ethos-U85 adapter, while deterministic initialization, FP64 alpha/beta reductions, two-pass reorthogonalization and the projected eigensolve remain on the host. It uses caller-owned bounded workspaces and verifies the final Rayleigh quotient and residual with the CPU FP64 reference before committing the result. Accelerator calibration is not treated as a universal error guarantee. It is not a distributed multi-node solver or an automatic crawler-to-eigensolver execution path. Physical U85/HTP graph validation, calibration and performance still require target hardware. See the [Overhauled NPU sparse Lanczos document](https://github.com/rakshas-oss/overhauled/blob/main/docs/NPU_SPARSE_LANCZOS.md) and [Ethos-U85 bundle contract](https://github.com/rakshas-oss/overhauled/blob/main/docs/ETHOSU_U85_BUNDLE.md).

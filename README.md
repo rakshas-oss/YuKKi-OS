@@ -35,14 +35,21 @@ sparse eigensolver workloads:
   workload policy; backend execution and exact CPU residual verification
   remain in Overhauled.
 
-This release does not claim a complete distributed Lanczos runtime.
-Authenticated numerical transport, remote SpMV, global vector exchange,
-distributed cancellation and recovery remain follow-on work. Hardware
-qualification is separate from CPU-only CI. Existing protocol identities and
+The v6.30.0 release did not include a complete distributed Lanczos runtime.
+The subsequent opt-in numerical reference is described below. Hardware
+qualification remains separate from CPU-only CI. Existing protocol identities and
 the caller-owned replayable Chaos Scheduler contract remain unchanged.
+
+## Post-release: authenticated distributed numerical execution
+
+**Development status (2026-12-25 UTC):** YuKKi-OS [PR #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) is merged into `main` at [`d4f773d5`](https://github.com/rakshas-oss/YuKKi-OS/commit/d4f773d526f49ecf17a776c2a8e224dfac6606d8); its paired Overhauled [PR #173](https://github.com/rakshas-oss/overhauled/pull/173) worker is under review, tested at [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0). Neither published v6.31.0 nor v1.20.0 includes this new transport.
+
+The reference implementation uses a central coordinator to send full vectors and row-local compressed sparse row (CSR) shards sequentially to mutually authenticated TLS 1.3 CPU workers. It gathers complete rounds, performs global reductions and Lanczos iteration, verifies the final residual against the original matrix locally, and supports cooperative cancellation, absolute deadlines and fresh-attempt restart. It does not remotely preempt admitted CPU work or implement durable checkpoints, reassignment, persistent device-resident shards or peer halo exchange.
+
+See the [setup, limits and verification guide](docs/DISTRIBUTED_NUMERICAL_TRANSPORT.md). [Paired numerical CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741293065) passed six Rust numerical unit tests and a real two-worker loopback TLS process test (including authentication/identity negative cases and a known eigenpair). [Rustfmt and Clippy](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292635) passed, as did the [separate fixture-to-CPU-eigenpair benchmark](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292611); macOS jobs were cancelled in the broader workflows. These results are correctness/conformance evidence, not physical multi-host, accelerator, production security or measured distributed throughput qualification.
 ## Current development: Variable Context Fabric / Hypercompiler workflow
 
-The latest native development source, verified through [Phase 10 merge `ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a) (PR #323), implements VCF Phases 1–10 **after** the published v6.30.0 tag. The root package is now prepared at 6.31.0; these additional APIs should be consumed from a reviewed commit, not assumed present in the v6.30.0 release artifact.
+The native VCF implementation, verified through [Phase 10 merge `ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a) (PR #323), implements VCF Phases 1–10 **after** the published v6.30.0 tag. These APIs are included in published v6.31.0; do not assume they are present in the v6.30.0 release artifact.
 
 - Register bounded variable metadata, masks and generational handles; resolve a live dependency chain.
 - Prepare opt-in context-aware scheduling or BRK2 plans, observe invalidation, and selectively rehydrate affected plans.
@@ -243,9 +250,9 @@ See [crawler fabric](docs/WASM_CRAWLER.md), [worker containment](docs/WASM_WORKE
 The release tag is a source/version reference; it does not mean that prebuilt binaries or every workspace package are published to a registry. Check the relevant package metadata and [package distribution guide](docs/PACKAGING.md) before choosing an installation path. YuKKi-OS is intended for development, validation, and deployment work; obtain an independent security review appropriate to your threat model before production use.
 
 ## Current baseline
-- **Latest published YuKKi-OS release:** v6.30.0 (2026-12-07 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0). The paired broker release is [Overhauled v1.19.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.19.0).
-- **Release assets:** v6.30.0 includes source archives, runtime/browser/guest and benchmark assets, and SHA256SUMS. See the release for available platform archives.
-- **Release metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are 6.31.0. The prior v6.30.0 artifact is unchanged; GitHub publication does not imply crates.io or GHCR publication.
+- **Latest published YuKKi-OS release:** v6.31.0 (2026-12-24 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0). The paired broker release is [Overhauled v1.20.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.20.0).
+- **Release assets:** v6.31.0 includes source archives, runtime/browser/guest and benchmark assets, and SHA256SUMS. See the release for available platform archives.
+- **Release metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are 6.31.0. The post-release numerical transport requires reviewed source; GitHub publication does not imply crates.io or GHCR publication.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
@@ -650,7 +657,7 @@ remain separate capabilities.
 
 ## Current eigensolver implementation boundary
 
-The original coordination work is a deterministic planning and scalar-collective core. The development [YSP1 reference path](docs/DISTRIBUTED_NUMERICAL_TRANSPORT.md) adds authenticated remote CPU shard execution without claiming hardware-qualified multi-node deployment. The crawler-to-sparse adapter prepares a canonical symmetric Gram CSR workload, but it is not automatically invoked by page crawling or submitted to an eigensolver. Overhauled provides optional Qualcomm QNN HTP and Linux Ethos-U85 sparse SpMV adapters. A complete opt-in NPU-backed Lanczos solver is under review in [Overhauled PR #154](https://github.com/rakshas-oss/overhauled/pull/154): it runs SpMV through the selected adapter, keeps FP64 recurrence and reorthogonalization on the host, and verifies the final Ritz residual with the CPU reference. The solver is not yet merged, and physical Ethos-U85/Snapdragon validation remains outstanding. Keep CPU FP64 validation as the numerical correctness authority, preserve Chaos Engine tie-breaking, and report hardware execution only when the selected backend and device telemetry confirm it.
+The original coordination work is a deterministic planning and scalar-collective core. The development [YSP1 reference path](docs/DISTRIBUTED_NUMERICAL_TRANSPORT.md) adds authenticated remote CPU shard execution without claiming hardware-qualified multi-node deployment. The crawler-to-sparse adapter prepares a canonical symmetric Gram CSR workload, but it is not automatically invoked by page crawling or submitted to an eigensolver. Overhauled provides optional Qualcomm QNN HTP and Linux Ethos-U85 sparse SpMV adapters. A complete opt-in NPU-backed Lanczos solver was merged in [Overhauled PR #154](https://github.com/rakshas-oss/overhauled/pull/154): it runs SpMV through the selected adapter, keeps FP64 recurrence and reorthogonalization on the host, and verifies the final Ritz residual with the CPU reference. Physical Ethos-U85/Snapdragon validation remains outstanding; the NPU solver is separate from the CPU-only YSP1 worker. Keep CPU FP64 validation as the numerical correctness authority, preserve Chaos Engine tie-breaking, and report hardware execution only when the selected backend and device telemetry confirm it.
  
 ## Open-science research publication
 

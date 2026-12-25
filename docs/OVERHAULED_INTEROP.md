@@ -35,6 +35,14 @@ in-memory durability boundary. The existing BRK scheduler and CPU/GPU/NPU
 execution path remain separate; page HTML is not automatically submitted to
 the broker.
 
+## Authenticated numerical execution (YSP1; separate from BRK and crawler leases)
+
+**Development status (2026-12-25 UTC):** YuKKi-OS [PR #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) is merged into `main` at [`d4f773d5`](https://github.com/rakshas-oss/YuKKi-OS/commit/d4f773d526f49ecf17a776c2a8e224dfac6606d8); its paired Overhauled [PR #173](https://github.com/rakshas-oss/overhauled/pull/173) worker is under review, tested at [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0). Neither published v6.31.0 nor v1.20.0 includes this new transport.
+
+The reference implementation uses a central coordinator to send full vectors and row-local compressed sparse row (CSR) shards sequentially to mutually authenticated TLS 1.3 CPU workers. It gathers complete rounds, performs global reductions and Lanczos iteration, verifies the final residual against the original matrix locally, and supports cooperative cancellation, absolute deadlines and fresh-attempt restart. It does not remotely preempt admitted CPU work or implement durable checkpoints, reassignment, persistent device-resident shards or peer halo exchange.
+
+Use [the coordinator guide](DISTRIBUTED_NUMERICAL_TRANSPORT.md) and the [pinned worker guide](https://github.com/rakshas-oss/overhauled/blob/5e2fd3924931812f5bd52981d989809983473ce0/docs/NUMERICAL_SPMV_TRANSPORT.md). Numerical worker authorization is distinct from peer-mesh, BRK, WASM handoff and URL frontier authorization. This route carries explicitly validated matrix data, never page bodies or crawler leases. No ordinary BRK wire or caller default changes.
+
 ## Wire stack
 
 ```text
