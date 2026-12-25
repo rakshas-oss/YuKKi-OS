@@ -1,4 +1,4 @@
-# YuKKi-OS v6.32.0 (unreleased candidate)
+# YuKKi-OS v6.32.0
 
 > **Plain-language guide:** New readers can start with the idea that YuKKi-OS coordinates work, Overhauled runs supported computations and Stovecoil records evidence. The glossary explains processor types, memory placement, network formats and the difference between a request and verified execution. See the [glossary of abbreviations and terms](docs/GLOSSARY.md).
 
@@ -6,13 +6,11 @@
 >
 > YuKKi-OS is a Rust platform for coordinating computers, streams of data, and isolated workloads. The control plane decides which work is allowed and where it should go; the host runtime manages that work. Compatible execution backends can be connected when needed.
 
-> **Development candidate:** v6.32.0 adds the opt-in authenticated distributed numerical reference paired with Overhauled v1.21.0. Root Cargo, lockfile and OCI metadata are synchronized; tag/release publication and candidate CI remain separate. See [candidate scope](docs/VERSIONING.md#v6320-candidate-scope).
+> **Latest published YuKKi-OS release:** [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) · Published 2026-12-25 UTC · [source commit `5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b). Adds opt-in authenticated distributed numerical execution. GitHub provides generated source archives. At the 2026-12-25 verification, no manually attached runtime/browser/guest/benchmark archives or SHA256SUMS were listed for v6.32.0. Check the live release asset list before downloading; the previous [v6.31.0 release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) remains available. Crates.io and Open Container Initiative (OCI) registry publication are separate.
 >
-> **Current published release branch:** [`release/v6.31.0`](https://github.com/rakshas-oss/YuKKi-OS/tree/release/v6.31.0) starts at the published tag. Includes Variable Context Fabric (VCF) phases 1–10, Chaos scheduling, ADI tuning and benchmark work, and the opt-in [Unity software development kit (SDK) 0.2.0](integrations/unity/package/README.md). See [release working factors and qualification boundaries](docs/VERSIONING.md#v6310-published-scope).
+> **Release scope:** [working factors and qualification boundaries](docs/VERSIONING.md#v6320-published-scope). Use the immutable tag for reproducible builds. The earlier [release/v6.31.0](https://github.com/rakshas-oss/YuKKi-OS/tree/release/v6.31.0) maintenance branch remains separate.
 >
-> **Latest published YuKKi-OS release:** [v6.31.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) · Published 2026-12-24 UTC. The GitHub Release provides source archives, runtime/browser/guest assets and a checksum list (`SHA256SUMS`) for verifying downloads; crates.io and Open Container Initiative (OCI) registry publication are separate.
->
-> **Paired releases:** [Overhauled v1.20.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.20.0) owns broker execution; [Stovecoil v0.2.0](https://github.com/rakshas-oss/Stovecoil/releases/tag/v0.2.0) consumes evidence independently. Both retain their own release and qualification gates.
+> **Paired releases:** [Overhauled v1.21.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.21.0) owns broker execution; [Stovecoil v0.2.0](https://github.com/rakshas-oss/Stovecoil/releases/tag/v0.2.0) consumes evidence independently. Both retain their own qualification gates.
 >
 > **v6.29.0 published release:** adds authenticated HTTP streaming for length-prefixed YKMC frames and opt-in RTP/UDP delivery for existing subscriptions, with bounded YKRF/1 fragmentation/reassembly and RTCP reporting. Existing stream ownership, egress budgets and wire identities remain in force.
 
@@ -42,9 +40,9 @@ The subsequent opt-in numerical reference is described below. Hardware
 qualification remains separate from CPU-only CI. Existing protocol identities and
 the caller-owned replayable Chaos Scheduler contract remain unchanged.
 
-## v6.32.0 candidate: authenticated distributed numerical execution
+## v6.32.0 published: authenticated distributed numerical execution
 
-**Development status (2026-12-25 UTC):** YuKKi-OS [PR #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) merged at [`d4f773d5`](https://github.com/rakshas-oss/YuKKi-OS/commit/d4f773d526f49ecf17a776c2a8e224dfac6606d8); Overhauled [PR #173](https://github.com/rakshas-oss/overhauled/pull/173) merged at [`7002c173`](https://github.com/rakshas-oss/overhauled/commit/7002c1738bc007822d36d6f231cc736a7eeeafac). The paired numerical reference is included in the proposed v6.32.0 / v1.21.0 source candidates, not the published v6.31.0 / v1.20.0 tags. Earlier paired conformance tested the worker at [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0); the candidate CI pins the merged worker revision.
+**Published release pair (2026-12-25 UTC):** [YuKKi-OS v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) ([`5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b)) and [Overhauled v1.21.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.21.0) ([`d92e3b8ad937`](https://github.com/rakshas-oss/overhauled/commit/d92e3b8ad9372a7c6b69c9fffee837399e2124ea)) include the opt-in YSP1 CPU numerical reference from [YuKKi-OS #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) and [Overhauled #173](https://github.com/rakshas-oss/overhauled/pull/173). Earlier paired conformance tested Overhauled revision [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0); the v6.32.0 workflow pins merged worker revision [`7002c173`](https://github.com/rakshas-oss/overhauled/commit/7002c1738bc007822d36d6f231cc736a7eeeafac). Source publication does not imply full CI or physical multi-host/accelerator qualification.
 
 The reference implementation uses a central coordinator to send full vectors and row-local compressed sparse row (CSR) shards sequentially to mutually authenticated TLS 1.3 CPU workers. It gathers complete rounds, performs global reductions and Lanczos iteration, verifies the final residual against the original matrix locally, and supports cooperative cancellation, absolute deadlines and fresh-attempt restart. It does not remotely preempt admitted CPU work or implement durable checkpoints, reassignment, persistent device-resident shards or peer halo exchange.
 
@@ -167,7 +165,7 @@ and data locality determine whether a distributed or accelerated path is
 actually faster. The existence of a broker backend interface does not imply
 that every eigensolver kernel has a GPU or NPU implementation.
 
-The published initial multi-node coordination core provides bounded symmetric-job validation, stable weighted CSR row planning, per-node shard/Krylov workspace estimates and deterministic scalar collective aggregation. The post-release opt-in [distributed numerical reference preview](docs/DISTRIBUTED_NUMERICAL_TRANSPORT.md) adds authenticated YSP1 numerical transport, Overhauled CPU remote SpMV, full-vector gather, a coordinator-owned Lanczos loop with independent residual verification, cancellation and fresh-attempt restart. Physical multi-host correctness, accelerator execution, production performance and durable recovery are not yet established.
+The published initial multi-node coordination core provides bounded symmetric-job validation, stable weighted CSR row planning, per-node shard/Krylov workspace estimates and deterministic scalar collective aggregation. The published v6.32.0 opt-in [distributed numerical reference preview](docs/DISTRIBUTED_NUMERICAL_TRANSPORT.md) adds authenticated YSP1 numerical transport, Overhauled CPU remote SpMV, full-vector gather, a coordinator-owned Lanczos loop with independent residual verification, cancellation and fresh-attempt restart. Physical multi-host correctness, accelerator execution, production performance and durable recovery are not yet established.
 
 Overhauled also now provides a bounded NpuSpmvExecutor contract and an optional Qualcomm QNN HTP adapter for matrix-specialized quantized CSR SpMV. That adapter accelerates only the sparse matrix/vector product; it does not implement the complete Lanczos recurrence on the NPU. Host FP64 reductions, reorthogonalization, projected eigensolve and final residual validation remain required. No physical Snapdragon HTP validation is claimed. See the [Overhauled NPU sparse Lanczos design](https://github.com/rakshas-oss/overhauled/blob/main/docs/NPU_SPARSE_LANCZOS.md).
 
@@ -252,9 +250,9 @@ See [crawler fabric](docs/WASM_CRAWLER.md), [worker containment](docs/WASM_WORKE
 The release tag is a source/version reference; it does not mean that prebuilt binaries or every workspace package are published to a registry. Check the relevant package metadata and [package distribution guide](docs/PACKAGING.md) before choosing an installation path. YuKKi-OS is intended for development, validation, and deployment work; obtain an independent security review appropriate to your threat model before production use.
 
 ## Current baseline
-- **Latest published YuKKi-OS release:** v6.31.0 (2026-12-24 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0). The paired broker release is [Overhauled v1.20.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.20.0).
-- **Release assets:** v6.31.0 includes source archives, runtime/browser/guest and benchmark assets, and SHA256SUMS. See the release for available platform archives.
-- **Release metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are prepared at 6.32.0. v6.31.0 remains the latest published tag; GitHub publication does not imply crates.io or GHCR publication.
+- **Latest published YuKKi-OS release:** v6.32.0 (2026-12-25 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0). The paired broker release is [Overhauled v1.21.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.21.0).
+- **Release assets:** GitHub provides generated source archives. At the 2026-12-25 verification, no manually attached runtime/browser/guest/benchmark archives or SHA256SUMS were listed for v6.32.0. Check the live release asset list before downloading; the previous [v6.31.0 release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) remains available.
+- **Release metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are 6.32.0 at the published tag; GitHub publication does not imply crates.io or GHCR publication.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.

@@ -2,7 +2,7 @@
 
 > **Plain-language guide:** SDK means software development kit, UPM is Unity Package Manager, and API/ABI are program interfaces. Physical accelerator and Unity Editor qualification remain separate. See the [glossary of abbreviations and terms](../../../docs/GLOSSARY.md).
 
-Included in the published YuKKi-OS v6.31.0 release and inherited by the v6.32.0 candidate. The v6.30.0 release predates this integration; use a pinned published tag or reviewed commit. The Unity package version is independent of the Rust runtime release.
+Included in the published YuKKi-OS v6.32.0 release (introduced in v6.31.0); the SDK version remains 0.2.0. The v6.30.0 release predates this integration; use a pinned published tag or reviewed commit. The Unity package version is independent of the Rust runtime release.
 
 Unity 2022.3+ package providing schema-v1 multivariate telemetry publication to the existing authenticated YuKKi-OS gateway. No Rust build or crawler hot-path changes are needed. It does not grant mesh membership, execute WASM, or change scheduler eligibility.
 
