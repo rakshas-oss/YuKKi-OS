@@ -1,5 +1,7 @@
 # Variable Context Fabric (VCF), Phases 1–10
 
+> **Plain-language guide:** The Variable Context Fabric (VCF) keeps metadata about registered variables and their relationships. It does not independently grant permission or guarantee physical placement. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 VCF is an opt-in native Rust API for metadata about registered runtime variables.
 It does not instrument primitive variable access, store payloads, discover
 hardware or alter the existing scheduler. Explicit adapters can project advisory

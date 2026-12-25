@@ -1,5 +1,7 @@
 # YuKKi-OS — API and ABI Reference
 
+> **Plain-language guide:** API means the agreed way programs request work. ABI means how compiled programs pass information. BRK1/BRK2, WSM1 and YKMC are exact message identifiers, not separate processors. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 The published v6.26.0 release includes Windows/macOS crawler page-memory verification. The published v6.27.0 release adds opt-in local and remote crawler-frontier orchestration, plus worker-local YCE1 execution through `--execute-wasm`. These additions preserve existing YKMC, BRK1/BRK2, NXR1, MED1 and WSM1 wire identities.
 
 The published v6.24.0 release adds the deadline-aware authenticated WASM handoff client. `HandoffCallContext` carries one monotonic deadline and a cloneable cancellation signal across prepare, chunk transfer and activation. `HandoffSender::deploy_with_context` uses `DeadlineAwareHandoffTransport`; transport implementations must apply remaining time to socket operations and stop on cancellation. The legacy `deploy` API remains available but cannot bound a blocking transport. This is a client contract, not a built-in socket transport or hard preemption mechanism. See [execution latency isolation](EXECUTION_LATENCY_ISOLATION.md).

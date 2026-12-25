@@ -1,5 +1,7 @@
 # YuKKi-OS — Architecture
 
+> **Plain-language guide:** The architecture describes how computers coordinate, exchange data and assign work; CPU/GPU/NPU are processors, NUMA describes memory distance, and WASM is WebAssembly. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 ## System identity and scope
 
 YuKKi-OS is a modular distributed systems platform implemented primarily in Rust. It provides an authenticated control-plane mesh and a collection of runtime, isolation, interoperability, and streaming services for coordinating distributed workloads across native and WebAssembly deployment environments.

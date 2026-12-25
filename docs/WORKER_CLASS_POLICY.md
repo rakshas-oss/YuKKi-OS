@@ -1,5 +1,7 @@
 # YuKKi-OS Worker-Class Policy
 
+> **Plain-language guide:** Workers handle different job classes. NUMA is the memory-distance model, and ADI is the existing optional tuning interface rather than a second scheduler. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 YuKKi-OS owns workload classification and scheduling intent. Overhauled owns
 local execution admission, worker-pool selection, CPU/NUMA placement,
 accelerator dispatch, and execution telemetry. This is a cross-repository

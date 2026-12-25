@@ -1,5 +1,7 @@
 # YuKKi-OS — Versioning
 
+> **Plain-language guide:** A release tag identifies one exact source version. CI is automated build/test checking; publication and device qualification are independent. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 ## Release state
 
 - **Latest published GitHub release:** [v6.31.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) (published 2026-12-24); includes source archives, 13 runtime/browser/guest/benchmark archives and SHA256SUMS.

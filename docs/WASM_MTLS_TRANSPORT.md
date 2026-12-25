@@ -1,5 +1,7 @@
 # YuKKi-OS native mTLS WASM handoff transport
 
+> **Plain-language guide:** Mutual Transport Layer Security (mTLS) authenticates both connection endpoints. Artifact publisher trust and execution authorization remain separate. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 ## Status and ownership
 
 YuKKi-OS now provides a native, domain-scoped TLS 1.3 client adapter in

@@ -1,5 +1,7 @@
 # Benchmarking YuKKi-OS
 
+> **Plain-language guide:** A benchmark is a measurement under defined conditions. ops/s means operations per second; p95 and p99 describe slow-tail latency, not absolute worst-case timing. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 This guide covers the native Criterion suites, browser-WASM measurement
 runner, and the caller-owned Chaos Scheduler microbenchmark included in the
 published v6.28.0 release. Benchmark inputs are fixture-driven: source datasets

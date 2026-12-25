@@ -1,5 +1,7 @@
 # YuKKi-OS WASM Crawler Fabric
 
+> **Plain-language guide:** WebAssembly (WASM) is portable program code. HTTP retrieves web data; DNS finds addresses; the native host, not the guest, owns network decisions. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 ## Scope
 
 The crawler is an opt-in native CLI and library. YuKKi-OS owns URL discovery,

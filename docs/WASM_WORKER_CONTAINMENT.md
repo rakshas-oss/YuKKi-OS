@@ -1,5 +1,7 @@
 # Supervised WASM worker containment
 
+> **Plain-language guide:** A supervised worker is an isolated program. WASM is WebAssembly, IPC is communication between processes, and OS refers to the operating system applying containment. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 ## Scope and construction
 
 YuKKi-OS keeps the network-capable control plane, crawler fetcher and stream gateway in the host process. The optional WasmWorkerSupervisor executes one staged core-Wasm module in a fresh worker process and exchanges bounded input/output through the YKSW worker protocol. The worker is intentionally not given network access: crawler fetches happen in the host under existing domain allowlist, DNS pinning, redirect refusal, robots, pacing, timeout and byte-budget controls.

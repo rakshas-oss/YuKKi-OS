@@ -1,5 +1,7 @@
 # YuKKi-OS ↔ Overhauled broker interoperability
 
+> **Plain-language guide:** Interoperability means two separately versioned programs understand the same messages. BRK1/BRK2 are broker message formats; WSM1 is a WebAssembly work/lifecycle format. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 This document describes the current cross-repository contract between the YuKKi-OS Rust client and the Overhauled C++ broker. Overhauled is authoritative for broker execution behavior and its protocol documentation; YuKKi-OS documents the matching client path. The repositories are independently built and have no source dependency on each other.
 
 ## Responsibility boundary
