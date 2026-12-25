@@ -1,0 +1,60 @@
+name: Authenticated Distributed Numerical Lanczos
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/numerical_spmv.rs'
+      - 'src/distributed_eigensolver.rs'
+      - 'src/symmetric_eigen.rs'
+      - 'src/lib.rs'
+      - 'examples/distributed_lanczos.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/numerical-spmv-interop.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/numerical_spmv.rs'
+      - 'src/distributed_eigensolver.rs'
+      - 'src/symmetric_eigen.rs'
+      - 'src/lib.rs'
+      - 'examples/distributed_lanczos.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/numerical-spmv-interop.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  numerical-interop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: rakshas-oss/overhauled
+          # Immutable paired reference worker revision from Overhauled PR #173.
+          ref: c1b38f2bb16c2364170201cc5b2ed46b74cc5937
+          path: overhauled-peer
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: 1.98.1
+      - name: Install C++ TLS prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libboost-dev libssl-dev
+      - name: Run Rust numerical unit and cancellation tests
+        run: cargo test --locked --lib numerical_spmv
+      - name: Build real coordinator and paired reference worker
+        run: |
+          cargo build --locked --example distributed_lanczos
+          cmake -S overhauled-peer -B peer-build -DENABLE_NUMERICAL_SPMV_HTTP=ON -DENABLE_CUDA=OFF -DBUILD_BROKER=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build peer-build --target numerical_spmv_httpd numerical_spmv_wire_test --parallel 2
+      - name: Run two authenticated worker processes and verify eigenpair
+        run: |
+          ctest --test-dir peer-build --output-on-failure -R '^numerical_spmv_wire_test$'
+          python3 overhauled-peer/tests/numerical_spmv_live_test.py peer-build/numerical_spmv_httpd --coordinator target/debug/examples/distributed_lanczos

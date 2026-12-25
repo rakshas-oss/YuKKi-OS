@@ -33,6 +33,8 @@ pub mod crawler_sparse;
 pub mod crawler_wasm;
 pub mod distributed_eigensolver;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod numerical_spmv;
+#[cfg(not(target_arch = "wasm32"))]
 pub use crawler_fabric::{
     CrawlFabricConfig, CrawlFabricError, CrawlFabricSnapshot, CrawlFrontierApi, CrawlLease,
     CrawlerFabric,
