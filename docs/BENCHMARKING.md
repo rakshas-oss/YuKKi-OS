@@ -546,7 +546,7 @@ certificates and runs two loopback worker processes to verify a known eigenpair,
 residual rejection, frame/identity rejection and restart/cancellation behavior
 through the relevant unit and live tests.
 
-**Development status (2026-12-25 UTC):** YuKKi-OS [PR #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) is merged into `main` at [`d4f773d5`](https://github.com/rakshas-oss/YuKKi-OS/commit/d4f773d526f49ecf17a776c2a8e224dfac6606d8); its paired Overhauled [PR #173](https://github.com/rakshas-oss/overhauled/pull/173) worker is under review, tested at [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0). Neither published v6.31.0 nor v1.20.0 includes this new transport.
+**Development status (2026-12-25 UTC):** YuKKi-OS [PR #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) merged at [`d4f773d5`](https://github.com/rakshas-oss/YuKKi-OS/commit/d4f773d526f49ecf17a776c2a8e224dfac6606d8); Overhauled [PR #173](https://github.com/rakshas-oss/overhauled/pull/173) merged at [`7002c173`](https://github.com/rakshas-oss/overhauled/commit/7002c1738bc007822d36d6f231cc736a7eeeafac). The paired numerical reference is included in the proposed v6.32.0 / v1.21.0 source candidates, not the published v6.31.0 / v1.20.0 tags. Earlier paired conformance tested the worker at [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0); the candidate CI pins the merged worker revision.
 
 See [setup and limitations](DISTRIBUTED_NUMERICAL_TRANSPORT.md). This is not a
 throughput benchmark. Before publishing performance comparisons, measure

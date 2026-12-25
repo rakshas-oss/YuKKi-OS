@@ -1,6 +1,6 @@
 # YuKKi-OS package distribution
 
-> **Release line:** [v6.30.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0) is the latest published GitHub Release (2026-12-07). Root Cargo, Cargo.lock and OCI metadata are prepared at 6.31.0 for the VCF and Unity integration candidate. The v6.31.0 tag/release, crates.io upload and GHCR publication remain separate; browser-WASM and WASI guest packages remain independently versioned and are not generic crates.io packages.
+> **Release line:** [v6.31.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) is the latest published GitHub Release (2026-12-24). Root Cargo, Cargo.lock and OCI metadata are prepared at 6.32.0 for the authenticated numerical reference candidate. The v6.32.0 tag/release, crates.io upload and GHCR publication remain separate; browser-WASM and WASI guest packages remain independently versioned and are not generic crates.io packages.
 
 ## Primary Rust package: crates.io
 
@@ -12,10 +12,10 @@ not as generic host crates.
 
 ### Consumer commands
 
-The v6.30.0 GitHub Release provides source archives and runtime/browser/guest/benchmark assets with SHA256SUMS. Until v6.31.0 is tagged, install from the latest published source tag:
+The v6.31.0 GitHub Release provides source archives and runtime/browser/guest/benchmark assets with SHA256SUMS. Until v6.32.0 is tagged, install from the latest published source tag:
 
 ```sh
-cargo install --git https://github.com/rakshas-oss/YuKKi-OS --tag v6.30.0 \
+cargo install --git https://github.com/rakshas-oss/YuKKi-OS --tag v6.31.0 \
   --locked --bin yukki_core_node
 ```
 
@@ -23,11 +23,11 @@ If the desired version is not available on crates.io, depend on the published so
 
 ```toml
 [dependencies]
-yukkios = { git = "https://github.com/rakshas-oss/YuKKi-OS", tag = "v6.30.0" }
+yukkios = { git = "https://github.com/rakshas-oss/YuKKi-OS", tag = "v6.31.0" }
 ```
 
 After crates.io accepts the first upload, consumers can use a registry
-dependency such as `yukkios = "6.30.0"`. Do not use that form before the
+dependency such as `yukkios = "6.31.0"`. Do not use that form before the
 version is visible in crates.io. Cargo's platform and native build
 prerequisites still apply. The optional `native-crypto` feature links system
 mbed TLS libraries; it is not enabled by default.
@@ -49,7 +49,7 @@ and that the crates.io package identity belongs to this repository and the
 version is unused. It then runs a locked `cargo package` before publishing.
 After the first publication, configure the crates.io Trusted Publisher and
 subsequent runs may select `auth_method=trusted` to use short-lived OIDC
-credentials. The v6.30.0 GitHub Release is published; crates.io upload remains a separate, explicitly dispatched action and must pass the workflow's publication checks. Do not add the token to a workflow file or commit it.
+credentials. The v6.31.0 GitHub Release is published; crates.io upload remains a separate, explicitly dispatched action and must pass the workflow's publication checks. Do not add the token to a workflow file or commit it.
 
 After the initial crate exists, configure a GitHub Actions trusted publisher in
 the crates.io crate settings:
@@ -68,11 +68,11 @@ Never publish a version that is already present.
 ## Native and WebAssembly release artifacts
 
 GitHub Release assets are release-specific and must be verified rather than
-assumed. The published v6.30.0 release has native, browser-WASM, WASI, browser/benchmark assets and SHA256SUMS. Verify the checksum for the appropriate asset or build from the published source tag. These artifacts are not generic Cargo crates.
+assumed. The published v6.31.0 release has native, browser-WASM, WASI, browser/benchmark assets and SHA256SUMS. Verify the checksum for the appropriate asset or build from the published source tag. These artifacts are not generic Cargo crates.
 
 ## Unity Package Manager (preview)
 
-`com.rakshas.yukkios` 0.2.0 is an independently versioned, source-only Unity package. Import the [package](../integrations/unity/package/README.md) from a reviewed commit; the v6.30.0 release predates this integration. No Unity registry or binary package publication is implied.
+`com.rakshas.yukkios` 0.2.0 is an independently versioned, source-only Unity package. Import the [package](../integrations/unity/package/README.md) from a reviewed commit; it is included in published v6.31.0. No Unity registry or binary package publication is implied.
 
 ## OCI images
 
