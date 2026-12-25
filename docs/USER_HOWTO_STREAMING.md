@@ -1,3 +1,5 @@
+> **Plain-language guide:** Streaming sends data in pieces over time. RTP carries time-sensitive packets, RTCP reports on delivery, and YKMC identifies a media-chunk format. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 `YUKKI_BROKER_REQUEST_TIMEOUT_MS` (default 5000),
 `YUKKI_BROKER_MAX_FRAME_BYTES` (default 65536), and
 `YUKKI_BROKER_TRANSPORT_SECURITY` (`plaintext-boundary` by default, or

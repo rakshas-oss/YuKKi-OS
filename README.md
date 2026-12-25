@@ -1,18 +1,20 @@
 # YuKKi-OS v6.31.0
 
+> **Plain-language guide:** New readers can start with the idea that YuKKi-OS coordinates work, Overhauled runs supported computations and Stovecoil records evidence. The glossary explains processor types, memory placement, network formats and the difference between a request and verified execution. See the [glossary of abbreviations and terms](docs/GLOSSARY.md).
+
 > **Coordinate the system. Connect the workload. Keep execution flexible.**
 >
-> YuKKi-OS is a Rust platform for coordinating peers, streams, and sandboxed workloads. It supplies the control-plane and host-runtime pieces; compatible execution backends can be connected when a workload needs them.
+> YuKKi-OS is a Rust platform for coordinating computers, streams of data, and isolated workloads. The control plane decides which work is allowed and where it should go; the host runtime manages that work. Compatible execution backends can be connected when needed.
 
-> **Current release branch:** [`release/v6.31.0`](https://github.com/rakshas-oss/YuKKi-OS/tree/release/v6.31.0) starts at the published tag. Includes VCF Phases 1–10, Chaos/ADI and benchmark work, and the opt-in [Unity SDK 0.2.0](integrations/unity/package/README.md). See [release working factors and qualification boundaries](docs/VERSIONING.md#v6310-published-scope).
+> **Current release branch:** [`release/v6.31.0`](https://github.com/rakshas-oss/YuKKi-OS/tree/release/v6.31.0) starts at the published tag. Includes Variable Context Fabric (VCF) phases 1–10, Chaos scheduling, ADI tuning and benchmark work, and the opt-in [Unity software development kit (SDK) 0.2.0](integrations/unity/package/README.md). See [release working factors and qualification boundaries](docs/VERSIONING.md#v6310-published-scope).
 >
-> **Latest published YuKKi-OS release:** [v6.31.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) · Published 2026-12-24 UTC. The GitHub Release provides source archives, runtime/browser/guest assets and a SHA256SUMS file; crates.io and OCI registry publication are separate.
+> **Latest published YuKKi-OS release:** [v6.31.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) · Published 2026-12-24 UTC. The GitHub Release provides source archives, runtime/browser/guest assets and a checksum list (`SHA256SUMS`) for verifying downloads; crates.io and Open Container Initiative (OCI) registry publication are separate.
 >
 > **Paired releases:** [Overhauled v1.20.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.20.0) owns broker execution; [Stovecoil v0.2.0](https://github.com/rakshas-oss/Stovecoil/releases/tag/v0.2.0) consumes evidence independently. Both retain their own release and qualification gates.
 >
 > **v6.29.0 published release:** adds authenticated HTTP streaming for length-prefixed YKMC frames and opt-in RTP/UDP delivery for existing subscriptions, with bounded YKRF/1 fragmentation/reassembly and RTCP reporting. Existing stream ownership, egress budgets and wire identities remain in force.
 
-YuKKi-OS brings together authenticated peer networking, workload coordination, bounded stream processing, WebAssembly execution, spatial and multivariate data paths, and interoperability with the separate [Overhauled](https://github.com/rakshas-oss/overhauled) broker. It is a distributed systems platform—not just an MPMC microkernel.
+YuKKi-OS brings together authenticated peer networking, workload coordination, bounded stream processing, WebAssembly execution, spatial and multivariate data paths, and interoperability with the separate [Overhauled](https://github.com/rakshas-oss/overhauled) broker. It is a distributed systems platform, not just a multiple-producer, multiple-consumer (MPMC) microkernel. MPMC means several callers can add work and several workers can take it.
 
 > **Ecosystem efficiency · simulation:** The Overhauled NVLink-aware broker benchmark reached **87.3 ops/s** vs **58.4 ops/s** for round-robin (**+49.5% throughput**). At equal average system power, that models **33.1% less energy per operation**. This is workload-specific simulation, not measured whole-system OPEX or electricity savings; see [benchmark details](https://github.com/rakshas-oss/overhauled#throughput-and-energy-efficiency-model).
 

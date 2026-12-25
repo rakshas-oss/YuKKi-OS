@@ -1,5 +1,7 @@
 # YuKKi-OS crawler systems: boundaries and interoperability
 
+> **Plain-language guide:** The three crawlers have separate jobs: NUMA-aware placement, HTTP/WASM web acquisition, and Chaos Crawler structured numerical research. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 **Status:** Architecture guidance for the current YuKKi-OS and Overhauled ecosystem. This document distinguishes three crawler systems that may share infrastructure but must not be collapsed into one crawler, scheduler, worker lifecycle, or data path.
 
 **Normative rule:** subsystem ownership and existing contracts take precedence over convenience. A shared library, runtime, broker, queue primitive, or telemetry format does not make two crawler systems interchangeable.

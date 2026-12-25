@@ -1,5 +1,7 @@
 # YuKKi Browser Runtime
 
+> **Plain-language guide:** The browser uses an engine to display a page. UI is the user interface, HTTP/HTTPS are web connections, and WebAssembly is a portable program format. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 ## Purpose
 
 The existing `browser-wasm` application is a responsive gateway workspace for authenticated YuKKi streams and local spatiotemporal tools. It is not an HTML browser engine. This document describes the separate native runtime that adds a real page-rendering surface without replacing the WASM workspace.

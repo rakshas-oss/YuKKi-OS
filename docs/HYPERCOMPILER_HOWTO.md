@@ -1,5 +1,7 @@
 # Hypercompiler how-to: context-aware function orchestration
 
+> **Plain-language guide:** Hypercompiler is the name of an explicit orchestration pattern, not a new language compiler. VCF tracks context, and the broker/API accepts explicitly prepared work. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 **Source baseline:** YuKKi-OS `main` at [`ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a), including [Variable Context Fabric (VCF) Phase 10, PR #323](https://github.com/rakshas-oss/YuKKi-OS/pull/323). These APIs are included in the v6.31.0 untagged candidate, not the published v6.30.0 tag.
 
 In this guide, **Hypercompiler** names an application-level orchestration pattern: describe a function's runtime context, resolve its dependencies, construct a plan, admit and execute it, and record the result. It is not a shipped binary, Rust module, language compiler, JIT, automatic variable tracker, or new wire protocol. The application explicitly composes existing native Rust functions; Wasmtime performs actual compilation of supported Wasm modules only through the separate composition/runtime APIs.

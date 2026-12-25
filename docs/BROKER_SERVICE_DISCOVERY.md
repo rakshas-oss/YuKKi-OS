@@ -1,5 +1,7 @@
 # Overhauled broker service discovery
 
+> **Plain-language guide:** Discovery helps locate a candidate service; it is not authorization or proof of available hardware. TCP is a reliable byte stream, and mTLS means both peers authenticate. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 YuKKi-OS can advertise an Overhauled broker endpoint through its existing
 authenticated peer mesh. This is a bounded, lease-based gossip registry; it is
 not a Kademlia/XOR-routing DHT and does not change the mesh's bootstrap topology.

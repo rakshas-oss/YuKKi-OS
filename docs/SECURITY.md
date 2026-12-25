@@ -1,5 +1,7 @@
 # YuKKi-OS v6.24.0 — Security Notes
 
+> **Plain-language guide:** TLS protects transport, PSK is a pre-shared secret, and CORS is a browser access rule. The appropriate authorization checks are still needed. See the [glossary of abbreviations and terms](GLOSSARY.md).
+
 > Published v6.24.0 baseline (2026-12-01). Research/demo software; do not expose directly to untrusted networks without the deployment controls described here.
 
 ## Cryptographic baseline
