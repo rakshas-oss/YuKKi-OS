@@ -1,14 +1,14 @@
-# YuKKi-OS v6.31.0 (unreleased candidate)
+# YuKKi-OS v6.31.0
 
 > **Coordinate the system. Connect the workload. Keep execution flexible.**
 >
 > YuKKi-OS is a Rust platform for coordinating peers, streams, and sandboxed workloads. It supplies the control-plane and host-runtime pieces; compatible execution backends can be connected when a workload needs them.
 
-> **Development candidate:** v6.31.0 · Not tagged or published. Includes VCF Phases 1–10, the post-release Chaos/ADI and benchmark work, and the opt-in [Unity SDK 0.2.0](integrations/unity/package/README.md). Paired development candidates: Overhauled v1.20.0 and Stovecoil v0.2.0; their published releases remain independent.
+> **Current release branch:** [`release/v6.31.0`](https://github.com/rakshas-oss/YuKKi-OS/tree/release/v6.31.0) starts at the published tag. Includes VCF Phases 1–10, Chaos/ADI and benchmark work, and the opt-in [Unity SDK 0.2.0](integrations/unity/package/README.md). See [release working factors and qualification boundaries](docs/VERSIONING.md#v6310-published-scope).
 >
-> **Latest published YuKKi-OS release:** [v6.30.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0) · Published 2026-12-07 UTC. The GitHub Release provides source archives, runtime/browser/guest assets and a SHA256SUMS file; crates.io and OCI registry publication are separate.
+> **Latest published YuKKi-OS release:** [v6.31.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) · Published 2026-12-24 UTC. The GitHub Release provides source archives, runtime/browser/guest assets and a SHA256SUMS file; crates.io and OCI registry publication are separate.
 >
-> **Paired broker release:** [Overhauled v1.19.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.19.0) · Published 2026-12-07 UTC. Both repositories retain the `crawl-fabric/1` integration; Overhauled v1.19.0 adds multi-GPU/NPU sparse-eigensolver execution while retaining its earlier Math Fabric and media capabilities.
+> **Paired releases:** [Overhauled v1.20.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.20.0) owns broker execution; [Stovecoil v0.2.0](https://github.com/rakshas-oss/Stovecoil/releases/tag/v0.2.0) consumes evidence independently. Both retain their own release and qualification gates.
 >
 > **v6.29.0 published release:** adds authenticated HTTP streaming for length-prefixed YKMC frames and opt-in RTP/UDP delivery for existing subscriptions, with bounded YKRF/1 fragmentation/reassembly and RTCP reporting. Existing stream ownership, egress budgets and wire identities remain in force.
 
@@ -243,7 +243,7 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 ## Current baseline
 - **Latest published YuKKi-OS release:** v6.30.0 (2026-12-07 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0). The paired broker release is [Overhauled v1.19.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.19.0).
 - **Release assets:** v6.30.0 includes source archives, runtime/browser/guest and benchmark assets, and SHA256SUMS. See the release for available platform archives.
-- **Candidate metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are 6.31.0. The published v6.30.0 artifact is unchanged; neither the candidate number nor a GitHub release implies crates.io or GHCR publication.
+- **Release metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are 6.31.0. The prior v6.30.0 artifact is unchanged; GitHub publication does not imply crates.io or GHCR publication.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
