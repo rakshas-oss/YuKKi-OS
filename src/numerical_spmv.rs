@@ -26,12 +26,11 @@ use crate::symmetric_eigen::{symmetric_eigen_decomposition_with_options, EigenEr
 pub const MAX_NUMERICAL_ROWS: usize = 4096;
 pub const MAX_NUMERICAL_NONZEROS: usize = 1_000_000;
 pub const MAX_NUMERICAL_ITERATIONS: usize = 64;
-pub const MAX_NUMERICAL_REQUEST_BYTES: usize =
-    HEADER_BYTES + (MAX_NUMERICAL_ROWS + 1) * 4
-        + MAX_NUMERICAL_NONZEROS * 12
-        + MAX_NUMERICAL_ROWS * 8;
-pub const MAX_NUMERICAL_RESPONSE_BYTES: usize =
-    HEADER_BYTES + 32 + MAX_NUMERICAL_ROWS * 8;
+pub const MAX_NUMERICAL_REQUEST_BYTES: usize = HEADER_BYTES
+    + (MAX_NUMERICAL_ROWS + 1) * 4
+    + MAX_NUMERICAL_NONZEROS * 12
+    + MAX_NUMERICAL_ROWS * 8;
+pub const MAX_NUMERICAL_RESPONSE_BYTES: usize = HEADER_BYTES + 32 + MAX_NUMERICAL_ROWS * 8;
 pub const MAX_COORDINATOR_WORKSPACE_BYTES: u64 = 128 * 1024 * 1024;
 pub const MAX_NUMERICAL_TIMEOUT: Duration = Duration::from_secs(600);
 const HEADER_BYTES: usize = 80;
@@ -93,7 +92,9 @@ impl NumericalCsr<'_> {
             let columns = &self.column_indices[start..end];
             if columns.windows(2).any(|pair| pair[0] >= pair[1])
                 || columns.iter().any(|&column| column as usize >= self.rows)
-                || self.values[start..end].iter().any(|value| !value.is_finite())
+                || self.values[start..end]
+                    .iter()
+                    .any(|value| !value.is_finite())
             {
                 return Err(NumericalError::InvalidMatrix);
             }
@@ -304,7 +305,10 @@ impl MtlsNumericalTransport {
                 return Err(NumericalError::InvalidConfiguration);
             }
             endpoint.set_path(PATH);
-            if workers.values().any(|worker: &WorkerClient| worker.endpoint == endpoint) {
+            if workers
+                .values()
+                .any(|worker: &WorkerClient| worker.endpoint == endpoint)
+            {
                 return Err(NumericalError::InvalidConfiguration);
             }
             let identity = Identity::from_pem(config.client_identity_pem)
@@ -369,8 +373,7 @@ impl NumericalTransport for MtlsNumericalTransport {
             return Err(NumericalError::Transport);
         }
         let declared = response.content_length().ok_or(NumericalError::Wire)?;
-        if !((HEADER_BYTES + 32) as u64..=MAX_NUMERICAL_RESPONSE_BYTES as u64).contains(&declared)
-        {
+        if !((HEADER_BYTES + 32) as u64..=MAX_NUMERICAL_RESPONSE_BYTES as u64).contains(&declared) {
             return Err(NumericalError::Wire);
         }
         let declared = declared as usize;
@@ -439,8 +442,8 @@ fn check_budget(
         let response = (HEADER_BYTES + 32 + rows * 8) as u64;
         // Explicit accounting for frame copies, decoded CSR, full input and
         // output vectors, in addition to the existing planner's reservations.
-        let transient = 2 * (request + response)
-            + ((rows + 1) * 8 + nnz * 12 + (plan.rows + rows) * 8) as u64;
+        let transient =
+            2 * (request + response) + ((rows + 1) * 8 + nnz * 12 + (plan.rows + rows) * 8) as u64;
         let reserved = partition
             .workspace_bytes
             .checked_add(transient)
@@ -461,11 +464,8 @@ fn check_budget(
     let rows = plan.rows as u64;
     // The coordinator owns the full Krylov basis and temporary/global vectors;
     // only one partition request is in flight at a time.
-    let coordinator = rows * steps * 8
-        + rows * 12 * 8
-        + steps * steps * 8 * 8
-        + largest_transfer
-        + 64 * 1024;
+    let coordinator =
+        rows * steps * 8 + rows * 12 * 8 + steps * steps * 8 * 8 + largest_transfer + 64 * 1024;
     if coordinator > options.max_coordinator_workspace_bytes
         || coordinator > MAX_COORDINATOR_WORKSPACE_BYTES
         || worker_total
@@ -534,7 +534,9 @@ fn norm(values: &[f64]) -> Result<f64, NumericalError> {
     if values.iter().any(|value| !value.is_finite()) {
         return Err(NumericalError::Numerical);
     }
-    let norm = values.iter().fold(0.0_f64, |total, &value| total.hypot(value));
+    let norm = values
+        .iter()
+        .fold(0.0_f64, |total, &value| total.hypot(value));
     if norm.is_finite() {
         Ok(norm)
     } else {
@@ -618,7 +620,10 @@ pub async fn solve_distributed_lanczos<T: NumericalTransport>(
     job.validate()?;
     check_stop(cancellation, deadline)?;
     let digest = matrix.digest()?;
-    if !job.matrix_digest_sha256.eq_ignore_ascii_case(&matrix_digest_hex(&digest)) {
+    if !job
+        .matrix_digest_sha256
+        .eq_ignore_ascii_case(&matrix_digest_hex(&digest))
+    {
         return Err(NumericalError::InvalidMatrix);
     }
     let plan = PartitionPlan::build(job, matrix.row_offsets, offers)?;
@@ -704,9 +709,7 @@ pub async fn solve_distributed_lanczos<T: NumericalTransport>(
     }
     normalize(&mut eigenvector)?;
     let residual_norm = verify_residual(matrix, &eigenvector, eigenvalue, cancellation, deadline)?;
-    if !eigenvalue.is_finite()
-        || residual_norm > job.tolerance * eigenvalue.abs().max(1.0)
-    {
+    if !eigenvalue.is_finite() || residual_norm > job.tolerance * eigenvalue.abs().max(1.0) {
         return Err(NumericalError::NotConverged);
     }
     check_stop(cancellation, deadline)?;
@@ -1001,9 +1004,15 @@ mod tests {
             nonzero_end: 3,
             workspace_bytes: 0,
         };
-        let (request, binding) =
-            encode_request(data, &partition, [0x11; 16], [0x22; 32], 3, &[4.0, 5.0, 6.0])
-                .unwrap();
+        let (request, binding) = encode_request(
+            data,
+            &partition,
+            [0x11; 16],
+            [0x22; 32],
+            3,
+            &[4.0, 5.0, 6.0],
+        )
+        .unwrap();
         assert_eq!(
             matrix_digest_hex(&binding.digest),
             "f500e66fb893d2ab1ec94c5af5ff3bd6de119357b12e694fcf4276b107239124"
@@ -1012,7 +1021,10 @@ mod tests {
         response.extend_from_slice(&Sha256::digest(&request));
         response.extend_from_slice(&2.0_f64.to_be_bytes());
         response.extend_from_slice(&15.0_f64.to_be_bytes());
-        assert_eq!(decode_response(&response, &binding).unwrap(), vec![2.0, 15.0]);
+        assert_eq!(
+            decode_response(&response, &binding).unwrap(),
+            vec![2.0, 15.0]
+        );
         response.push(0);
         assert!(matches!(
             decode_response(&response, &binding),

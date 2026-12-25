@@ -15,7 +15,7 @@ Lanczos approximates extremal eigenpairs of a large symmetric matrix.
    redirects or automatic discovery. Requests echo an attempt UUID, canonical
    YCSR1 matrix digest, round, partition, offsets and sizes; responses include
    a SHA-256 digest of the exact request. Protocol details are in the paired
-   [Overhauled worker guide](https://github.com/rakshas-oss/overhauled/blob/c1b38f2bb16c2364170201cc5b2ed46b74cc5937/docs/NUMERICAL_SPMV_TRANSPORT.md).
+   [Overhauled worker guide](https://github.com/rakshas-oss/overhauled/blob/5e2fd3924931812f5bd52981d989809983473ce0/docs/NUMERICAL_SPMV_TRANSPORT.md).
 2. **Remote SpMV** — Overhauled CPU reference executes each row-local shard.
    YuKKi-OS is the coordinator, not a replacement for Overhauled's accelerator
    execution. The server is stateless; it receives the bounded CSR shard and

@@ -37,7 +37,7 @@ jobs:
         with:
           repository: rakshas-oss/overhauled
           # Immutable paired reference worker revision from Overhauled PR #173.
-          ref: c1b38f2bb16c2364170201cc5b2ed46b74cc5937
+          ref: 5e2fd3924931812f5bd52981d989809983473ce0
           path: overhauled-peer
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca

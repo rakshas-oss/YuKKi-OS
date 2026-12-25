@@ -22,8 +22,7 @@ mod native {
     };
     use zeroize::Zeroizing;
 
-    const MAX_MATRIX_BYTES: usize =
-        24 + (MAX_NUMERICAL_ROWS + 1) * 8 + MAX_NUMERICAL_NONZEROS * 12;
+    const MAX_MATRIX_BYTES: usize = 24 + (MAX_NUMERICAL_ROWS + 1) * 8 + MAX_NUMERICAL_NONZEROS * 12;
     const MAX_CONFIG_BYTES: usize = 256 * 1024;
     const MAX_PEM_BYTES: usize = 128 * 1024;
 
