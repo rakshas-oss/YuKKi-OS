@@ -2,7 +2,7 @@
 
 > **Plain-language guide:** Hypercompiler is the name of an explicit orchestration pattern, not a new language compiler. VCF tracks context, and the broker/API accepts explicitly prepared work. See the [glossary of abbreviations and terms](GLOSSARY.md).
 
-**Source baseline:** YuKKi-OS `main` at [`ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a), including [Variable Context Fabric (VCF) Phase 10, PR #323](https://github.com/rakshas-oss/YuKKi-OS/pull/323). These APIs are included in published v6.31.0 and inherited by the v6.32.0 candidate; they are not in v6.30.0.
+**Source baseline:** YuKKi-OS `main` at [`ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a), including [Variable Context Fabric (VCF) Phase 10, PR #323](https://github.com/rakshas-oss/YuKKi-OS/pull/323). These APIs are included in published v6.31.0 and v6.32.0; they are not in v6.30.0.
 
 In this guide, **Hypercompiler** names an application-level orchestration pattern: describe a function's runtime context, resolve its dependencies, construct a plan, admit and execute it, and record the result. It is not a shipped binary, Rust module, language compiler, JIT, automatic variable tracker, or new wire protocol. The application explicitly composes existing native Rust functions; Wasmtime performs actual compilation of supported Wasm modules only through the separate composition/runtime APIs.
 
@@ -28,7 +28,7 @@ git checkout --detach ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a
 cargo test --locked --lib variable_context
 ~~~
 
-The VCF modules are native-only (`cfg(not(target_arch = "wasm32"))`), explicitly invoked and available without a new Cargo feature. The registry, index, pool and ledger should be long-lived objects per trusted local scope/resource domain. Do not construct new budgets per job in a production application. Use the published v6.31.0 tag or pin a reviewed newer source revision.
+The VCF modules are native-only (`cfg(not(target_arch = "wasm32"))`), explicitly invoked and available without a new Cargo feature. The registry, index, pool and ledger should be long-lived objects per trusted local scope/resource domain. Do not construct new budgets per job in a production application. Use the published v6.32.0 tag or pin another reviewed source revision.
 
 ## 3. Function-level build order
 

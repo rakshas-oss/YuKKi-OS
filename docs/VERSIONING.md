@@ -4,22 +4,42 @@
 
 ## Release state
 
-- **Latest published GitHub release:** [v6.31.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) (published 2026-12-24); includes source archives, 13 runtime/browser/guest/benchmark archives and SHA256SUMS.
-- **Root Cargo package and lockfile package entry:** 6.32.0 (unreleased candidate; v6.31.0 published).
-- **Development baseline:** [`ca88f69a`](https://github.com/rakshas-oss/YuKKi-OS/commit/ca88f69a4c7e9bc5e235b725649d253ea1a99050) (numerical PR #330 and documentation PR #331 merged). Root locked dependency versions remain unchanged by this bump.
-- **OCI image label:** 6.32.0 (candidate version); GHCR publication remains separate.
-- **Immutable-tag caveat:** v6.31.0 and earlier published tags remain immutable. crates.io upload and OCI publication are independent actions.
+- **Latest published GitHub release:** [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) (published 2026-12-25). GitHub provides generated source archives. At the 2026-12-25 verification, no manually attached runtime/browser/guest/benchmark archives or SHA256SUMS were listed for v6.32.0. Check the live release asset list before downloading; the previous [v6.31.0 release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) remains available.
+- **Root Cargo package and lockfile package entry:** 6.32.0 (published).
+- **Release-preparation merge:** [`5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b) ([PR #332](https://github.com/rakshas-oss/YuKKi-OS/pull/332)); root dependency resolutions unchanged.
+- **OCI image label:** 6.32.0 (published version); GHCR publication remains separate.
+- **Immutable-tag caveat:** v6.32.0 and earlier published tags remain immutable. crates.io upload and OCI publication are independent actions.
 - **Rust toolchain:** 1.98.1. **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor and WASI guest remain independently versioned at 0.1.0.
 - **External package publication:** crates.io and GHCR are not implied by a GitHub source release.
 
 ## Branch and release baseline
 
-- **Published source:** [`v6.31.0`](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) ([`bf59f3ba0458`](https://github.com/rakshas-oss/YuKKi-OS/commit/bf59f3ba0458e3a88a4def82dfd292450094880f)).
-- **Release branch:** [`release/v6.31.0`](https://github.com/rakshas-oss/YuKKi-OS/tree/release/v6.31.0) — initialized at the exact published source commit.
+- **Published source:** [`v6.32.0`](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) ([`5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b)).
+- **Maintenance branch:** No `release/v6.32.0` branch was present at verification; use the tag. The earlier [`release/v6.31.0`](https://github.com/rakshas-oss/YuKKi-OS/tree/release/v6.31.0) branch remains separate.
 - **Development branch:** [`main`](https://github.com/rakshas-oss/YuKKi-OS/tree/main) — may contain later fixes; not itself a released baseline.
 
-Use the immutable tag for reproducible checkouts and citations. The release branch starts at the exact published commit and is available for release-specific maintenance; `main` remains the integration branch. Older releases remain accessible by tag and need no extra branch unless maintenance warrants one.
+Use the immutable tag for reproducible checkouts and citations. A separate maintenance branch, if created, should start at the exact published commit; `main` remains the integration branch. Older releases remain accessible by tag and need no extra branch unless maintenance warrants one.
+
+## v6.32.0 published scope
+
+**Published release pair (2026-12-25 UTC):** [YuKKi-OS v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) ([`5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b)) and [Overhauled v1.21.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.21.0) ([`d92e3b8ad937`](https://github.com/rakshas-oss/overhauled/commit/d92e3b8ad9372a7c6b69c9fffee837399e2124ea)) include the opt-in YSP1 CPU numerical reference from [YuKKi-OS #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) and [Overhauled #173](https://github.com/rakshas-oss/overhauled/pull/173). Earlier paired conformance tested Overhauled revision [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0); the v6.32.0 workflow pins merged worker revision [`7002c173`](https://github.com/rakshas-oss/overhauled/commit/7002c1738bc007822d36d6f231cc736a7eeeafac). Source publication does not imply full CI or physical multi-host/accelerator qualification.
+
+The reference implementation uses a central coordinator to send full vectors and row-local compressed sparse row (CSR) shards sequentially to mutually authenticated TLS 1.3 CPU workers. It gathers complete rounds, performs global reductions and Lanczos iteration, verifies the final residual against the original matrix locally, and supports cooperative cancellation, absolute deadlines and fresh-attempt restart. It does not remotely preempt admitted CPU work or implement durable checkpoints, reassignment, persistent device-resident shards or peer halo exchange.
+
+[Paired numerical CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741293065) passed six Rust numerical unit tests and a real two-worker loopback TLS process test (including authentication/identity negative cases and a known eigenpair). [Rustfmt and Clippy](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292635) passed, as did the [separate fixture-to-CPU-eigenpair benchmark](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292611); macOS jobs were cancelled in the broader workflows. These results are correctness/conformance evidence, not physical multi-host, accelerator, production security or measured distributed throughput qualification.
+
+See the [distributed numerical transport guide](DISTRIBUTED_NUMERICAL_TRANSPORT.md). Root Cargo, lockfile and OCI metadata are 6.32.0 in the published source; Unity UPM remains 0.2.0.
+
+For the new release baseline, track [numerical interop CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51748500896), [quality CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51748500987) and [platform build CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51748501004). These runs had not completed at verification; the earlier successful conformance runs below remain separate evidence.
+
+The [Hypercompiler how-to](HYPERCOMPILER_HOWTO.md) covers explicit use of the
+native VCF modules through Phase 10. Use a pinned, reviewed source revision
+when using these APIs. A context-aware plan, local admission reservation and
+execution ledger are not a new executable, protocol or physical accelerator
+guarantee. The existing v6.30.0 tag remains unchanged. The [changelog](CHANGELOG.md)
+tracks merged phase commits and dependency changes; release/package publication
+requires a separate decision.
 
 ## v6.31.0 published scope
 
@@ -32,24 +52,6 @@ The Unity UPM package is independently versioned at 0.2.0; it is not a Cargo pac
 | Native context-aware orchestration | VCF bounded registry, dependencies, admission/reservations and execution ledger | Explicit opt-in; no new compiler, no implicit dispatch or remote cancellation |
 | Distributed and heterogeneous execution | Existing mesh, sandboxed browser/guest, sparse coordination and BRK2 | Not a complete remote multi-node Lanczos implementation or proof of physical GPU/NPU placement |
 | Qualification | [Release build/publish](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51678866827) passed all 14 displayed jobs | Separate main-push macOS tests were cancelled; Unity Editor/player, physical devices and throughput qualification remain separate |
-
-## v6.32.0 candidate scope
-
-**Development status (2026-12-25 UTC):** YuKKi-OS [PR #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) merged at [`d4f773d5`](https://github.com/rakshas-oss/YuKKi-OS/commit/d4f773d526f49ecf17a776c2a8e224dfac6606d8); Overhauled [PR #173](https://github.com/rakshas-oss/overhauled/pull/173) merged at [`7002c173`](https://github.com/rakshas-oss/overhauled/commit/7002c1738bc007822d36d6f231cc736a7eeeafac). The paired numerical reference is included in the proposed v6.32.0 / v1.21.0 source candidates, not the published v6.31.0 / v1.20.0 tags. Earlier paired conformance tested the worker at [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0); the candidate CI pins the merged worker revision.
-
-The reference implementation uses a central coordinator to send full vectors and row-local compressed sparse row (CSR) shards sequentially to mutually authenticated TLS 1.3 CPU workers. It gathers complete rounds, performs global reductions and Lanczos iteration, verifies the final residual against the original matrix locally, and supports cooperative cancellation, absolute deadlines and fresh-attempt restart. It does not remotely preempt admitted CPU work or implement durable checkpoints, reassignment, persistent device-resident shards or peer halo exchange.
-
-[Paired numerical CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741293065) passed six Rust numerical unit tests and a real two-worker loopback TLS process test (including authentication/identity negative cases and a known eigenpair). [Rustfmt and Clippy](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292635) passed, as did the [separate fixture-to-CPU-eigenpair benchmark](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292611); macOS jobs were cancelled in the broader workflows. These results are correctness/conformance evidence, not physical multi-host, accelerator, production security or measured distributed throughput qualification.
-
-See the [distributed numerical transport guide](DISTRIBUTED_NUMERICAL_TRANSPORT.md). Root Cargo, lockfile and OCI metadata are prepared at 6.32.0; v6.31.0 remains the latest published tag. Paired Overhauled v1.21.0 preparation, candidate CI and release publication remain separate. Unity UPM remains 0.2.0.
-
-The [Hypercompiler how-to](HYPERCOMPILER_HOWTO.md) covers explicit use of the
-native VCF modules through Phase 10. Use a pinned, reviewed source revision
-when using these APIs. A context-aware plan, local admission reservation and
-execution ledger are not a new executable, protocol or physical accelerator
-guarantee. The existing v6.30.0 tag remains unchanged. The [changelog](CHANGELOG.md)
-tracks merged phase commits and dependency changes; release/package publication
-requires a separate decision.
 
 ## v6.30.0 published release scope
 

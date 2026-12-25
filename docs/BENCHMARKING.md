@@ -537,7 +537,7 @@ source/matrix provenance, exact Chaos tie usage, and bounded solver resource
 limits are gates; no hard throughput threshold is imposed until a stable
 same-host baseline exists.
 
-## Authenticated distributed numerical conformance (post-release)
+## Authenticated distributed numerical conformance (v6.32.0 / v1.21.0)
 
 The [paired numerical workflow](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741293065) is separate from the local
 fixture-to-eigenpair benchmark above ([passing run](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292611)). It builds the
@@ -546,7 +546,7 @@ certificates and runs two loopback worker processes to verify a known eigenpair,
 residual rejection, frame/identity rejection and restart/cancellation behavior
 through the relevant unit and live tests.
 
-**Development status (2026-12-25 UTC):** YuKKi-OS [PR #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) merged at [`d4f773d5`](https://github.com/rakshas-oss/YuKKi-OS/commit/d4f773d526f49ecf17a776c2a8e224dfac6606d8); Overhauled [PR #173](https://github.com/rakshas-oss/overhauled/pull/173) merged at [`7002c173`](https://github.com/rakshas-oss/overhauled/commit/7002c1738bc007822d36d6f231cc736a7eeeafac). The paired numerical reference is included in the proposed v6.32.0 / v1.21.0 source candidates, not the published v6.31.0 / v1.20.0 tags. Earlier paired conformance tested the worker at [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0); the candidate CI pins the merged worker revision.
+**Published release pair (2026-12-25 UTC):** [YuKKi-OS v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) ([`5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b)) and [Overhauled v1.21.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.21.0) ([`d92e3b8ad937`](https://github.com/rakshas-oss/overhauled/commit/d92e3b8ad9372a7c6b69c9fffee837399e2124ea)) include the opt-in YSP1 CPU numerical reference from [YuKKi-OS #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) and [Overhauled #173](https://github.com/rakshas-oss/overhauled/pull/173). Earlier paired conformance tested Overhauled revision [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0); the v6.32.0 workflow pins merged worker revision [`7002c173`](https://github.com/rakshas-oss/overhauled/commit/7002c1738bc007822d36d6f231cc736a7eeeafac). Source publication does not imply full CI or physical multi-host/accelerator qualification.
 
 See [setup and limitations](DISTRIBUTED_NUMERICAL_TRANSPORT.md). This is not a
 throughput benchmark. Before publishing performance comparisons, measure
