@@ -103,7 +103,7 @@ independent production qualification.
 | Multi-GPU sparse SpMV | Implemented as opt-in primitives/session | Topology discovery, row partitioning, serialized/concurrent SpMV and persistent session support. |
 | Multi-GPU Lanczos | Implemented in Overhauled as a correctness-first, opt-in solver | Uses persistent multi-GPU SpMV, with the Krylov basis and deterministic scalar reductions in bounded host workspace. It is not yet a fully device-resident Krylov implementation; physical multi-GPU runtime qualification remains required. |
 | Crawler-to-sparse-workload adapter | Implemented as an opt-in library primitive | `crawler_sparse::build_gram_csr` converts bounded schema-v1 sparse numeric observations into deterministic symmetric Gram-matrix CSR. It does not fetch pages, run in the crawler hot path, or submit to a solver. |
-| Multi-node eigensolver coordination core | Implemented initial bounded primitives in YuKKi-OS | `distributed_eigensolver` validates symmetric job envelopes, builds stable weighted CSR row partitions from worker offers, estimates per-node shard/Krylov memory, and performs ordered scalar collectives. It is not yet a networked solver: remote CSR/vector transfer, worker SpMV, global vector exchange, authenticated numerical transport, cancellation, and physical multi-node execution remain outstanding. |
+| Multi-node eigensolver coordination core | Implemented initial bounded primitives in YuKKi-OS | `distributed_eigensolver` validates symmetric job envelopes, builds stable weighted CSR row partitions from worker offers, estimates per-node shard/Krylov memory, and performs ordered scalar collectives. The development YSP1 reference path adds authenticated bounded CSR/vector transfer, worker CPU SpMV, global gather, Lanczos iteration and cooperative cancellation. Physical multi-host execution and accelerator qualification remain outstanding. |
 | NPU sparse SpMV | Partially implemented in Overhauled; Ethos-U85 adapter merged in Overhauled PR #153 | The shared bounded NpuSpmvExecutor contract and optional Qualcomm QNN HTP matrix-specific quantized SpMV adapter are merged. The opt-in Linux Ethos-U85 matrix-specialized int8 SpMV adapter, Vela bundle packer and calibration-sidecar tooling were merged in Overhauled PR #153; its DRM-enabled build and software-side conformance tests pass. Physical U85 execution, Vela graph correctness, calibration quality and performance remain unvalidated on target hardware. Neither adapter is a full NPU Lanczos solver; host FP64 recurrence/reductions and final residual validation remain. |
 | Hermetic Chaos Crawler data-to-result CI benchmark | First CPU reference slice implemented on `bench/chaos-crawler-e2e-ci` | A deterministic admitted-observation fixture is scheduled through the caller-owned Chaos tie-break context, converted by `crawler_sparse::build_gram_csr`, serialized with a content digest, and solved by Overhauled's actual bounded CPU Lanczos implementation. This validates the structured-data-to-eigenpair path; it does not yet time live HTTP fetching, WASM HTML extraction, a remote frontier, or physical accelerators. |
 
@@ -274,13 +274,15 @@ CSR plus Krylov-vector storage. Scalar collective rounds bind contributions to
 a job, iteration and reduction phase, reject duplicates/non-finite values, and
 sum in stable partition-ID order.
 
-These primitives are local and transport-independent. They do not yet move
-CSR shards or Krylov vectors between machines, execute remote SpMV, exchange
-ghost-vector values, authenticate numerical worker sessions, propagate
-cancellation, retry lost workers, or run a complete distributed Lanczos loop.
-They must not be described as a multi-node solver.
+The planning primitives remain local and transport-independent. A separate,
+explicitly invoked [YSP1 numerical reference transport](DISTRIBUTED_NUMERICAL_TRANSPORT.md)
+adds TLS 1.3 mutual authentication, stateless remote CPU SpMV, bounded
+full-vector broadcast/gather, full-reorthogonalized Lanczos iteration,
+independent residual verification, a deadline/cancellation fence and a fresh
+attempt restart. No automatic crawler or broker path invokes it. The worker
+is CPU-only, not physical multi-host or heterogeneous accelerator qualification.
 
-The remaining coordinator and execution protocol must define:
+The reference implementation and remaining production qualification must cover:
 
 - versioned wire messages and authenticated node/worker identity;
 - bounded CSR shard, vector and intermediate transfer sizes;
@@ -542,17 +544,18 @@ its own correctness and measured benefit.
   `distributed_eigensolver` job validation, stable weighted CSR row planning,
   per-node shard/Krylov workspace estimates, and ordered scalar collective
   rounds with duplicate/non-finite/missing-contribution rejection.
-- Add a separate authenticated numerical job/partition wire protocol and
-  bounded CSR/vector transfer.
-- Add remote partition execution, global vector exchange, node-level admission,
-  cancellation and failure-aware aggregation.
-- Decide whether checkpoints are durable and what retry guarantees are
-  actually supported.
+- **Reference increment:** implement authenticated YSP1 and bounded CSR/vector
+  transfer to a separate Overhauled CPU worker; explicit global vector assembly,
+  coordinator-owned Lanczos and independent residual verification.
+- **Reference cancellation/recovery:** absolute deadline, cooperative cancellation,
+  fail-closed aggregation and new-attempt restart; no durable checkpoints.
+- Qualify persistent shard residency, actual allocation/admission and remote
+  device-loss cancellation/reassignment before production.
 - Validate heterogeneous node combinations and partial failure behavior.
 
 **Exit:** physical multi-node tests demonstrate correct results, bounded
 resource use, authenticated coordination and transparent failure reporting.
-The current planning/collective primitives do not meet this exit criterion.
+The current reference implementation and paired loopback process tests do not meet the physical multi-host exit criterion.
 
 ### Phase 6 — cross-vendor and research qualification
 
