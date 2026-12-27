@@ -249,7 +249,11 @@ impl OfflineBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wasm_handoff::{HandoffIdentity, PrepareOptions};
+    use crate::wasm_handoff::{
+        HandoffCancellation, HandoffIdentity, HandoffReceiptVerifier, HandoffSigner, PrepareDecision,
+        PrepareOptions,
+    };
+    use std::time::Duration;
 
     fn sender() -> HandoffSender {
         HandoffSender::new(
@@ -301,7 +305,9 @@ mod tests {
         let mut recovered = OfflineBridge::open(file.0.clone()).unwrap();
         assert_eq!(recovered.records()[0].id, id);
         assert_eq!(recovered.records()[0].state, BridgeState::Pending);
-        let second = recovered.stage("receiver-two", &sender, &artifacts).unwrap();
+        let second = recovered
+            .stage("receiver-two", &sender, &artifacts)
+            .unwrap();
         assert_ne!(id, second);
         recovered.retire_after_review(id).unwrap();
         assert_eq!(recovered.records().len(), 1);
@@ -327,6 +333,113 @@ mod tests {
             OfflineBridge::open(file.0.clone()),
             Err(BridgeError::InvalidJournal)
         ));
+    }
+
+    struct FixtureSigner;
+
+    impl HandoffSigner for FixtureSigner {
+        fn key_id(&self) -> &str {
+            "fixture-key"
+        }
+
+        fn issuer(&self) -> &str {
+            "fixture-issuer"
+        }
+
+        fn subject(&self) -> &str {
+            "fixture-subject"
+        }
+
+        fn sign_ed25519(&self, _message: &[u8]) -> Result<[u8; 64], String> {
+            Ok([0; 64])
+        }
+    }
+
+    impl HandoffReceiptVerifier for FixtureSigner {
+        fn verify_ed25519(
+            &self,
+            _issuer: &str,
+            _subject: &str,
+            _key_id: &str,
+            _audience: &str,
+            _message: &[u8],
+            _signature: &str,
+        ) -> bool {
+            false
+        }
+    }
+
+    #[derive(Default)]
+    struct UnavailableTransport {
+        calls: usize,
+    }
+
+    impl DeadlineAwareHandoffTransport for UnavailableTransport {
+        fn prepare_until(
+            &mut self,
+            _request: &[u8],
+            _context: &HandoffCallContext,
+        ) -> Result<PrepareDecision, String> {
+            self.calls += 1;
+            Err("fixture disconnected".into())
+        }
+
+        fn append_chunk_until(
+            &mut self,
+            _chunk: &[u8],
+            _context: &HandoffCallContext,
+        ) -> Result<(), String> {
+            panic!("failed prepare must not send chunks");
+        }
+
+        fn activate_until(
+            &mut self,
+            _activation: &[u8],
+            _context: &HandoffCallContext,
+        ) -> Result<HandoffReceipt, String> {
+            panic!("failed prepare must not activate");
+        }
+    }
+
+    #[test]
+    fn target_mismatch_never_contacts_transport_and_error_fences_retry() {
+        let file = TestFile::new();
+        let sender = sender();
+        let artifacts = artifact();
+        let signer = FixtureSigner;
+        let context =
+            HandoffCallContext::new(Duration::from_secs(10), HandoffCancellation::default())
+                .unwrap();
+        let mut queue = OfflineBridge::open(file.0.clone()).unwrap();
+        let id = queue.stage("receiver-one", &sender, &artifacts).unwrap();
+        let mut transport = UnavailableTransport::default();
+        for target in ["wrong-receiver", "receiver-one"] {
+            let result = queue.deliver_on_reconnect(
+                id,
+                BridgeDelivery {
+                    authenticated_target: target,
+                    sender: &sender,
+                    artifacts: &artifacts,
+                    auth: HandoffDeploymentAuth {
+                        deployment_signer: &signer,
+                        publisher_signer: &signer,
+                        receipt_verifier: &signer,
+                    },
+                    transport: &mut transport,
+                    issued_at: 1_800_000_000,
+                    context: &context,
+                },
+            );
+            assert!(result.is_err());
+            if target == "wrong-receiver" {
+                assert_eq!(transport.calls, 0);
+                assert_eq!(queue.records()[0].state, BridgeState::Pending);
+            }
+        }
+        assert_eq!(transport.calls, 1);
+        drop(queue);
+        let recovered = OfflineBridge::open(file.0.clone()).unwrap();
+        assert_eq!(recovered.records()[0].state, BridgeState::Attempted);
     }
 
     #[test]
