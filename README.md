@@ -78,6 +78,8 @@ The native VCF implementation, verified through [Phase 10 merge `ed60a3b2`](http
 
 **Start here:** [Hypercompiler function-level how-to](docs/HYPERCOMPILER_HOWTO.md) (native function example, composed Wasm and explicit heterogeneous broker paths) · [VCF design, limits and validation](docs/VARIABLE_CONTEXT_FABRIC.md) · [post-release commit history](docs/CHANGELOG.md).
 
+**Boot preparation preview (development branch):** `yukki_core_node node ... --hypercompile-boot` prepares local VCF recipes, persists a strictly revalidated advisory cache, and can wait for authenticated mesh connectivity. The offline update bridge is an operator-invoked durable handoff API. See [Boot Hypercompiler](docs/HYPERCOMPILE_BOOT.md) for support and trust boundaries.
+
 Hypercompiler is the application-level pattern for composing these existing
 functions; there is no standalone Hypercompiler CLI or automatic compiler
 pipeline. VCF does not compile source code or automatically dispatch work.

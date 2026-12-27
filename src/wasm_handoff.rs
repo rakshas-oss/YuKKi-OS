@@ -370,6 +370,25 @@ impl HandoffSender {
         })
     }
 
+    /// Canonical recipe identity for the durable offline bridge. This is
+    /// descriptive only; the live sender still verifies signers and receipts.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn bridge_recipe(
+        &self,
+        artifacts: &[WasmArtifact],
+    ) -> Result<crate::offline_bridge::BridgeRecipe, HandoffError> {
+        self.validate_artifacts(artifacts)?;
+        let descriptors = descriptors(artifacts)?;
+        let manifest = canonical_json(&manifest_value(&descriptors))?;
+        Ok(crate::offline_bridge::BridgeRecipe {
+            receiver_audience: self.options.receiver_audience.clone(),
+            deployment_id: self.options.deployment_id.clone(),
+            release_id: self.options.release_id.clone(),
+            manifest_digest: sha256_hex(&manifest),
+            artifact_set_digest: artifact_set_digest(&descriptors)?,
+        })
+    }
+
     /// Build the signed prepare message. The deployment signer and publisher
     /// signer are separate so transport authorization does not imply artifact
     /// publisher provenance.

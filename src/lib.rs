@@ -35,6 +35,8 @@ pub mod distributed_eigensolver;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod numerical_spmv;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod offline_bridge;
+#[cfg(not(target_arch = "wasm32"))]
 pub use crawler_fabric::{
     CrawlFabricConfig, CrawlFabricError, CrawlFabricSnapshot, CrawlFrontierApi, CrawlLease,
     CrawlerFabric,
@@ -47,6 +49,8 @@ pub mod brk2;
 pub mod exec_policy;
 #[rustfmt::skip]
 pub mod gpu_adapter;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod hypercompile_boot;
 pub mod ingress;
 #[cfg(feature = "interop_encryption")]
 #[rustfmt::skip]

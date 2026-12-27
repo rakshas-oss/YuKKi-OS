@@ -5,6 +5,7 @@ use std::hint::black_box;
 use yukkios::chaos_descriptor::AcceleratorPreference;
 use yukkios::chaos_heuristic_adapter::{CandidateBackend, ChaosPlacementCandidate};
 use yukkios::exec_policy::{BackendPolicy, TaskProfile};
+use yukkios::hypercompile_boot::BootContext;
 use yukkios::numa::{NumaNode, NumaTopology, TopologySource};
 use yukkios::variable_context::{
     ContextMask, ContextMetadata, ContextOverrides, VariableContextRegistry,
@@ -382,6 +383,36 @@ fn bench_context_scheduling(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_hypercompile_boot(c: &mut Criterion) {
+    let mut group = c.benchmark_group("hypercompile_boot");
+    for count in [1_usize, 8, 32] {
+        let topology = NumaTopology {
+            nodes: (0..count)
+                .map(|node| NumaNode {
+                    id: node as u32,
+                    cpus: vec![node],
+                    memory_bytes: None,
+                })
+                .collect(),
+            source: TopologySource::LinuxSysfs,
+            numa_enabled: count > 1,
+        };
+        group.bench_with_input(
+            BenchmarkId::new("prepare_local_recipes", count),
+            &topology,
+            |b, topology| {
+                b.iter(|| {
+                    black_box(
+                        BootContext::prepare(black_box(topology), BackendPolicy::default(), None)
+                            .unwrap(),
+                    );
+                });
+            },
+        );
+    }
+    group.finish();
+}
+
 criterion_group!(
     variable_context_benches,
     bench_variable_context,
@@ -389,6 +420,7 @@ criterion_group!(
     bench_indexed_invalidation,
     bench_selective_rehydration,
     bench_live_dependencies,
-    bench_context_scheduling
+    bench_context_scheduling,
+    bench_hypercompile_boot
 );
 criterion_main!(variable_context_benches);
