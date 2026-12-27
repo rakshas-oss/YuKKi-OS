@@ -1,6 +1,6 @@
-# YuKKi-OS v6.27.0 tag-preparation — System Administration How-to
+# YuKKi-OS — System Administration How-to
 
-> Latest published release at the time of this update: v6.26.0 (2026-12-04). Root Cargo, Cargo.lock and OCI metadata are prepared for v6.27.0; the tag and release are separate actions. No binary assets are manually attached to v6.26.0.
+> Latest published release: v6.32.0 (2026-12-25). Root Cargo, root Cargo.lock and OCI metadata are prepared for v6.33.0; tagging and publishing the reviewed source remain separate. The existing deployment examples below are complemented by the [dedicated Boot Hypercompiler how-to](HYPERCOMPILE_BOOT_HOWTO.md) for merged PR #336.
 > This guide covers the native browser Crawler utility, local and distributed crawler workers, opt-in worker-side YCE1 processing, supervised WASM workers and the native TLS 1.3 handoff client. crates.io and OCI registry publication remain separate.
 > Broker discovery remains bootstrap-relayed gossip, and BRK2 locality intent does not prove physical memory placement. macOS worker memory limits apply to guest linear memory, not total process RSS.
 
@@ -93,6 +93,8 @@ I/O timeouts. The bootstrap accepts at most 128 concurrent connections.
 Peer registry state is in memory and is not persisted across process restart.
 
 ## 5. Deploy with systemd
+
+The ordinary bootstrap/peer units below wait for network-online. If you want the native peer to hypercompile plans locally when the host starts even while the bootstrap is unavailable, use the [dedicated boot Hypercompiler systemd unit](HYPERCOMPILE_BOOT_HOWTO.md#4-automatically-start-hypercompilation-when-a-linux-host-boots) instead of enabling a second peer.
 
 Use separate units and environment files for the bootstrap and peer roles.
 A bootstrap unit example:
