@@ -93,9 +93,7 @@ pub struct OfflineBridge {
 }
 
 fn valid_identifier(value: &str, max: usize) -> bool {
-    !value.is_empty()
-        && value.len() <= max
-        && value.bytes().all(|byte| byte.is_ascii_graphic())
+    !value.is_empty() && value.len() <= max && value.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 fn valid_digest(value: &str) -> bool {
@@ -250,8 +248,8 @@ impl OfflineBridge {
 mod tests {
     use super::*;
     use crate::wasm_handoff::{
-        HandoffCancellation, HandoffIdentity, HandoffReceiptVerifier, HandoffSigner, PrepareDecision,
-        PrepareOptions,
+        HandoffCancellation, HandoffIdentity, HandoffReceiptVerifier, HandoffSigner,
+        PrepareDecision, PrepareOptions,
     };
     use std::time::Duration;
 
