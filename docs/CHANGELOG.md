@@ -1,3 +1,15 @@
+## v6.33.0 — release candidate (unpublished) — Boot Hypercompiler and offline bridge
+
+Merged [PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336) at [`65b3309268df`](https://github.com/rakshas-oss/YuKKi-OS/commit/65b3309268dfeb24b710052717ba79420c8083e6). Native opt-in `--hypercompile-boot` initializes bounded local VCF recipes, waits on initial bootstrap unavailability without bypassing authentication, persists a version/topology/policy-checked 16 KiB recipe cache, and can compile an independently digest-pinned XPU-facing host Wasm guest (≤1 MiB). Up to 64 plans are retained.
+
+The single-writer offline bridge keeps up to 32 exact update intents in a 64 KiB journal. Delivery on reconnection is explicit and uses the existing authenticated signed-artifact handoff; ambiguous attempts remain fenced for review. No default crawler/scheduler changes, native executable cache, device-side compilation, automatic remote dispatch or continuous rejoin are implied.
+
+[Boot Hypercompiler how-to](HYPERCOMPILE_BOOT_HOWTO.md) · [engineering reference](HYPERCOMPILE_BOOT.md) · [v6.33.0 release notes and qualification](RELEASE_NOTES_v6.33.0.md). [Feature-head quality CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237917) passed formatting, Clippy, Ubuntu tests, lockfile, RustSec and Docker jobs; [package validation](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237860) and [paired numerical conformance](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237841) passed. Other CI was incomplete at verification; exact-tag and physical device qualification remain separate.
+
+Root Cargo, lockfile package entry and OCI metadata prepared at 6.33.0 without dependency changes. Independent package release versions remain unchanged. v6.32.0 remains the latest published tag until release creation.
+
+---
+
 ## v6.32.0 — published (2026-12-25) — authenticated distributed numerical reference
 
 **Published release pair (2026-12-25 UTC):** [YuKKi-OS v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) ([`5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b)) and [Overhauled v1.21.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.21.0) ([`d92e3b8ad937`](https://github.com/rakshas-oss/overhauled/commit/d92e3b8ad9372a7c6b69c9fffee837399e2124ea)) include the opt-in YSP1 CPU numerical reference from [YuKKi-OS #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) and [Overhauled #173](https://github.com/rakshas-oss/overhauled/pull/173). Earlier paired conformance tested Overhauled revision [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0); the v6.32.0 workflow pins merged worker revision [`7002c173`](https://github.com/rakshas-oss/overhauled/commit/7002c1738bc007822d36d6f231cc736a7eeeafac). Source publication does not imply full CI or physical multi-host/accelerator qualification.
