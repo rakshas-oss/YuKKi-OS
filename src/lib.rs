@@ -63,6 +63,8 @@ pub mod numa;
 pub mod nxr1;
 pub mod origin_client;
 pub mod page_memory;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod security_hypercompile;
 pub mod spatiotemporal_resolver;
 pub mod temporal_spatial_scheduler;
 pub mod worker_policy;

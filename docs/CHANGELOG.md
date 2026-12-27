@@ -1,3 +1,7 @@
+## v6.34.0 (release candidate) — Security Hypercompiler Fabric
+
+Opt-in native host-WASM patch slot: exact signed manifest and policy verification, bounded candidate compilation, sandboxed smoke test, transactional in-process generation switch and explicit authorized higher-generation rollback. Root Cargo, lockfile and OCI metadata align at 6.34.0; uses the already locked ring 0.17.14 as a direct native dependency. Existing crawler and default boot paths, wire identities and Chaos semantics remain unchanged. [How-to](SECURITY_HYPERCOMPILER.md) · [candidate notes](RELEASE_NOTES_v6.34.0.md). Publication and CI qualification are separate.
+
 ## v6.33.0 (2026-12-27 UTC) — Boot Hypercompiler and offline bridge
 
 Merged [PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336) at [`65b3309268df`](https://github.com/rakshas-oss/YuKKi-OS/commit/65b3309268dfeb24b710052717ba79420c8083e6). Native opt-in `--hypercompile-boot` initializes bounded local VCF recipes, waits on initial bootstrap unavailability without bypassing authentication, persists a version/topology/policy-checked 16 KiB recipe cache, and can compile an independently digest-pinned XPU-facing host Wasm guest (≤1 MiB). Up to 64 plans are retained.

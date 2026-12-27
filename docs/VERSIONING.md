@@ -4,10 +4,12 @@
 
 ## Release state
 
+- **Development/release candidate:** 6.34.0 — [Security Hypercompiler Fabric](SECURITY_HYPERCOMPILER.md) initial host-WASM patch slot. [Candidate notes](RELEASE_NOTES_v6.34.0.md). Publication requires verified CI and a new immutable tag; existing releases are not changed.
+
 - **Current GitHub source release:** [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0) (2026-12-27 UTC). Check the live release page for attached assets and checksums; GitHub-generated source archives are not prebuilt runtimes. Previous release: [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) (2026-12-25 UTC).
-- **Root Cargo package and lockfile package entry:** 6.33.0.
+- **Root Cargo package and lockfile package entry:** 6.34.0 on the candidate branch; 6.33.0 at the current release tag.
 - **Previous release-preparation merge (v6.32.0):** [`5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b) ([PR #332](https://github.com/rakshas-oss/YuKKi-OS/pull/332)); root dependency resolutions unchanged.
-- **OCI image label:** 6.33.0. GHCR publication remains separate.
+- **OCI image label:** 6.34.0 on the candidate branch; 6.33.0 at the current release tag. GHCR publication remains separate.
 - **Immutable-tag caveat:** v6.33.0 and earlier release tags remain immutable. crates.io upload and OCI publication are independent actions.
 - **Rust toolchain:** 1.98.1. **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor and WASI guest remain independently versioned at 0.1.0.

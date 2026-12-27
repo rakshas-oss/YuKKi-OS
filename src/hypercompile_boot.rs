@@ -346,13 +346,21 @@ pub fn compile_pinned_xpu_guest(path: &Path, expected_sha256: &str) -> Result<Mo
     {
         return Err(BootError::DigestMismatch);
     }
+    compile_xpu_bytes(&bytes)
+}
+
+/// Compile already verified, immutable bytes using the same boot-time engine.
+pub(crate) fn compile_xpu_bytes(bytes: &[u8]) -> Result<Module, BootError> {
+    if bytes.len() > BOOT_MAX_WASM_BYTES {
+        return Err(BootError::InvalidFile);
+    }
     let mut config = Config::new();
     config.consume_fuel(true);
     config.epoch_interruption(true);
     config.max_wasm_stack(512 * 1024);
     crate::wasmtime_config::configure(&mut config);
     let engine = Engine::new(&config).map_err(|error| BootError::Wasm(error.to_string()))?;
-    crate::wasm_ingest::validate_module(&engine, &bytes)
+    crate::wasm_ingest::validate_module(&engine, bytes)
         .map_err(|error| BootError::Wasm(error.to_string()))
 }
 
