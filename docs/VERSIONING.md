@@ -5,9 +5,9 @@
 ## Release state
 
 - **Latest published GitHub release:** [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) (published 2026-12-25). GitHub provides generated source archives. At the 2026-12-25 verification, no manually attached runtime/browser/guest/benchmark archives or SHA256SUMS were listed for v6.32.0. Check the live release asset list before downloading; the previous [v6.31.0 release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) remains available.
-- **Root Cargo package and lockfile package entry:** 6.32.0 (published).
-- **Release-preparation merge:** [`5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b) ([PR #332](https://github.com/rakshas-oss/YuKKi-OS/pull/332)); root dependency resolutions unchanged.
-- **OCI image label:** 6.32.0 (published version); GHCR publication remains separate.
+- **Root Cargo package and lockfile package entry:** 6.33.0 (release candidate); 6.32.0 at the latest published tag.
+- **Previous release-preparation merge (v6.32.0):** [`5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b) ([PR #332](https://github.com/rakshas-oss/YuKKi-OS/pull/332)); root dependency resolutions unchanged.
+- **OCI image label:** 6.33.0 (release candidate); 6.32.0 at the published tag. GHCR publication remains separate.
 - **Immutable-tag caveat:** v6.32.0 and earlier published tags remain immutable. crates.io upload and OCI publication are independent actions.
 - **Rust toolchain:** 1.98.1. **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor and WASI guest remain independently versioned at 0.1.0.
@@ -20,6 +20,21 @@
 - **Development branch:** [`main`](https://github.com/rakshas-oss/YuKKi-OS/tree/main) — may contain later fixes; not itself a released baseline.
 
 Use the immutable tag for reproducible checkouts and citations. A separate maintenance branch, if created, should start at the exact published commit; `main` remains the integration branch. Older releases remain accessible by tag and need no extra branch unless maintenance warrants one.
+
+## v6.33.0 release candidate
+
+**Unpublished candidate.** Implements [PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336) merged at [`65b3309268df`](https://github.com/rakshas-oss/YuKKi-OS/commit/65b3309268dfeb24b710052717ba79420c8083e6).
+Root package, root lockfile package entry, and OCI version label are aligned at 6.33.0; external package versions and dependency resolutions remain unchanged.
+
+| Working factor | Candidate scope | Qualification boundary |
+| --- | --- | --- |
+| Service boot | Native opt-in VCF recipe/plan preparation; initial offline connection retry | No kernel compilation, offline peer admission, continuous rejoin, or remote dispatch |
+| Cache | Up to 16 KiB recipes; max 64 plans; exact live topology/policy match and fresh handles | No executable binary cache, durable workload checkpoint, or measured speedup |
+| Accelerator-facing guest | Optional digest-pinned local Wasm ≤1 MiB; host CPU compile and XPU ABI validation | No activation at startup, device-side kernel compilation, or inferred hardware readiness |
+| Offline update bridge | Single-writer 32-record, 64 KiB intent outbox and caller-authorized authenticated handoff | No automatic daemon or blind retry of ambiguous attempts |
+| CI | [Feature PR quality CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237917): Rustfmt, Clippy, Ubuntu tests (11 new tests), lockfile, Docker, RustSec passed; [package validation](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237860) and [paired numerical conformance](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237841) passed | Feature-head evidence only; remaining jobs, release-preparation/merge CI, physical hosts and live handoff qualification are separate |
+
+[Dedicated boot how-to](HYPERCOMPILE_BOOT_HOWTO.md) · [Reference](HYPERCOMPILE_BOOT.md) · [Draft release notes](RELEASE_NOTES_v6.33.0.md). Preserve v6.32.0 as the latest published release until the exact reviewed v6.33.0 commit is tagged and released. Existing wire identities, crawler behavior, worker security boundaries and Chaos semantics are unchanged.
 
 ## v6.32.0 published scope
 
@@ -179,9 +194,15 @@ The v6.25.0 Git tag and GitHub Release were published on 2026-12-04. The release
 7. Test data-stream admission and retention limits, source/tenant quotas at callers, browser-WASM discovery and schema validation, and the node-local/non-durable storage boundary.
 8. Pass paired Overhauled CMake/CTest crawler-metric and multivariate tests, BRK1/BRK2 live interoperability, browser-WASM broker smoke, NPU simulator and CPU fallback, plus supported Wayland/X11/XWayland smoke tests.
 9. Confirm untrusted stream ingestion remains independent of executable-publisher authorization and that existing wire identities are unchanged.
-10. After the required checks pass and the release commit is approved, publish the next intended tag and GitHub Release. Verify crates.io and OCI registry publication separately.
+10. For v6.33.0, validate the native boot, offline bridge, cache revalidation and pinned host-Wasm test suites; confirm the default path does not enable boot preparation. Record physical startup and device results separately.
+11. After the required checks pass and the release commit is approved, publish the next intended tag and GitHub Release. Verify crates.io and OCI registry publication separately.
 
 ## Published release history
+
+- v6.32.0 — published 2026-12-25; authenticated distributed CPU numerical reference.
+- v6.31.0 — published 2026-12-24; VCF Phases 1–10 and Unity SDK 0.2.0.
+- v6.30.0 — published 2026-12-07; heterogeneous sparse eigensolver coordination core.
+- v6.29.0 — published 2026-12-07; HTTP and RTP/RTCP media transport.
 
 - v6.28.0 — published 2026-12-06; replayable caller-owned Chaos Scheduler contexts, versioned checkpoints, validated restore and adversarial scheduler benchmarks. No manually attached binary assets; crates.io and OCI publication remain separate.
 - v6.27.0 — published 2026-12-05; opt-in distributed crawler frontier workers and worker-local YCE1 processing through `--execute-wasm`.

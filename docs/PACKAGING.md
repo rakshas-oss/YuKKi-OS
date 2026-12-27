@@ -1,6 +1,6 @@
 # YuKKi-OS package distribution
 
-> **Release line:** [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) is the latest published GitHub Release (2026-12-25). Root Cargo, Cargo.lock and OCI metadata are 6.32.0. Crates.io upload and GHCR publication remain separate; browser-WASM and WASI guest packages remain independently versioned and are not generic crates.io packages.
+> **Release line:** [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) is the latest published GitHub Release (2026-12-25). Root Cargo, Cargo.lock and OCI metadata are 6.32.0 at the published tag and 6.33.0 in the release candidate. The boot Hypercompiler is in merged PR #336 and will not be available from the v6.32.0 tag. Crates.io upload and GHCR publication remain separate; browser-WASM and WASI guest packages remain independently versioned and are not generic crates.io packages.
 
 ## Primary Rust package: crates.io
 
@@ -31,6 +31,20 @@ dependency such as `yukkios = "6.32.0"`. Do not use that form before the
 version is visible in crates.io. Cargo's platform and native build
 prerequisites still apply. The optional `native-crypto` feature links system
 mbed TLS libraries; it is not enabled by default.
+
+### Boot Hypercompiler candidate
+
+For the new startup option, use a reviewed v6.33.0 candidate checkout, or
+pin the feature merge while the new tag is unpublished:
+
+```sh
+cargo install --git https://github.com/rakshas-oss/YuKKi-OS \
+  --rev 65b3309268dfeb24b710052717ba79420c8083e6 --locked --bin yukki_core_node
+```
+
+Follow the [boot Hypercompiler how-to](HYPERCOMPILE_BOOT_HOWTO.md). Do not use
+an uncreated v6.33.0 tag or assume registry availability. The prepared release
+metadata does not change any resolved dependency version.
 
 ### First publication
 

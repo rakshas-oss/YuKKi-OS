@@ -46,6 +46,20 @@ and does not add TLS to the broker listener. See
 `docs/WASM_MTLS_TRANSPORT.md` and Overhauled's
 `docs/WASM_HANDOFF_MTLS_HTTP.md`.
 
+## Deferred update bridge (v6.33.0 candidate)
+
+The native `offline_bridge::OfflineBridge` API introduced by merged
+[PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336) allows an embedding
+operator to persist exact release intents for a temporarily unavailable
+provisioned receiver. The 32-record/64 KiB single-writer journal stores
+canonical manifest/artifact-set digests and target/release identity, not
+artifact bytes, secrets or expiring signed envelopes. Delivery on reconnect
+uses an explicit caller-supplied fresh authorized `BridgeDelivery` and
+this existing signed, deadline-aware authenticated handoff. No network
+dispatch is triggered by staging or mesh discovery; outcomes that remain
+`Attempted` require reconciliation before retirement or another authorized
+operation. See [the dedicated boot guide](HYPERCOMPILE_BOOT_HOWTO.md#7-bridge-an-approved-software-update-to-a-temporarily-offline-receiver).
+
 ## Authentication and replay
 
 Sign RFC 8785 JSON Canonicalization Scheme bytes of the envelope with the

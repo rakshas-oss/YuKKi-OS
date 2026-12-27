@@ -23,3 +23,6 @@ dist/
 .env
 *.key
 *.pem
+
+# Local boot Hypercompiler advisory recipe cache
+.yukki-hypercompile-cache.json

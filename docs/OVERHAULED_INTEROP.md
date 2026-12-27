@@ -93,6 +93,14 @@ The handoff HTTPS listener is not a crawler fetch service or a general network p
 
 This trust domain applies only to executable artifacts. Untrusted NXR1/MED1/YKMC and stream-relay data remains accessible without a WASM publisher key and is protected by separate framing, storage, connection, rate and backpressure limits.
 
+The YuKKi-OS v6.33.0 release candidate adds the opt-in boot Hypercompiler
+and durable offline update-intent bridge from merged PR #336. Its explicit
+reconnection delivery reuses the authenticated handoff receiver above; it
+does not introduce a new broker opcode, implicitly dispatch an update or
+qualify the receiver's physical accelerator. See [boot how-to](HYPERCOMPILE_BOOT_HOWTO.md)
+and [bridge bounds](HYPERCOMPILE_BOOT.md#bridge-updates-to-offline-nodes).
+The pinned historical numerical reference pair is unchanged.
+
 ## Qualcomm GPU/NPU and Ethos-U85 execution
 
 YuKKi-OS remains the control plane and requests placement using the existing BRK2 `device_preference` field; no new wire negotiation is required. `gpu` and `npu` select the broker's Adreno GPU and Hexagon HTP/NPU paths on supported Windows ARM64 systems. Build the Overhauled broker with `ENABLE_QNN=ON` and the extracted Qualcomm.ML.OnnxRuntime.QNN package as documented in [Overhauled's Windows ARM64 QNN guide](https://github.com/rakshas-oss/overhauled/blob/main/docs/QNN_WINDOWS_ARM64.md). Supply ONNX model paths with `--qnn-gpu-model` and/or `--qnn-htp-model`.

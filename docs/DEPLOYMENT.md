@@ -2,7 +2,7 @@
 
 ## Release status
 
-The latest published baseline is v6.23.0 (2026-11-28). Its GitHub Release has no manually attached binary assets. It includes the native browser Crawler utility, extractive main-tab page summaries, and optional publication of numeric crawl metrics through the node's existing authenticated gateway for browser-WASM adoption. The new observation store is bounded, node-local, and in-memory; it is not peer-mesh replicated or durable. Use [PLATFORM_SUPPORT.md](PLATFORM_SUPPORT.md), [SYSADMIN_HOWTO.md](SYSADMIN_HOWTO.md), and the future release process in [VERSIONING.md](VERSIONING.md).
+The latest published baseline is [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) (2026-12-25); the v6.33.0 candidate adds opt-in boot Hypercompiler preparation and the offline update bridge (merged PR #336). See [how to hypercompile on boot](HYPERCOMPILE_BOOT_HOWTO.md), [PLATFORM_SUPPORT.md](PLATFORM_SUPPORT.md), [SYSADMIN_HOWTO.md](SYSADMIN_HOWTO.md), and [VERSIONING.md](VERSIONING.md). At last verification v6.32.0 offered generated source archives, without manually attached binary archives or SHA256SUMS; verify the live release assets.
 
 ## Authenticated artifact handoff
 
@@ -16,7 +16,7 @@ Ordinary untrusted media/geospatial streams remain independent of WASM publisher
 Current CLI supports:
 
 - `bootstrap <bind-address>`
-- `node <bootstrap-address> <advertised-address>`
+- `node <bootstrap-address> <advertised-address> [--hypercompile-boot]` (boot flag requires the merged v6.33.0 candidate source; ordinary node behavior remains default)
 - `gateway [listen-address] [--insecure-dev]`
 
 No interactive in-process command console is implemented.
@@ -108,6 +108,19 @@ Peer:
 ./target/release/yukki_core_node node 10.0.0.10:7660 10.0.0.21:9999
 ```
 
+### Hypercompile at native service startup (opt-in)
+
+```bash
+./target/release/yukki_core_node node 10.0.0.10:7660 10.0.0.21:9999 --hypercompile-boot
+```
+
+Replace the example addresses with your provisioned mesh. Use
+[YUKKI_BOOT_CACHE_FILE and optional pinned XPU guest settings](HYPERCOMPILE_BOOT_HOWTO.md#5-prepare-accelerator-facing-wasm-implicitly-at-boot-optional).
+See the [dedicated boot walkthrough](HYPERCOMPILE_BOOT_HOWTO.md) for private
+cache ownership, offline initial connectivity, Linux systemd and Windows/
+macOS native startup. The option neither grants remote execution permission
+nor starts a new gateway offline.
+
 ## Browser, WASI and platform targets
 
 The browser application (wasm32-unknown-unknown) and isolated WASI guest (wasm32-wasip1) are separate build products, not native-node targets. See [PLATFORM_SUPPORT.md](PLATFORM_SUPPORT.md), [BROWSER_WASM.md](BROWSER_WASM.md), and [SYSADMIN_HOWTO.md](SYSADMIN_HOWTO.md) for artifact and hosting procedures.
@@ -120,20 +133,20 @@ The browser application (wasm32-unknown-unknown) and isolated WASI guest (wasm32
 
 ## systemd guidance
 
-See [SYSADMIN_HOWTO.md](SYSADMIN_HOWTO.md) for hardened service examples, env file permissions, upgrade, and rollback steps.
+See [SYSADMIN_HOWTO.md](SYSADMIN_HOWTO.md) for hardened service examples, env file permissions, upgrade, and rollback steps. For a startup service that explicitly does not wait for network-online, use the [boot Hypercompiler systemd example](HYPERCOMPILE_BOOT_HOWTO.md#4-automatically-start-hypercompilation-when-a-linux-host-boots).
 
 ## Docker
 
 Build image:
 
 ```bash
-docker build -t yukkios:6.18.0-rc .
+docker build -t yukkios:6.33.0-candidate .
 ```
 
 Run bootstrap:
 
 ```bash
-docker run --rm -e YUKKI_PSK_HEX=<64-hex> -p 7660:7660 yukkios:6.18.0-rc bootstrap 0.0.0.0:7660
+docker run --rm -e YUKKI_PSK_HEX -p 127.0.0.1:7660:7660 yukkios:6.33.0-candidate bootstrap 0.0.0.0:7660
 ```
 
 Current limitation: container image does not add TLS/mTLS termination; deploy with external network controls.
@@ -143,7 +156,7 @@ Current limitation: container image does not add TLS/mTLS termination; deploy wi
 See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 
-The `6.18.0-rc` Docker tag above is a local candidate tag; it is not a registry publication. For a stable baseline, use the published `6.17.0` GitHub Release and its verified assets.
+The `6.33.0-candidate` Docker tag above is a local build label, not a registry publication. Provision the cluster secret in the host environment before running the example. For the current published baseline, use v6.32.0 source and verified release-specific assets.
 
 
 ## Bounded crawler deployment

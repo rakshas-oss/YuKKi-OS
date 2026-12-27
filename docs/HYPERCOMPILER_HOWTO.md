@@ -4,9 +4,9 @@
 
 **Source baseline:** YuKKi-OS `main` at [`ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a), including [Variable Context Fabric (VCF) Phase 10, PR #323](https://github.com/rakshas-oss/YuKKi-OS/pull/323). These APIs are included in published v6.31.0 and v6.32.0; they are not in v6.30.0.
 
-In this guide, **Hypercompiler** names an application-level orchestration pattern: describe a function's runtime context, resolve its dependencies, construct a plan, admit and execute it, and record the result. It is not a shipped binary, Rust module, language compiler, JIT, automatic variable tracker, or new wire protocol. The application explicitly composes existing native Rust functions; Wasmtime performs actual compilation of supported Wasm modules only through the separate composition/runtime APIs.
+In this guide, **Hypercompiler** names an application-level orchestration pattern: describe a function's runtime context, resolve its dependencies, construct a plan, admit and execute it, and record the result. The application-level pattern is not a standalone binary, language compiler, JIT, automatic variable tracker, or new wire protocol. The application explicitly composes existing native Rust functions; Wasmtime performs actual compilation of supported Wasm modules only through the separate composition/runtime APIs.
 
-**Boot preparation preview:** See [Boot-time Hypercompiler and offline update bridge](HYPERCOMPILE_BOOT.md) for the native opt-in startup subsystem. The new entry point prepares advisory context recipes and optionally compiles a pinned accelerator-facing host Wasm guest; it does not automatically dispatch or compile device kernels.
+**Want to hypercompile when the machine boots?** Use the dedicated [Boot Hypercompiler how-to](HYPERCOMPILE_BOOT_HOWTO.md) for the merged native opt-in startup subsystem in the v6.33.0 candidate. It prepares advisory context recipes and optionally compiles a pinned accelerator-facing host Wasm guest; it does not automatically dispatch or compile device kernels. The [reference](HYPERCOMPILE_BOOT.md) covers implementation limits. The examples below still use the original Phase 10 function-level APIs.
 
 ## 1. Choose the path
 
