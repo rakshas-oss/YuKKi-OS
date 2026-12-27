@@ -389,7 +389,7 @@ impl HandoffSender {
         })
     }
 
-
+    /// Build the signed prepare message. The deployment signer and publisher
     /// signer are separate so transport authorization does not imply artifact
     /// publisher provenance.
     pub fn build_prepare(
