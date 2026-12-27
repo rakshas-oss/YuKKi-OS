@@ -202,11 +202,13 @@ startup-service qualification.
 If you have an independently approved core-WASM guest compatible with the
 existing XPU-ingest ABI, provision a local regular file and its approved
 64-hex SHA-256 digest before starting the peer. Limit: 1 MiB binary.
-Example Bash variables (replace both example values with approved inputs):
+Example Bash variables (replace the path and enter the approved digest):
 
 ```bash
 export YUKKI_BOOT_XPU_WASM=/var/lib/yukki-hypercompile/approved-guest.wasm
-# Set YUKKI_BOOT_XPU_SHA256 from your verified artifact manifest.
+# Enter YUKKI_BOOT_XPU_SHA256 from your verified artifact manifest.
+read -r -p 'Approved artifact SHA-256: ' YUKKI_BOOT_XPU_SHA256
+export YUKKI_BOOT_XPU_SHA256
 # Do not derive trust in a downloaded file merely by hashing that file.
 ./target/release/yukki_core_node node 127.0.0.1:7660 127.0.0.1:9999 --hypercompile-boot
 ```
