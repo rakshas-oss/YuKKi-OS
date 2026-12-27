@@ -1,4 +1,4 @@
-# YuKKi-OS v6.33.0
+# YuKKi-OS v6.34.0 (development)
 
 > **Plain-language guide:** New readers can start with the idea that YuKKi-OS coordinates work, Overhauled runs supported computations and Stovecoil records evidence. The glossary explains processor types, memory placement, network formats and the difference between a request and verified execution. See the [glossary of abbreviations and terms](docs/GLOSSARY.md).
 
@@ -6,6 +6,8 @@
 >
 > YuKKi-OS is a Rust platform for coordinating computers, streams of data, and isolated workloads. The control plane decides which work is allowed and where it should go; the host runtime manages that work. Compatible execution backends can be connected when needed.
 
+> **v6.34.0 development candidate:** [Security Hypercompiler Fabric](docs/SECURITY_HYPERCOMPILER.md) adds explicitly authorized host-WASM patch compilation, isolated smoke checks and in-process generation switching. [Candidate release notes](docs/RELEASE_NOTES_v6.34.0.md). Version metadata is prepared; the latest published release remains v6.33.0 until a new verified source tag exists.
+>
 > **YuKKi-OS latest release:** [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0) · 2026-12-27 UTC · boot Hypercompiler and offline bridge. GitHub source archives are distinct from registry packages and binary assets; check the live release asset list. Previous release: [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) (2026-12-25 UTC; authenticated distributed numerical execution).
 >
 > **v6.33.0 boot preparation:** merged [boot Hypercompiler PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336) and [release metadata PR #337](https://github.com/rakshas-oss/YuKKi-OS/pull/337). [Boot-time Hypercompiler how-to](docs/HYPERCOMPILE_BOOT_HOWTO.md) · [release notes](docs/RELEASE_NOTES_v6.33.0.md) · [qualification boundaries](docs/VERSIONING.md#v6330-release-scope).
