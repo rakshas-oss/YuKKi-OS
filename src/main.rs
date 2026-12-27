@@ -469,10 +469,123 @@ async fn run_bootstrap(address: SocketAddr, psk: [u8; 32]) -> io::Result<()> {
     }
 }
 
-async fn run_node(bootstrap: SocketAddr, advertised: SocketAddr, psk: [u8; 32]) -> io::Result<()> {
-    let mut stream = timeout(IO_TIMEOUT, TcpStream::connect(bootstrap))
+async fn connect_bootstrap(bootstrap: SocketAddr) -> io::Result<TcpStream> {
+    timeout(IO_TIMEOUT, TcpStream::connect(bootstrap))
         .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "bootstrap connection timed out"))??;
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "bootstrap connection timed out"))?
+}
+
+fn offline_connect_error(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::ConnectionRefused
+            | io::ErrorKind::TimedOut
+            | io::ErrorKind::NetworkUnreachable
+            | io::ErrorKind::HostUnreachable
+            | io::ErrorKind::AddrNotAvailable
+            | io::ErrorKind::NotConnected
+    )
+}
+
+async fn boot_preparation() {
+    use yukkios::{
+        exec_policy::BackendPolicy,
+        hypercompile_boot::{compile_pinned_xpu_guest, BootContext},
+    };
+
+    let prepared = tokio::task::spawn_blocking(|| {
+        let path = env::var_os("YUKKI_BOOT_CACHE_FILE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(".yukki-hypercompile-cache.json"));
+        let policy = BackendPolicy::from_env();
+        let context = BootContext::prepare_local(policy, Some(&path))?;
+        let module = match (
+            env::var_os("YUKKI_BOOT_XPU_WASM"),
+            env::var("YUKKI_BOOT_XPU_SHA256").ok(),
+        ) {
+            (Some(path), Some(digest)) => {
+                match compile_pinned_xpu_guest(PathBuf::from(path).as_path(), &digest) {
+                    Ok(module) => Some(module),
+                    Err(error) => {
+                        warn!(%error, "boot XPU guest not prepared");
+                        None
+                    }
+                }
+            }
+            (None, None) => None,
+            _ => {
+                warn!("boot XPU guest requires both artifact path and pinned digest");
+                None
+            }
+        };
+        Ok::<_, yukkios::hypercompile_boot::BootError>((context, module))
+    })
+    .await;
+    match &prepared {
+        Ok(Ok((context, module))) => {
+            info!(
+                plans = context.plan_count(),
+                topology = ?context.topology_source,
+                cache = ?context.cache_status,
+                accelerator_intent = context.accelerator_plan().is_some(),
+                host_xpu_guest_compiled = module.is_some(),
+                "boot hypercompiler prepared advisory local plans; admission remains separate"
+            );
+        }
+        Ok(Err(error)) => warn!(%error, "boot hypercompiler unavailable; no plans admitted"),
+        Err(error) => warn!(%error, "boot preparation task failed"),
+    }
+
+    // Retain the process-local registry, plans and optional compiled host guest
+    // until the node stops. Nothing is activated or executed by this task.
+    std::future::pending::<()>().await;
+    drop(prepared);
+}
+
+async fn run_node(
+    bootstrap: SocketAddr,
+    advertised: SocketAddr,
+    psk: [u8; 32],
+    hypercompile_boot: bool,
+) -> io::Result<()> {
+    if !hypercompile_boot {
+        return run_connected_node(
+            bootstrap,
+            advertised,
+            psk,
+            connect_bootstrap(bootstrap).await?,
+        )
+        .await;
+    }
+
+    let connect_and_run = async {
+        let stream = loop {
+            match connect_bootstrap(bootstrap).await {
+                Ok(stream) => break stream,
+                Err(error) if offline_connect_error(&error) => {
+                    warn!(%error, "bootstrap unreachable; local boot preparation only; retrying in 5 seconds");
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        // Authentication is unchanged. Authentication failures are errors, not
+        // an excuse to treat an untrusted connection as an offline peer.
+        run_connected_node(bootstrap, advertised, psk, stream).await
+    };
+    tokio::select! {
+        result = connect_and_run => result,
+        result = signal::ctrl_c() => result,
+        _ = boot_preparation() => Ok(()),
+    }
+}
+
+async fn run_connected_node(
+    bootstrap: SocketAddr,
+    advertised: SocketAddr,
+    psk: [u8; 32],
+    mut stream: TcpStream,
+) -> io::Result<()> {
     let mut session = secured_session(&mut stream, &psk, false).await?;
     let node_id = Uuid::new_v4();
     let streams = Arc::new(
@@ -743,7 +856,7 @@ async fn send_gossip_digest(
 }
 
 fn usage() -> &'static str {
-    "Usage: yukki_core_node bootstrap <bind-address> | node <bootstrap-address> <advertised-address> | gateway [listen-address] [--insecure-dev] | streams list [gateway-address] | streams tune <stream-id> [--from <seq>]\nSet YUKKI_PSK_HEX for mesh commands, YUKKI_BROKER_ENDPOINT=host:port to advertise an Overhauled broker, YUKKI_BROKER_CAPABILITIES=cpu,gpu,npu for capability labels, and YUKKI_GATEWAY_TOKEN for the gateway."
+    "Usage: yukki_core_node bootstrap <bind-address> | node <bootstrap-address> <advertised-address> [--hypercompile-boot] | gateway [listen-address] [--insecure-dev] | streams list [gateway-address] | streams tune <stream-id> [--from <seq>]\nSet YUKKI_PSK_HEX for mesh commands, YUKKI_BROKER_ENDPOINT=host:port to advertise an Overhauled broker, YUKKI_BROKER_CAPABILITIES=cpu,gpu,npu for capability labels, and YUKKI_GATEWAY_TOKEN for the gateway."
 }
 
 const DEFAULT_GATEWAY_ADDRESS: &str = "127.0.0.1:7670";
@@ -957,6 +1070,22 @@ async fn main() -> io::Result<()> {
                     .parse()
                     .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, usage()))?,
                 parse_psk()?,
+                false,
+            )
+            .await
+        }
+        [_, command, bootstrap, advertised, flag]
+            if command == "node" && flag == "--hypercompile-boot" =>
+        {
+            run_node(
+                bootstrap
+                    .parse()
+                    .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, usage()))?,
+                advertised
+                    .parse()
+                    .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, usage()))?,
+                parse_psk()?,
+                true,
             )
             .await
         }
@@ -1012,7 +1141,26 @@ async fn main() -> io::Result<()> {
 
 #[cfg(test)]
 mod peer_registration_validation_tests {
-    use super::valid_advertised_peer_addr;
+    use super::{offline_connect_error, valid_advertised_peer_addr};
+    use std::io;
+
+    #[test]
+    fn offline_mode_only_retries_network_unavailability() {
+        for kind in [
+            io::ErrorKind::ConnectionRefused,
+            io::ErrorKind::TimedOut,
+            io::ErrorKind::NetworkUnreachable,
+        ] {
+            assert!(offline_connect_error(&io::Error::from(kind)));
+        }
+        for kind in [
+            io::ErrorKind::PermissionDenied,
+            io::ErrorKind::InvalidInput,
+            io::ErrorKind::InvalidData,
+        ] {
+            assert!(!offline_connect_error(&io::Error::from(kind)));
+        }
+    }
 
     #[test]
     fn advertised_peer_address_must_be_nonempty_and_bounded() {
