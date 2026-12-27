@@ -299,8 +299,24 @@ pub fn run_guest_with_streams(
     }
     let engine = make_engine();
     let module = validate_module(&engine, wasm)?;
+    run_compiled_guest(&module, channel_id, tensor, handler, streams)
+}
+
+/// Caller retains a private engine and serializes executions of this module.
+/// The epoch watchdog is engine-scoped. Do not share this engine across slots.
+pub(crate) fn run_compiled_guest(
+    module: &Module,
+    channel_id: u64,
+    tensor: &[u8],
+    handler: XpuHandler,
+    streams: Option<Arc<LiveMediaStreams>>,
+) -> Result<i32, IngestError> {
+    if tensor.len() > MAX_TENSOR_BYTES {
+        return Err(IngestError::TooLarge);
+    }
+    let engine = module.engine();
     let exec = |e: String| IngestError::Execution(e);
-    let mut linker = Linker::new(&engine);
+    let mut linker = Linker::new(engine);
     linker
         .func_wrap(IMPORT_MODULE, IMPORT_NAME, bridge)
         .map_err(|e| exec(e.to_string()))?;
@@ -311,7 +327,7 @@ pub fn run_guest_with_streams(
         .memory_size(MAX_MEMORY_BYTES)
         .build();
     let mut store = Store::new(
-        &engine,
+        engine,
         GuestState {
             limits,
             channel_id,
@@ -326,7 +342,7 @@ pub fn run_guest_with_streams(
         .map_err(|e| exec(e.to_string()))?;
     store.set_epoch_deadline(1);
     let instance = linker
-        .instantiate(&mut store, &module)
+        .instantiate(&mut store, module)
         .map_err(|e| exec(e.to_string()))?;
     let memory: Memory = instance
         .get_memory(&mut store, "memory")
@@ -355,7 +371,7 @@ pub fn run_guest_with_streams(
 
     // Epoch watchdog bounds wall-clock time; thread exits when guest finishes.
     let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-    let wd_engine = engine.clone();
+    let wd_engine = (*engine).clone();
     let watchdog = thread::spawn(move || {
         if done_rx.recv_timeout(EXECUTION_TIMEOUT).is_err() {
             wd_engine.increment_epoch();
