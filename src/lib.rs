@@ -47,6 +47,8 @@ pub mod brk2;
 pub mod exec_policy;
 #[rustfmt::skip]
 pub mod gpu_adapter;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod hypercompile_boot;
 pub mod ingress;
 #[cfg(feature = "interop_encryption")]
 #[rustfmt::skip]
