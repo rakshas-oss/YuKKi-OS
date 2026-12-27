@@ -403,12 +403,8 @@ fn bench_hypercompile_boot(c: &mut Criterion) {
             |b, topology| {
                 b.iter(|| {
                     black_box(
-                        BootContext::prepare(
-                            black_box(topology),
-                            BackendPolicy::default(),
-                            None,
-                        )
-                        .unwrap(),
+                        BootContext::prepare(black_box(topology), BackendPolicy::default(), None)
+                            .unwrap(),
                     );
                 });
             },
