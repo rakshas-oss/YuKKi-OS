@@ -19,6 +19,14 @@ YuKKi-OS brings together authenticated peer networking, workload coordination, b
 > **Ecosystem efficiency · simulation:** The Overhauled NVLink-aware broker benchmark reached **87.3 ops/s** vs **58.4 ops/s** for round-robin (**+49.5% throughput**). At equal average system power, that models **33.1% less energy per operation**. This is workload-specific simulation, not measured whole-system OPEX or electricity savings; see [benchmark details](https://github.com/rakshas-oss/overhauled#throughput-and-energy-efficiency-model).
 
 
+## Related Rakshas-OSS projects
+
+- [Overhauled](https://github.com/rakshas-oss/overhauled) — separate broker and heterogeneous compute runtime; connect it explicitly for supported workloads using [broker interoperability](docs/OVERHAULED_INTEROP.md).
+- [Stovecoil](https://github.com/rakshas-oss/Stovecoil) — independent, authorization-controlled security assessment and bounded evidence intake; not a scheduler or required runtime dependency.
+- [Kovert](https://github.com/rakshas-oss/Kovert) — hardware topology and provenance research blueprint; potential research companion, not a live hardware registry or implemented runtime connector.
+
+Each project has its own releases, license and qualification boundaries. Links describe roles and documented integration surfaces, not automatic runtime dependencies.
+
 ## Start here: guided setup
 
 From this repository's checkout, with Python 3.8+ and the existing build tools installed:
