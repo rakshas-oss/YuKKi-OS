@@ -160,7 +160,7 @@ impl RecipeCache {
 
 /// Read no more than the configured byte budget. Only operator-owned regular
 /// files are supported; the caller must protect the parent directory.
-fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>, BootError> {
+pub(crate) fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>, BootError> {
     let metadata = fs::symlink_metadata(path)?;
     if !metadata.is_file() || metadata.len() > limit as u64 {
         return Err(BootError::InvalidFile);
@@ -177,9 +177,13 @@ fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>, BootError> {
     Ok(bytes)
 }
 
-fn write_cache(path: &Path, record: &RecipeCache) -> Result<(), BootError> {
+pub(crate) fn write_bounded_json<T: Serialize>(
+    path: &Path,
+    record: &T,
+    limit: usize,
+) -> Result<(), BootError> {
     let data = serde_json::to_vec(record).map_err(io::Error::other)?;
-    if data.len() > BOOT_MAX_CACHE_BYTES {
+    if data.len() > limit {
         return Err(BootError::InvalidFile);
     }
     let temporary = path.with_extension(format!("boot-{}.tmp", uuid::Uuid::new_v4()));
@@ -219,7 +223,7 @@ fn load_recipe(expected: RecipeCache, path: Option<&Path>) -> (RecipeCache, Boot
             }
         }
     }
-    let status = if write_cache(path, &expected).is_ok() {
+    let status = if write_bounded_json(path, &expected, BOOT_MAX_CACHE_BYTES).is_ok() {
         BootCacheStatus::Rebuilt
     } else {
         BootCacheStatus::WriteFailed
@@ -240,7 +244,8 @@ pub struct BootContext {
 
 impl BootContext {
     pub fn prepare_local(policy: BackendPolicy, cache: Option<&Path>) -> Result<Self, BootError> {
-        let topology = NumaTopology::discover().unwrap_or_else(|_| NumaTopology::portable_fallback());
+        let topology =
+            NumaTopology::discover().unwrap_or_else(|_| NumaTopology::portable_fallback());
         Self::prepare(&topology, policy, cache)
     }
 
@@ -274,7 +279,8 @@ impl BootContext {
                     ..ContextOverrides::default()
                 },
             )?;
-            let plan = ContextSchedulingPlan::prepare(&registry, handle, &entry.directive, topology)?;
+            let plan =
+                ContextSchedulingPlan::prepare(&registry, handle, &entry.directive, topology)?;
             if entry.id == 4 && policy.accelerators_allowed {
                 // Never export host NUMA IDs into an unknown remote namespace.
                 // The existing broker plan still requires live admission,
@@ -430,8 +436,8 @@ mod tests {
     fn corrupt_cache_and_stale_context_fail_closed() {
         let cache = TestFile::new();
         fs::write(&cache.0, vec![b'x'; BOOT_MAX_CACHE_BYTES + 1]).unwrap();
-        let boot = BootContext::prepare(&topology(), BackendPolicy::default(), Some(&cache.0))
-            .unwrap();
+        let boot =
+            BootContext::prepare(&topology(), BackendPolicy::default(), Some(&cache.0)).unwrap();
         assert_eq!(boot.cache_status, BootCacheStatus::Rebuilt);
         let root = boot.root();
         let metadata = boot.registry().snapshot(root).unwrap().metadata;
@@ -477,7 +483,10 @@ mod tests {
         .unwrap();
         fs::write(&file.0, &bytes).unwrap();
         let digest: [u8; 32] = Sha256::digest(&bytes).into();
-        let hex = digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        let hex = digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
         assert!(compile_pinned_xpu_guest(&file.0, &hex).is_ok());
         assert!(matches!(
             compile_pinned_xpu_guest(&file.0, &"0".repeat(64)),
