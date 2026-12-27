@@ -19,6 +19,18 @@ YuKKi-OS brings together authenticated peer networking, workload coordination, b
 > **Ecosystem efficiency · simulation:** The Overhauled NVLink-aware broker benchmark reached **87.3 ops/s** vs **58.4 ops/s** for round-robin (**+49.5% throughput**). At equal average system power, that models **33.1% less energy per operation**. This is workload-specific simulation, not measured whole-system OPEX or electricity savings; see [benchmark details](https://github.com/rakshas-oss/overhauled#throughput-and-energy-efficiency-model).
 
 
+## Start here: guided setup
+
+From this repository's checkout, with Python 3.8+ and the existing build tools installed:
+
+```sh
+python3 scripts/setup.py               # recommended local build
+python3 scripts/setup.py --advanced    # smart, host-aware option polls
+python3 scripts/setup.py --dry-run     # preview without building
+```
+
+On Windows use `py -3` or `python`. The setup does not start services or change runtime security policy. [Setup and advanced profiles](docs/SETUP.md) · use `--list` for scriptable profile names. Native build and deployment instructions remain supported.
+
 ## v6.30.0 heterogeneous eigensolver coordination release (published 2026-12-07 UTC)
 
 The published v6.30.0 release advances YuKKi-OS coordination for heterogeneous
