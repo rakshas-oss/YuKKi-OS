@@ -401,7 +401,11 @@ mod tests {
         assert_eq!(boot.plan_count(), 6);
         assert!(boot.accelerator_plan().is_none());
         assert_eq!(
-            boot.plan(5).unwrap().unwrap().directive().preferred_numa_node,
+            boot.plan(5)
+                .unwrap()
+                .unwrap()
+                .directive()
+                .preferred_numa_node,
             Some(2)
         );
         assert_eq!(
@@ -452,7 +456,11 @@ mod tests {
         let boot = BootContext::prepare(&fallback, BackendPolicy::default(), None).unwrap();
         assert_eq!(boot.plan_count(), 4);
         assert_eq!(
-            boot.plan(3).unwrap().unwrap().directive().preferred_numa_node,
+            boot.plan(3)
+                .unwrap()
+                .unwrap()
+                .directive()
+                .preferred_numa_node,
             None
         );
     }
