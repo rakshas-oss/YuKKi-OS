@@ -1,4 +1,4 @@
-# YuKKi-OS v6.32.0
+# YuKKi-OS v6.33.0 (release preparation)
 
 > **Plain-language guide:** New readers can start with the idea that YuKKi-OS coordinates work, Overhauled runs supported computations and Stovecoil records evidence. The glossary explains processor types, memory placement, network formats and the difference between a request and verified execution. See the [glossary of abbreviations and terms](docs/GLOSSARY.md).
 
@@ -8,7 +8,9 @@
 
 > **Latest published YuKKi-OS release:** [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) · Published 2026-12-25 UTC · [source commit `5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b). Adds opt-in authenticated distributed numerical execution. GitHub provides generated source archives. At the 2026-12-25 verification, no manually attached runtime/browser/guest/benchmark archives or SHA256SUMS were listed for v6.32.0. Check the live release asset list before downloading; the previous [v6.31.0 release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) remains available. Crates.io and Open Container Initiative (OCI) registry publication are separate.
 >
-> **Release scope:** [working factors and qualification boundaries](docs/VERSIONING.md#v6320-published-scope). Use the immutable tag for reproducible builds. The earlier [release/v6.31.0](https://github.com/rakshas-oss/YuKKi-OS/tree/release/v6.31.0) maintenance branch remains separate.
+> **v6.33.0 release candidate (not yet published):** merged [boot Hypercompiler PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336). [Boot-time Hypercompiler how-to](docs/HYPERCOMPILE_BOOT_HOWTO.md) · [v6.33.0 release notes](docs/RELEASE_NOTES_v6.33.0.md) · [qualification boundaries](docs/VERSIONING.md#v6330-release-candidate).
+>
+> **Published v6.32.0 scope:** [working factors and qualification boundaries](docs/VERSIONING.md#v6320-published-scope). Use the immutable tag for reproducible builds. The earlier [release/v6.31.0](https://github.com/rakshas-oss/YuKKi-OS/tree/release/v6.31.0) maintenance branch remains separate.
 >
 > **Paired releases:** [Overhauled v1.21.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.21.0) owns broker execution; [Stovecoil v0.2.0](https://github.com/rakshas-oss/Stovecoil/releases/tag/v0.2.0) consumes evidence independently. Both retain their own qualification gates.
 >
@@ -60,6 +62,31 @@ The subsequent opt-in numerical reference is described below. Hardware
 qualification remains separate from CPU-only CI. Existing protocol identities and
 the caller-owned replayable Chaos Scheduler contract remain unchanged.
 
+## v6.33.0 candidate: hypercompile on boot
+
+Start the native peer with:
+
+```sh
+yukki_core_node node <bootstrap-address> <advertised-address> --hypercompile-boot
+```
+
+The peer prepares bounded hardware-aware VCF recipes off the network loop,
+reuses a strictly validated persistent advisory recipe cache, and waits
+locally for its initial authenticated mesh connection if the bootstrap is
+unavailable. An optional pinned XPU-facing Wasm guest is compiled by Wasmtime
+on the host CPU, not on a GPU/NPU. The single-writer offline update bridge
+retains approved release intents for an authorized embedding caller to
+deliver when the intended authenticated receiver is reachable.
+
+**Start with the [Boot Hypercompiler how-to](docs/HYPERCOMPILE_BOOT_HOWTO.md)**
+for two-terminal setup, Linux boot service, Windows/macOS native setup,
+cache inspection, optional guest preparation and reconnection handoff.
+See the [engineering reference](docs/HYPERCOMPILE_BOOT.md) and
+[release notes](docs/RELEASE_NOTES_v6.33.0.md) for bounds and CI evidence.
+This is opt-in: ordinary startup, crawler hot paths and Chaos scheduling
+semantics are unchanged. No physical device compilation or automatic
+remote update dispatch is implied.
+
 ## v6.32.0 published: authenticated distributed numerical execution
 
 **Published release pair (2026-12-25 UTC):** [YuKKi-OS v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) ([`5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b)) and [Overhauled v1.21.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.21.0) ([`d92e3b8ad937`](https://github.com/rakshas-oss/overhauled/commit/d92e3b8ad9372a7c6b69c9fffee837399e2124ea)) include the opt-in YSP1 CPU numerical reference from [YuKKi-OS #330](https://github.com/rakshas-oss/YuKKi-OS/pull/330) and [Overhauled #173](https://github.com/rakshas-oss/overhauled/pull/173). Earlier paired conformance tested Overhauled revision [`5e2fd392`](https://github.com/rakshas-oss/overhauled/commit/5e2fd3924931812f5bd52981d989809983473ce0); the v6.32.0 workflow pins merged worker revision [`7002c173`](https://github.com/rakshas-oss/overhauled/commit/7002c1738bc007822d36d6f231cc736a7eeeafac). Source publication does not imply full CI or physical multi-host/accelerator qualification.
@@ -78,11 +105,12 @@ The native VCF implementation, verified through [Phase 10 merge `ed60a3b2`](http
 
 **Start here:** [Hypercompiler function-level how-to](docs/HYPERCOMPILER_HOWTO.md) (native function example, composed Wasm and explicit heterogeneous broker paths) · [VCF design, limits and validation](docs/VARIABLE_CONTEXT_FABRIC.md) · [post-release commit history](docs/CHANGELOG.md).
 
-**Boot preparation preview (development branch):** `yukki_core_node node ... --hypercompile-boot` prepares local VCF recipes, persists a strictly revalidated advisory cache, and can wait for authenticated mesh connectivity. The offline update bridge is an operator-invoked durable handoff API. See [Boot Hypercompiler](docs/HYPERCOMPILE_BOOT.md) for support and trust boundaries.
+**Boot preparation:** [dedicated startup how-to](docs/HYPERCOMPILE_BOOT_HOWTO.md) (v6.33.0 release candidate, implemented in merged PR #336) extends this application pattern with an opt-in core-node startup entry point. See the [reference](docs/HYPERCOMPILE_BOOT.md).
 
 Hypercompiler is the application-level pattern for composing these existing
-functions; there is no standalone Hypercompiler CLI or automatic compiler
-pipeline. VCF does not compile source code or automatically dispatch work.
+functions. The opt-in core-node boot preparation flag is not a standalone
+compiler or automatic execution pipeline. VCF does not compile source code
+or automatically dispatch work.
 
 ## Who this is for
 
@@ -274,7 +302,7 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 ## Current baseline
 - **Latest published YuKKi-OS release:** v6.32.0 (2026-12-25 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0). The paired broker release is [Overhauled v1.21.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.21.0).
 - **Release assets:** GitHub provides generated source archives. At the 2026-12-25 verification, no manually attached runtime/browser/guest/benchmark archives or SHA256SUMS were listed for v6.32.0. Check the live release asset list before downloading; the previous [v6.31.0 release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) remains available.
-- **Release metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are 6.32.0 at the published tag; GitHub publication does not imply crates.io or GHCR publication.
+- **Release metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are 6.32.0 at the published tag and prepared at 6.33.0 on this branch. GitHub publication does not imply crates.io or GHCR publication.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
@@ -418,7 +446,7 @@ PR #168 merged to main at 2869a8baf9f1dd878b492b9c78fd1ca2562d2a0d as part of th
 
 ## Package distribution
 
-The latest published GitHub source release is [v6.30.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.30.0). The release source includes root Cargo/Cargo.lock and OCI metadata at 6.30.0; this does not by itself publish the crate to crates.io or an image to GHCR. Use a crates.io dependency only after that exact version is visible in the registry. See [package distribution and publishing](docs/PACKAGING.md) for source installation, package validation, and publisher setup.
+The latest published GitHub source release is [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0). The v6.33.0 candidate prepares root Cargo/Cargo.lock and OCI metadata; this does not by itself publish the crate to crates.io or an image to GHCR. Use a crates.io dependency only after that exact version is visible in the registry. See [package distribution and publishing](docs/PACKAGING.md) for source installation, package validation, and publisher setup.
 
 ## Security and hardening notes
 
@@ -634,7 +662,7 @@ The native node and browser runtime support Windows/MSVC; the browser uses Micro
 
 ## Documentation
 
-- [Hypercompiler function-level how-to](docs/HYPERCOMPILER_HOWTO.md) · [Variable Context Fabric (Phases 1–10)](docs/VARIABLE_CONTEXT_FABRIC.md) · [Conditional Chaos pruning](docs/CHAOS_CONDITIONAL_PRUNING.md)
+- [Hypercompile on boot](docs/HYPERCOMPILE_BOOT_HOWTO.md) · [Hypercompiler function-level how-to](docs/HYPERCOMPILER_HOWTO.md) · [Variable Context Fabric (Phases 1–10)](docs/VARIABLE_CONTEXT_FABRIC.md) · [Conditional Chaos pruning](docs/CHAOS_CONDITIONAL_PRUNING.md)
 - [Architecture and implementation map](docs/ARCHITECTURE.md) · [Step-by-step system administration how-to](docs/SYSADMIN_HOWTO.md) · [API reference](docs/API.md) · [Worker class policy](docs/WORKER_CLASS_POLICY.md)
 - [Composed WASM programs and time-weighted replica routing](docs/WASM_PROGRAM_COMPOSITION.md) · [WASM guest worker](guest-worker/README.md)
 - [Versioning](docs/VERSIONING.md) · [Changelog](docs/CHANGELOG.md)
