@@ -4,29 +4,29 @@
 
 ## Release state
 
-- **Latest published GitHub release:** [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) (published 2026-12-25). GitHub provides generated source archives. At the 2026-12-25 verification, no manually attached runtime/browser/guest/benchmark archives or SHA256SUMS were listed for v6.32.0. Check the live release asset list before downloading; the previous [v6.31.0 release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) remains available.
-- **Root Cargo package and lockfile package entry:** 6.33.0 (release candidate); 6.32.0 at the latest published tag.
+- **Current GitHub source release:** [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0) (2026-12-27 UTC). Check the live release page for attached assets and checksums; GitHub-generated source archives are not prebuilt runtimes. Previous release: [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) (2026-12-25 UTC).
+- **Root Cargo package and lockfile package entry:** 6.33.0.
 - **Previous release-preparation merge (v6.32.0):** [`5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b) ([PR #332](https://github.com/rakshas-oss/YuKKi-OS/pull/332)); root dependency resolutions unchanged.
-- **OCI image label:** 6.33.0 (release candidate); 6.32.0 at the published tag. GHCR publication remains separate.
-- **Immutable-tag caveat:** v6.32.0 and earlier published tags remain immutable. crates.io upload and OCI publication are independent actions.
+- **OCI image label:** 6.33.0. GHCR publication remains separate.
+- **Immutable-tag caveat:** v6.33.0 and earlier release tags remain immutable. crates.io upload and OCI publication are independent actions.
 - **Rust toolchain:** 1.98.1. **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor and WASI guest remain independently versioned at 0.1.0.
 - **External package publication:** crates.io and GHCR are not implied by a GitHub source release.
 
 ## Branch and release baseline
 
-- **Published source:** [`v6.32.0`](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) ([`5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b)).
+- **Release source:** [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0); release-preparation merge [`d98f5d4328df`](https://github.com/rakshas-oss/YuKKi-OS/commit/d98f5d4328df2b9810fd9b0d4b805447df8f9177) ([PR #337](https://github.com/rakshas-oss/YuKKi-OS/pull/337)), followed by documentation alignment. The tag identifies the precise source.
 - **Maintenance branch:** No `release/v6.32.0` branch was present at verification; use the tag. The earlier [`release/v6.31.0`](https://github.com/rakshas-oss/YuKKi-OS/tree/release/v6.31.0) branch remains separate.
 - **Development branch:** [`main`](https://github.com/rakshas-oss/YuKKi-OS/tree/main) — may contain later fixes; not itself a released baseline.
 
 Use the immutable tag for reproducible checkouts and citations. A separate maintenance branch, if created, should start at the exact published commit; `main` remains the integration branch. Older releases remain accessible by tag and need no extra branch unless maintenance warrants one.
 
-## v6.33.0 release candidate
+## v6.33.0 release scope
 
-**Unpublished candidate.** Implements [PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336) merged at [`65b3309268df`](https://github.com/rakshas-oss/YuKKi-OS/commit/65b3309268dfeb24b710052717ba79420c8083e6).
+Implements [PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336) merged at [`65b3309268df`](https://github.com/rakshas-oss/YuKKi-OS/commit/65b3309268dfeb24b710052717ba79420c8083e6).
 Root package, root lockfile package entry, and OCI version label are aligned at 6.33.0; external package versions and dependency resolutions remain unchanged.
 
-| Working factor | Candidate scope | Qualification boundary |
+| Working factor | Release scope | Qualification boundary |
 | --- | --- | --- |
 | Service boot | Native opt-in VCF recipe/plan preparation; initial offline connection retry | No kernel compilation, offline peer admission, continuous rejoin, or remote dispatch |
 | Cache | Up to 16 KiB recipes; max 64 plans; exact live topology/policy match and fresh handles | No executable binary cache, durable workload checkpoint, or measured speedup |
@@ -34,7 +34,7 @@ Root package, root lockfile package entry, and OCI version label are aligned at 
 | Offline update bridge | Single-writer 32-record, 64 KiB intent outbox and caller-authorized authenticated handoff | No automatic daemon or blind retry of ambiguous attempts |
 | CI | [Feature PR quality CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237917): Rustfmt, Clippy, Ubuntu tests (11 new tests), lockfile, Docker, RustSec passed; [package validation](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237860) and [paired numerical conformance](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237841) passed | Feature-head evidence only; remaining jobs, release-preparation/merge CI, physical hosts and live handoff qualification are separate |
 
-[Dedicated boot how-to](HYPERCOMPILE_BOOT_HOWTO.md) · [Reference](HYPERCOMPILE_BOOT.md) · [Draft release notes](RELEASE_NOTES_v6.33.0.md). Preserve v6.32.0 as the latest published release until the exact reviewed v6.33.0 commit is tagged and released. Existing wire identities, crawler behavior, worker security boundaries and Chaos semantics are unchanged.
+[Dedicated boot how-to](HYPERCOMPILE_BOOT_HOWTO.md) · [Reference](HYPERCOMPILE_BOOT.md) · [Release notes](RELEASE_NOTES_v6.33.0.md). Track [release-preparation merge quality CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52171837808); source publication is distinct from full CI and production qualification. Existing wire identities, crawler behavior, worker security boundaries and Chaos semantics are unchanged.
 
 ## v6.32.0 published scope
 

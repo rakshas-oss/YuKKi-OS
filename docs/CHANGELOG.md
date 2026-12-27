@@ -1,4 +1,4 @@
-## v6.33.0 — release candidate (unpublished) — Boot Hypercompiler and offline bridge
+## v6.33.0 (2026-12-27 UTC) — Boot Hypercompiler and offline bridge
 
 Merged [PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336) at [`65b3309268df`](https://github.com/rakshas-oss/YuKKi-OS/commit/65b3309268dfeb24b710052717ba79420c8083e6). Native opt-in `--hypercompile-boot` initializes bounded local VCF recipes, waits on initial bootstrap unavailability without bypassing authentication, persists a version/topology/policy-checked 16 KiB recipe cache, and can compile an independently digest-pinned XPU-facing host Wasm guest (≤1 MiB). Up to 64 plans are retained.
 
@@ -6,7 +6,7 @@ The single-writer offline bridge keeps up to 32 exact update intents in a 64 KiB
 
 [Boot Hypercompiler how-to](HYPERCOMPILE_BOOT_HOWTO.md) · [engineering reference](HYPERCOMPILE_BOOT.md) · [v6.33.0 release notes and qualification](RELEASE_NOTES_v6.33.0.md). [Feature-head quality CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237917) passed formatting, Clippy, Ubuntu tests, lockfile, RustSec and Docker jobs; [package validation](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237860) and [paired numerical conformance](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237841) passed. Other CI was incomplete at verification; exact-tag and physical device qualification remain separate.
 
-Root Cargo, lockfile package entry and OCI metadata prepared at 6.33.0 without dependency changes. Independent package release versions remain unchanged. v6.32.0 remains the latest published tag until release creation.
+Root Cargo, lockfile package entry and OCI metadata are 6.33.0 without dependency changes. Independent package release versions remain unchanged. Source release: [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0).
 
 ---
 

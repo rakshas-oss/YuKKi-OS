@@ -1,6 +1,6 @@
 # YuKKi-OS — System Administration How-to
 
-> Latest published release: v6.32.0 (2026-12-25). Root Cargo, root Cargo.lock and OCI metadata are prepared for v6.33.0; tagging and publishing the reviewed source remain separate. The existing deployment examples below are complemented by the [dedicated Boot Hypercompiler how-to](HYPERCOMPILE_BOOT_HOWTO.md) for merged PR #336.
+> Source release: [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0) (2026-12-27 UTC). Root Cargo, root Cargo.lock and OCI metadata are 6.33.0. The existing deployment examples below are complemented by the [dedicated Boot Hypercompiler how-to](HYPERCOMPILE_BOOT_HOWTO.md) for merged PR #336. Publication does not imply production qualification.
 > This guide covers the native browser Crawler utility, local and distributed crawler workers, opt-in worker-side YCE1 processing, supervised WASM workers and the native TLS 1.3 handoff client. crates.io and OCI registry publication remain separate.
 > Broker discovery remains bootstrap-relayed gossip, and BRK2 locality intent does not prove physical memory placement. macOS worker memory limits apply to guest linear memory, not total process RSS.
 

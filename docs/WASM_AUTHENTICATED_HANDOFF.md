@@ -46,7 +46,7 @@ and does not add TLS to the broker listener. See
 `docs/WASM_MTLS_TRANSPORT.md` and Overhauled's
 `docs/WASM_HANDOFF_MTLS_HTTP.md`.
 
-## Deferred update bridge (v6.33.0 candidate)
+## Deferred update bridge (v6.33.0)
 
 The native `offline_bridge::OfflineBridge` API introduced by merged
 [PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336) allows an embedding

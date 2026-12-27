@@ -8,9 +8,8 @@
 
 **Source baseline:** [merged PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336),
 commit [`65b3309268df`](https://github.com/rakshas-oss/YuKKi-OS/commit/65b3309268dfeb24b710052717ba79420c8083e6).
-Included in the v6.33.0 release candidate; until a v6.33.0 tag is published,
-use that reviewed merge or a reviewed release-preparation revision. The
-published v6.32.0 source does not contain this startup flag.
+Use the [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0) source tag for reproducible builds. The
+previous v6.32.0 source does not contain this startup flag.
 
 For engineering limits see [boot Hypercompiler reference](HYPERCOMPILE_BOOT.md);
 for composing and actually admitting application functions see
@@ -25,13 +24,13 @@ a terminal:
 ```bash
 git clone https://github.com/rakshas-oss/YuKKi-OS.git
 cd YuKKi-OS
-git checkout --detach 65b3309268dfeb24b710052717ba79420c8083e6
+git checkout --detach v6.33.0
 cargo build --release --locked --bin yukki_core_node
 ```
 
 The binary is `target/release/yukki_core_node` on Linux/macOS and
-`target\release\yukki_core_node.exe` on Windows. A release build of the
-v6.33.0 candidate can instead be made from its reviewed branch checkout.
+`target\release\yukki_core_node.exe` on Windows. Use the same source tag for
+all native nodes in the example.
 
 ## 2. First boot: local two-terminal example
 

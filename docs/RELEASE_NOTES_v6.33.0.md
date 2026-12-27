@@ -1,8 +1,8 @@
 # YuKKi-OS v6.33.0 — Boot Hypercompiler and offline update bridge
 
-**Release candidate; not yet tagged or published.** Based on [merged PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336), source commit [`65b3309268df`](https://github.com/rakshas-oss/YuKKi-OS/commit/65b3309268dfeb24b710052717ba79420c8083e6). The latest published source release remains [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) until the reviewed v6.33.0 commit is tagged.
+**Source release:** [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0) · 2026-12-27 UTC. Boot implementation: [PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336), merged at [`65b3309268df`](https://github.com/rakshas-oss/YuKKi-OS/commit/65b3309268dfeb24b710052717ba79420c8083e6). Release metadata: [PR #337](https://github.com/rakshas-oss/YuKKi-OS/pull/337). Previous release: [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0).
 
-## New in this release candidate
+## New in this release
 
 - **Hypercompile at service boot:** `yukki_core_node node <bootstrap-address> <advertised-address> --hypercompile-boot` explicitly prepares bounded CPU-first Variable Context Fabric (VCF) recipes and optional accelerator intent in a background startup task.
 - **Offline-first preparation:** the node prepares locally while its initial bootstrap TCP connection is unavailable, and retries the authorized bootstrap. Authentication and normal workload admission remain mandatory. A later disconnect after registration retains the existing exit behavior.
@@ -16,12 +16,12 @@
 
 ## Qualification
 
-For the merged-feature PR head `cfb759942132`, [quality CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237917) passed Rustfmt, Clippy, lockfile integrity, RustSec, Docker and Ubuntu unit-test jobs at verification. The Ubuntu unit-test log contains all six boot-context tests, all four bridge tests and the offline error classification test. [Cargo package validation](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237860) and [paired numerical conformance](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237841) passed. Remaining feature and merge-commit workflows were incomplete at verification. These results are not exact-tag CI, real multi-host boot/rejoin, physical accelerator compilation, or production live-handoff qualification.
+For the merged-feature PR head `cfb759942132`, [quality CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237917) passed Rustfmt, Clippy, lockfile integrity, RustSec, Docker and Ubuntu unit-test jobs at verification. The Ubuntu unit-test log contains all six boot-context tests, all four bridge tests and the offline error classification test. [Cargo package validation](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237860) and [paired numerical conformance](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52170237841) passed. Remaining feature and release-preparation merge workflows were incomplete at verification; see [release-preparation merge quality CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52171837808) and [live workflow runs](https://github.com/rakshas-oss/YuKKi-OS/actions). These results are not exact-tag CI, real multi-host boot/rejoin, physical accelerator compilation, or production live-handoff qualification.
 
 No existing protocol identity, dependency resolution, crawler hot path, Chaos Engine semantics, native worker security boundary or independent Unity (0.2.0)/browser/guest package version is changed. The boot subsystem is native-only and opt-in. The compatible Overhauled handoff receiver remains separate; no new mandatory interop dependency is introduced.
 
-## Publication checklist
+## Distribution and qualification
 
-- Review the release-preparation PR and run all required existing CI checks, including independent lockfile and native/browser/guest gates.
-- After merge, verify version 6.33.0 in Cargo, root lockfile and OCI label on the exact intended commit, then create and publish a new immutable v6.33.0 tag and GitHub Release.
-- Verify attached assets and checksums on that release. Do not claim crates.io/GHCR/Unity publication from source tagging alone.
+- Root Cargo version, lockfile package entry and OCI label were verified at 6.33.0 on the release-preparation merge. Use the immutable tag for exact source.
+- The release-preparation merge CI was still pending at release alignment; no complete CI or production-readiness claim is made. Existing CI gates remain unchanged.
+- Verify attached assets and checksums on the release page. Crates.io, GHCR and Unity publication are independent.

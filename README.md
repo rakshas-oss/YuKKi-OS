@@ -1,4 +1,4 @@
-# YuKKi-OS v6.33.0 (release preparation)
+# YuKKi-OS v6.33.0
 
 > **Plain-language guide:** New readers can start with the idea that YuKKi-OS coordinates work, Overhauled runs supported computations and Stovecoil records evidence. The glossary explains processor types, memory placement, network formats and the difference between a request and verified execution. See the [glossary of abbreviations and terms](docs/GLOSSARY.md).
 
@@ -6,9 +6,9 @@
 >
 > YuKKi-OS is a Rust platform for coordinating computers, streams of data, and isolated workloads. The control plane decides which work is allowed and where it should go; the host runtime manages that work. Compatible execution backends can be connected when needed.
 
-> **Latest published YuKKi-OS release:** [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) · Published 2026-12-25 UTC · [source commit `5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b). Adds opt-in authenticated distributed numerical execution. GitHub provides generated source archives. At the 2026-12-25 verification, no manually attached runtime/browser/guest/benchmark archives or SHA256SUMS were listed for v6.32.0. Check the live release asset list before downloading; the previous [v6.31.0 release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) remains available. Crates.io and Open Container Initiative (OCI) registry publication are separate.
+> **YuKKi-OS latest release:** [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0) · 2026-12-27 UTC · boot Hypercompiler and offline bridge. GitHub source archives are distinct from registry packages and binary assets; check the live release asset list. Previous release: [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) (2026-12-25 UTC; authenticated distributed numerical execution).
 >
-> **v6.33.0 release candidate (not yet published):** merged [boot Hypercompiler PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336). [Boot-time Hypercompiler how-to](docs/HYPERCOMPILE_BOOT_HOWTO.md) · [v6.33.0 release notes](docs/RELEASE_NOTES_v6.33.0.md) · [qualification boundaries](docs/VERSIONING.md#v6330-release-candidate).
+> **v6.33.0 boot preparation:** merged [boot Hypercompiler PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336) and [release metadata PR #337](https://github.com/rakshas-oss/YuKKi-OS/pull/337). [Boot-time Hypercompiler how-to](docs/HYPERCOMPILE_BOOT_HOWTO.md) · [release notes](docs/RELEASE_NOTES_v6.33.0.md) · [qualification boundaries](docs/VERSIONING.md#v6330-release-scope).
 >
 > **Published v6.32.0 scope:** [working factors and qualification boundaries](docs/VERSIONING.md#v6320-published-scope). Use the immutable tag for reproducible builds. The earlier [release/v6.31.0](https://github.com/rakshas-oss/YuKKi-OS/tree/release/v6.31.0) maintenance branch remains separate.
 >
@@ -62,7 +62,7 @@ The subsequent opt-in numerical reference is described below. Hardware
 qualification remains separate from CPU-only CI. Existing protocol identities and
 the caller-owned replayable Chaos Scheduler contract remain unchanged.
 
-## v6.33.0 candidate: hypercompile on boot
+## v6.33.0: hypercompile on boot
 
 Start the native peer with:
 
@@ -105,7 +105,7 @@ The native VCF implementation, verified through [Phase 10 merge `ed60a3b2`](http
 
 **Start here:** [Hypercompiler function-level how-to](docs/HYPERCOMPILER_HOWTO.md) (native function example, composed Wasm and explicit heterogeneous broker paths) · [VCF design, limits and validation](docs/VARIABLE_CONTEXT_FABRIC.md) · [post-release commit history](docs/CHANGELOG.md).
 
-**Boot preparation:** [dedicated startup how-to](docs/HYPERCOMPILE_BOOT_HOWTO.md) (v6.33.0 release candidate, implemented in merged PR #336) extends this application pattern with an opt-in core-node startup entry point. See the [reference](docs/HYPERCOMPILE_BOOT.md).
+**Boot preparation:** [dedicated startup how-to](docs/HYPERCOMPILE_BOOT_HOWTO.md) (v6.33.0, implemented in merged PR #336) extends this application pattern with an opt-in core-node startup entry point. See the [reference](docs/HYPERCOMPILE_BOOT.md).
 
 Hypercompiler is the application-level pattern for composing these existing
 functions. The opt-in core-node boot preparation flag is not a standalone
@@ -302,7 +302,7 @@ The release tag is a source/version reference; it does not mean that prebuilt bi
 ## Current baseline
 - **Latest published YuKKi-OS release:** v6.32.0 (2026-12-25 UTC); [GitHub tag and release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0). The paired broker release is [Overhauled v1.21.0](https://github.com/rakshas-oss/overhauled/releases/tag/v1.21.0).
 - **Release assets:** GitHub provides generated source archives. At the 2026-12-25 verification, no manually attached runtime/browser/guest/benchmark archives or SHA256SUMS were listed for v6.32.0. Check the live release asset list before downloading; the previous [v6.31.0 release](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.31.0) remains available.
-- **Release metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are 6.32.0 at the published tag and prepared at 6.33.0 on this branch. GitHub publication does not imply crates.io or GHCR publication.
+- **Release metadata:** root Cargo package, root Cargo.lock package entry and Docker OCI metadata are 6.33.0. GitHub publication does not imply crates.io or GHCR publication.
 - **Runtime:** `yukki_core_node`.
 - **Rust toolchain:** 1.98.1 (`rust-toolchain.toml`).
 - **WASM targets:** browser `wasm32-unknown-unknown`, WASI guest worker `wasm32-wasip1`, and native-host Wasmtime composition.
@@ -446,7 +446,7 @@ PR #168 merged to main at 2869a8baf9f1dd878b492b9c78fd1ca2562d2a0d as part of th
 
 ## Package distribution
 
-The latest published GitHub source release is [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0). The v6.33.0 candidate prepares root Cargo/Cargo.lock and OCI metadata; this does not by itself publish the crate to crates.io or an image to GHCR. Use a crates.io dependency only after that exact version is visible in the registry. See [package distribution and publishing](docs/PACKAGING.md) for source installation, package validation, and publisher setup.
+The GitHub source release is [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0). The root Cargo/Cargo.lock and OCI metadata are 6.33.0; this does not by itself publish the crate to crates.io or an image to GHCR. Use a crates.io dependency only after that exact version is visible in the registry. See [package distribution and publishing](docs/PACKAGING.md) for source installation, package validation, and publisher setup.
 
 ## Security and hardening notes
 

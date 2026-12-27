@@ -6,7 +6,7 @@
 
 In this guide, **Hypercompiler** names an application-level orchestration pattern: describe a function's runtime context, resolve its dependencies, construct a plan, admit and execute it, and record the result. The application-level pattern is not a standalone binary, language compiler, JIT, automatic variable tracker, or new wire protocol. The application explicitly composes existing native Rust functions; Wasmtime performs actual compilation of supported Wasm modules only through the separate composition/runtime APIs.
 
-**Want to hypercompile when the machine boots?** Use the dedicated [Boot Hypercompiler how-to](HYPERCOMPILE_BOOT_HOWTO.md) for the merged native opt-in startup subsystem in the v6.33.0 candidate. It prepares advisory context recipes and optionally compiles a pinned accelerator-facing host Wasm guest; it does not automatically dispatch or compile device kernels. The [reference](HYPERCOMPILE_BOOT.md) covers implementation limits. The examples below still use the original Phase 10 function-level APIs.
+**Want to hypercompile when the machine boots?** Use the dedicated [Boot Hypercompiler how-to](HYPERCOMPILE_BOOT_HOWTO.md) for the merged native opt-in startup subsystem in v6.33.0. It prepares advisory context recipes and optionally compiles a pinned accelerator-facing host Wasm guest; it does not automatically dispatch or compile device kernels. The [reference](HYPERCOMPILE_BOOT.md) covers implementation limits. The examples below still use the original Phase 10 function-level APIs.
 
 ## 1. Choose the path
 

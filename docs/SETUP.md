@@ -46,7 +46,7 @@ python3 scripts/setup.py --profile standard --dry-run
 
 The wizard is an optional build wrapper, not a replacement for Cargo or CMake. `cargo build --release --locked` (the pinned toolchain is in `rust-toolchain.toml`; a native C compiler is also necessary). Use Cargo directly to combine optional features, select other target triples, or configure separate native browser builds. Guest artifacts require an independently installed target; the wizard never runs `rustup target add`.
 
-[Deployment](DEPLOYMENT.md) · [Crawler boundaries](CRAWLER_SYSTEMS_BOUNDARIES.md) · [WASM crawler](WASM_CRAWLER.md) · [Browser runtime](BROWSER_RUNTIME.md) · [Broker interop](OVERHAULED_INTEROP.md) · [Hypercompile on boot](HYPERCOMPILE_BOOT_HOWTO.md) (native v6.33.0 candidate) · [Hypercompiler functions](HYPERCOMPILER_HOWTO.md) · [Unity](../integrations/unity/package/README.md).
+[Deployment](DEPLOYMENT.md) · [Crawler boundaries](CRAWLER_SYSTEMS_BOUNDARIES.md) · [WASM crawler](WASM_CRAWLER.md) · [Browser runtime](BROWSER_RUNTIME.md) · [Broker interop](OVERHAULED_INTEROP.md) · [Hypercompile on boot](HYPERCOMPILE_BOOT_HOWTO.md) (native v6.33.0) · [Hypercompiler functions](HYPERCOMPILER_HOWTO.md) · [Unity](../integrations/unity/package/README.md).
 
 The guided setup path does not change runtime scheduling, crawler throughput, wire protocols, authentication, permission checks, or evidence/authorization boundaries. Existing advanced build and deployment guides still apply.
 

@@ -2,7 +2,7 @@
 
 ## Release status
 
-The latest published baseline is [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) (2026-12-25); the v6.33.0 candidate adds opt-in boot Hypercompiler preparation and the offline update bridge (merged PR #336). See [how to hypercompile on boot](HYPERCOMPILE_BOOT_HOWTO.md), [PLATFORM_SUPPORT.md](PLATFORM_SUPPORT.md), [SYSADMIN_HOWTO.md](SYSADMIN_HOWTO.md), and [VERSIONING.md](VERSIONING.md). At last verification v6.32.0 offered generated source archives, without manually attached binary archives or SHA256SUMS; verify the live release assets.
+The source release [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0) (2026-12-27 UTC) adds opt-in boot Hypercompiler preparation and the offline update bridge (merged PR #336). See [how to hypercompile on boot](HYPERCOMPILE_BOOT_HOWTO.md), [PLATFORM_SUPPORT.md](PLATFORM_SUPPORT.md), [SYSADMIN_HOWTO.md](SYSADMIN_HOWTO.md), and [VERSIONING.md](VERSIONING.md). Verify the live release assets and checksums; GitHub source archives are not prebuilt runtimes.
 
 ## Authenticated artifact handoff
 
@@ -16,7 +16,7 @@ Ordinary untrusted media/geospatial streams remain independent of WASM publisher
 Current CLI supports:
 
 - `bootstrap <bind-address>`
-- `node <bootstrap-address> <advertised-address> [--hypercompile-boot]` (boot flag requires the merged v6.33.0 candidate source; ordinary node behavior remains default)
+- `node <bootstrap-address> <advertised-address> [--hypercompile-boot]` (boot flag requires v6.33.0 source; ordinary node behavior remains default)
 - `gateway [listen-address] [--insecure-dev]`
 
 No interactive in-process command console is implemented.
@@ -140,13 +140,13 @@ See [SYSADMIN_HOWTO.md](SYSADMIN_HOWTO.md) for hardened service examples, env fi
 Build image:
 
 ```bash
-docker build -t yukkios:6.33.0-candidate .
+docker build -t yukkios:6.33.0 .
 ```
 
 Run bootstrap:
 
 ```bash
-docker run --rm -e YUKKI_PSK_HEX -p 127.0.0.1:7660:7660 yukkios:6.33.0-candidate bootstrap 0.0.0.0:7660
+docker run --rm -e YUKKI_PSK_HEX -p 127.0.0.1:7660:7660 yukkios:6.33.0 bootstrap 0.0.0.0:7660
 ```
 
 Current limitation: container image does not add TLS/mTLS termination; deploy with external network controls.
@@ -156,7 +156,7 @@ Current limitation: container image does not add TLS/mTLS termination; deploy wi
 See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 
-The `6.33.0-candidate` Docker tag above is a local build label, not a registry publication. Provision the cluster secret in the host environment before running the example. For the current published baseline, use v6.32.0 source and verified release-specific assets.
+The `6.33.0` Docker tag above is a local build label, not a registry publication. Provision the cluster secret in the host environment before running the example. For the current baseline, use v6.33.0 tagged source and verified release-specific assets.
 
 
 ## Bounded crawler deployment

@@ -9,7 +9,7 @@ context into scheduling and broker requests.
 
 For a function-level walkthrough assembling the existing APIs, including a CPU-only example, composed Wasm functions and the optional reserved BRK2 lifecycle, see [Hypercompiler how-to](HYPERCOMPILER_HOWTO.md). This is an orchestration pattern, not a standalone compiler. The source baseline is [Phase 10 merge `ed60a3b2`](https://github.com/rakshas-oss/YuKKi-OS/commit/ed60a3b2f4b1bf9f1b42c7b727c6046a71adff3a); the VCF phases postdate the published v6.30.0 tag.
 
-**Boot preparation extension:** merged [PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336) adds an opt-in startup consumer of these existing VCF APIs in the v6.33.0 candidate. See [how to hypercompile on boot](HYPERCOMPILE_BOOT_HOWTO.md) for local recipe caching, offline startup and explicit bridge delivery. Phases 1–10 described below remain the underlying function-level contract.
+**Boot preparation extension:** merged [PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336) adds an opt-in startup consumer of these existing VCF APIs in the v6.33.0. See [how to hypercompile on boot](HYPERCOMPILE_BOOT_HOWTO.md) for local recipe caching, offline startup and explicit bridge delivery. Phases 1–10 described below remain the underlying function-level contract.
 
 ## Ownership and lifecycle
 

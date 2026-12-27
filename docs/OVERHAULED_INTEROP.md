@@ -93,7 +93,7 @@ The handoff HTTPS listener is not a crawler fetch service or a general network p
 
 This trust domain applies only to executable artifacts. Untrusted NXR1/MED1/YKMC and stream-relay data remains accessible without a WASM publisher key and is protected by separate framing, storage, connection, rate and backpressure limits.
 
-The YuKKi-OS v6.33.0 release candidate adds the opt-in boot Hypercompiler
+The YuKKi-OS v6.33.0 release adds the opt-in boot Hypercompiler
 and durable offline update-intent bridge from merged PR #336. Its explicit
 reconnection delivery reuses the authenticated handoff receiver above; it
 does not introduce a new broker opcode, implicitly dispatch an update or

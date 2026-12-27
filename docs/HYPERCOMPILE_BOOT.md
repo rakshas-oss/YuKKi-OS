@@ -1,6 +1,6 @@
-# Boot-time Hypercompiler and offline update bridge (v6.33.0 candidate)
+# Boot-time Hypercompiler and offline update bridge (v6.33.0)
 
-**Operator walkthrough:** [How to hypercompile on boot](HYPERCOMPILE_BOOT_HOWTO.md). The native feature was merged in [PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336) and is part of the unpublished v6.33.0 candidate. v6.32.0 remains the latest published source tag. This reference describes implementation limits, not a claim of production qualification.
+**Operator walkthrough:** [How to hypercompile on boot](HYPERCOMPILE_BOOT_HOWTO.md). The native feature was merged in [PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336) and is included in the [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0) source release. This reference describes implementation limits, not a claim of production qualification.
 
 This native opt-in path builds on VCF Phases 1–10. "Boot" means starting the
 YuKKi-OS core-node service, not compiling a kernel, rewriting native Rust code,

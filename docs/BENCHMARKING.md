@@ -555,7 +555,7 @@ matrix identity, repeated end-to-end latency, transferred bytes, memory and
 failure/recovery costs. Do not use local fixture timings as distributed timings.
 
 
-## Boot Hypercompiler recipe preparation (v6.33.0 candidate)
+## Boot Hypercompiler recipe preparation (v6.33.0)
 
 [PR #336](https://github.com/rakshas-oss/YuKKi-OS/pull/336) adds a Criterion
 benchmark to the existing VCF suite for bounded recipe/plan preparation on
@@ -570,4 +570,4 @@ This isolates local plan construction and registry initialization. It does
 not measure OS boot time, cache hit acceleration, crawler throughput,
 physical network performance, or GPU/NPU compilation. Report any measured
 result alongside exact source/target/fixture metadata. No numeric result is
-claimed for v6.33.0 candidate. See [boot how-to](HYPERCOMPILE_BOOT_HOWTO.md).
+claimed for v6.33.0. See [boot how-to](HYPERCOMPILE_BOOT_HOWTO.md).
