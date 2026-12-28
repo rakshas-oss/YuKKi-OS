@@ -1,6 +1,6 @@
 # Security Hypercompiler Fabric (SHF): host-WASM patch lifecycle
 
-**Release candidate:** v6.34.0. Explicit native embedding API, not a new
+**Published source release:** [v6.34.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.34.0). Explicit native embedding API, not a new
 daemon, apt/Cargo updater, operating-system patcher, or automatic boot action.
 
 The boot Hypercompiler already builds advisory VCF recipes and compiles an
@@ -108,9 +108,11 @@ A lost remote receipt remains ambiguous and requires reconciliation. No new
 wire message, automatic remote dispatch, or incidental discovery trust.
 
 Stovecoil remains an independent evidence source; it is not permitted to
-authorize compilation or deployment. Native dependency/source rebuilds,
-advisory ingestion and selection, durable transactional startup recovery,
-physical accelerator builds and production canaries are follow-on work.
+authorize compilation or deployment. Separate post-release [review-first patch
+production](PATCH_PRODUCTION.md) generates bounded source/dependency changes and
+can submit validated drafts; it neither signs nor invokes this activation API.
+Arbitrary advisory-to-remedy synthesis, durable transactional startup recovery,
+physical accelerator builds and production canaries remain follow-on work.
 
 ## Verify
 

@@ -109,7 +109,7 @@ connectivity. A physical offline bundle/import workflow and automatic
 reconnect-driven queue consumption remain future work. Stable receiver
 identity is not the ephemeral core-node session UUID.
 
-## Security patch extension (v6.34.0 candidate)
+## Security patch extension (v6.34.0 published)
 
 The opt-in [Security Hypercompiler Fabric](SECURITY_HYPERCOMPILER.md) reuses the host compiler and existing WASM ABI for signed, tested, generation-bound in-process guest replacements. It does not change ordinary boot behavior or make the offline bridge an automatic deployment service.
 

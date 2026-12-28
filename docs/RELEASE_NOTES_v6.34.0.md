@@ -1,6 +1,6 @@
 # YuKKi-OS v6.34.0 — Security Hypercompiler Fabric (initial host-WASM phase)
 
-**Release candidate:** publication requires reviewed, passing integration CI.
+**Published source release:** [v6.34.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.34.0), 2026-12-28 UTC; merge [`a0483f61f71d`](https://github.com/rakshas-oss/YuKKi-OS/commit/a0483f61f71d86e5b5da58c771e4b99cce834769). Publication, full CI and production qualification are separate.
 Previous published source baseline: [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0).
 
 ## Changes
