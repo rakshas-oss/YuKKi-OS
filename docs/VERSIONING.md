@@ -4,24 +4,28 @@
 
 ## Release state
 
-- **Development/release candidate:** 6.34.0 — [Security Hypercompiler Fabric](SECURITY_HYPERCOMPILER.md) initial host-WASM patch slot. [Candidate notes](RELEASE_NOTES_v6.34.0.md). Publication requires verified CI and a new immutable tag; existing releases are not changed.
+- **Post-release development:** [review-first security patch production](PATCH_PRODUCTION.md), bounded source/dependency candidate generation and optional draft PR; not part of the v6.34.0 release tag. Existing releases are not changed.
 
-- **Current GitHub source release:** [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0) (2026-12-27 UTC). Check the live release page for attached assets and checksums; GitHub-generated source archives are not prebuilt runtimes. Previous release: [v6.32.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.32.0) (2026-12-25 UTC).
-- **Root Cargo package and lockfile package entry:** 6.34.0 on the candidate branch; 6.33.0 at the current release tag.
+- **Current GitHub source release:** [v6.34.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.34.0) (2026-12-28 UTC). Check the live release page for attached assets and checksums; GitHub-generated source archives are not prebuilt runtimes. Previous release: [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0) (2026-12-27 UTC).
+- **Root Cargo package and lockfile package entry:** 6.34.0 at the current release tag and on main.
 - **Previous release-preparation merge (v6.32.0):** [`5ec10b38579e`](https://github.com/rakshas-oss/YuKKi-OS/commit/5ec10b38579eb5c47c83b79db16fee99f3a75d2b) ([PR #332](https://github.com/rakshas-oss/YuKKi-OS/pull/332)); root dependency resolutions unchanged.
-- **OCI image label:** 6.34.0 on the candidate branch; 6.33.0 at the current release tag. GHCR publication remains separate.
-- **Immutable-tag caveat:** v6.33.0 and earlier release tags remain immutable. crates.io upload and OCI publication are independent actions.
+- **OCI image label:** 6.34.0 at the current release tag and on main. GHCR publication remains separate.
+- **Immutable-tag caveat:** v6.34.0 and earlier release tags remain immutable. crates.io upload and OCI publication are independent actions.
 - **Rust toolchain:** 1.98.1. **Runtime binary:** `yukki_core_node`.
 - **Independent workspace packages:** native browser runtime, browser-WASM, crawler extractor and WASI guest remain independently versioned at 0.1.0.
 - **External package publication:** crates.io and GHCR are not implied by a GitHub source release.
 
 ## Branch and release baseline
 
-- **Release source:** [v6.33.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.33.0); release-preparation merge [`d98f5d4328df`](https://github.com/rakshas-oss/YuKKi-OS/commit/d98f5d4328df2b9810fd9b0d4b805447df8f9177) ([PR #337](https://github.com/rakshas-oss/YuKKi-OS/pull/337)), followed by documentation alignment. The tag identifies the precise source.
+- **Release source:** [v6.34.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.34.0); merged [PR #338](https://github.com/rakshas-oss/YuKKi-OS/pull/338) at [`a0483f61f71d`](https://github.com/rakshas-oss/YuKKi-OS/commit/a0483f61f71d86e5b5da58c771e4b99cce834769). The tag identifies the precise source.
 - **Maintenance branch:** No `release/v6.32.0` branch was present at verification; use the tag. The earlier [`release/v6.31.0`](https://github.com/rakshas-oss/YuKKi-OS/tree/release/v6.31.0) branch remains separate.
 - **Development branch:** [`main`](https://github.com/rakshas-oss/YuKKi-OS/tree/main) — may contain later fixes; not itself a released baseline.
 
 Use the immutable tag for reproducible checkouts and citations. A separate maintenance branch, if created, should start at the exact published commit; `main` remains the integration branch. Older releases remain accessible by tag and need no extra branch unless maintenance warrants one.
+
+## v6.34.0 published scope
+
+The [Security Hypercompiler Fabric](SECURITY_HYPERCOMPILER.md) adds explicitly authorized signed host-WASM replacement compilation, isolated smoke validation, generation-fenced in-process activation and separately authorized rollback. See [release notes](RELEASE_NOTES_v6.34.0.md), [exact-merge quality CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52177878505) and [integration CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/52177878535). Publication is not complete production or device qualification. Source/dependency candidate production is separate post-release work; it does not extend the signed activation boundary.
 
 ## v6.33.0 release scope
 

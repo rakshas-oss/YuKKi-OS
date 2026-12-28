@@ -1,0 +1,149 @@
+name: Reviewed security patch production
+
+on:
+  pull_request:
+    paths:
+      - scripts/patch_production.py
+      - scripts/test_patch_production.py
+      - .github/workflows/patch-production.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/patch_production.py
+      - scripts/test_patch_production.py
+      - .github/workflows/patch-production.yml
+  workflow_dispatch:
+    inputs:
+      plan_json:
+        description: 'Reviewed schema-1 remediation plan bound to exact main commit'
+        required: true
+        type: string
+      publish_draft:
+        description: 'Open a draft PR after all candidate validation gates pass'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  producer-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test_patch_production.py
+
+  generate:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: producer-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: 1.98.1
+      - name: Produce review-only candidate in detached temporary worktree
+        env:
+          PATCH_PLAN: ${{ inputs.plan_json }}
+        run: |
+          set -euo pipefail
+          plan="$RUNNER_TEMP/patch-plan.json"
+          printf '%s' "$PATCH_PLAN" > "$plan"
+          unset PATCH_PLAN
+          python3 scripts/patch_production.py produce --plan "$plan" --out "$RUNNER_TEMP/patch-bundle"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: patch-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/patch-bundle/
+          if-no-files-found: error
+          retention-days: 7
+
+  validate:
+    needs: generate
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # Never expose repository-write credentials to a build/test of the candidate.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: patch-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/patch-bundle/
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: 1.98.1
+          components: rustfmt, clippy
+      - name: Prepare independent RustSec audit tool
+        run: cargo install cargo-audit --locked
+      - name: Accept only the exact generated candidate
+        run: python3 scripts/patch_production.py apply-review --bundle "$RUNNER_TEMP/patch-bundle"
+      - name: Validate all checked-in lockfiles
+        run: bash scripts/check-cargo-lockfiles.sh
+      - name: Audit every dependency graph
+        run: bash scripts/audit-cargo-lockfiles.sh
+      - name: Check formatting and lint
+        run: |
+          cargo fmt --all -- --check
+          cargo fmt --manifest-path crawler-wasm/Cargo.toml -- --check
+          cargo fmt --manifest-path browser-wasm/Cargo.toml -- --check
+          cargo fmt --manifest-path guest-worker/Cargo.toml -- --check
+          cargo clippy --all-targets --locked -- -D warnings
+      - name: Require exact source regression to run and pass
+        run: python3 scripts/patch_production.py regression --bundle "$RUNNER_TEMP/patch-bundle"
+      - name: Full native test suite
+        run: cargo test --lib --bins --tests --examples --locked
+      - name: Confirm tested tree matches generated patch
+        run: |
+          set -euo pipefail
+          git diff --exit-code --
+          git diff --cached --no-ext-diff --no-textconv --full-index HEAD -- | cmp - "$RUNNER_TEMP/patch-bundle/candidate.diff"
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_draft
+    needs: [generate, validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: patch-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/patch-bundle/
+      # No candidate build, code execution, shell sourcing, signing or deployment here.
+      - name: Verify and stage the immutable candidate
+        run: python3 scripts/patch_production.py apply-review --bundle "$RUNNER_TEMP/patch-bundle"
+      - name: Publish review branch and draft pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          main="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          test "$main" = "$BASE_SHA" || { echo "Main advanced; regenerate against new base"; exit 1; }
+          branch="security/patch-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          advisory="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["advisory"])' "$RUNNER_TEMP/patch-bundle/report.json")"
+          git switch -c "$branch"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' -c core.hooksPath=/dev/null commit -m "security: review patch for $advisory"
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$branch"
+          printf '%s\n' 'Generated from a commit-bound remediation plan; Linux candidate gates passed. Review the actual remedy, provenance and regression coverage; this is not deployment authorization. Run normal PR CI separately if the automation token does not trigger it. No automatic merge or deployment.' "" "Candidate workflow: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/patch-pr.md"
+          gh pr create --draft --base main --head "$branch" --title "security: candidate for $advisory" --body-file "$RUNNER_TEMP/patch-pr.md"
