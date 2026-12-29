@@ -299,9 +299,8 @@ fn valid_ui_message(message: &UiMessage) -> bool {
         "new_tab" => url_valid && message.tab_id.is_none(),
         "switch_tab" => message.url.is_none() && message.tab_id.is_some(),
         "close_tab" => message.url.is_none() && message.tab_id.is_none(),
-        "ready" | "back" | "forward" | "reload" | "bookmark" | "graphics_test" | "crawler_tab" | "alerts_tab" => {
-            message.url.is_none() && message.tab_id.is_none()
-        }
+        "ready" | "back" | "forward" | "reload" | "bookmark" | "graphics_test" | "crawler_tab"
+        | "alerts_tab" => message.url.is_none() && message.tab_id.is_none(),
         _ => false,
     }
 }
@@ -929,7 +928,11 @@ fn add_utility_tab(
     let (kind, url, title) = if alert.is_some() {
         (TabKind::Alerts, "yukki://alerts", "Stovecoil Alerts")
     } else {
-        (TabKind::CrawlerUtility, "yukki://crawler", "Crawler Utility")
+        (
+            TabKind::CrawlerUtility,
+            "yukki://crawler",
+            "Crawler Utility",
+        )
     };
     if let Some(existing) = tabs.iter().find(|tab| tab.kind == kind) {
         *selected_tab_id = existing.id;
@@ -951,7 +954,9 @@ fn add_utility_tab(
             toolbar,
             #[cfg(target_os = "linux")]
             page_host,
-            alert, bounds, true,
+            alert,
+            bounds,
+            true,
         )
     } else {
         build_crawler_utility(
@@ -960,9 +965,13 @@ fn add_utility_tab(
             toolbar,
             #[cfg(target_os = "linux")]
             page_host,
-            proxy, id, bounds, true,
+            proxy,
+            id,
+            bounds,
+            true,
         )
-    }.map_err(|error| error.to_string())?;
+    }
+    .map_err(|error| error.to_string())?;
 
     for tab in tabs.iter() {
         let _ = tab.engine.view.set_visible(false);

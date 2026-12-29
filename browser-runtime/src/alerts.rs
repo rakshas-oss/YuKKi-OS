@@ -61,11 +61,18 @@ fn read(path: &Path) -> Option<Alert> {
         return None;
     }
     let mut data = Vec::new();
-    File::open(path).ok()?.take(262145).read_to_end(&mut data).ok()?;
+    File::open(path)
+        .ok()?
+        .take(262145)
+        .read_to_end(&mut data)
+        .ok()?;
     if data.len() > 262144 {
         return None;
     }
-    parse(&data, SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs())
+    parse(
+        &data,
+        SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs(),
+    )
 }
 
 pub(super) fn watch(proxy: EventLoopProxy<RuntimeEvent>) {
