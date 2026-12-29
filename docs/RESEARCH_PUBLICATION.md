@@ -5,6 +5,8 @@
 - **Author:** Aditya Muralidhar
 - **Published version:** 1.2, 25 December 2026 (UTC)
 
+Read the [research abstract and architectural blueprints](RESEARCH_ABSTRACT.md) for the current GitHub companion revision, including merged implementation evidence, separate open proposals and research qualification boundaries. The companion is a living repository document and does not change the Zenodo records below.
+
 ## Publications and version history
 
 | Publication | Exact published version | Earlier / all-versions DOI |

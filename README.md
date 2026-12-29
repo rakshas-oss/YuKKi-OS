@@ -715,6 +715,8 @@ The original coordination work is a deterministic planning and scalar-collective
  
 ## Open-science research publication
 
+Read the [Rakshas-OSS research abstract and architectural blueprints](docs/RESEARCH_ABSTRACT.md) for a current, source-linked overview of the five projects, their latest merged contributions and separately identified proposals.
+
 This project is part of Aditya Muralidhar's Rakshas-OSS open-science research program. Cite the exact publication version when referencing a specific manuscript.
 
 - **Research Program, v1.2** — [10.5281/zenodo.25617431](https://doi.org/10.5281/zenodo.25617431) ([all versions](https://doi.org/10.5281/zenodo.25182194)).
