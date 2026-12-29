@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Stovecoil topology</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101921;color:#e6eff6;font:15px system-ui}
+main{max-width:1400px;margin:auto;padding:3vw}header,nav,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:25px;margin:5px 0}small,#stamp,p,footer{color:#adc0d0}small{letter-spacing:2px;font-weight:700}
+#stamp,#next{margin-left:auto}strong{color:#ffbf70}p{margin:8px 0 20px}
+button,input,select{font:inherit;color:inherit;background:#192936;border:1px solid #415667;border-radius:7px;padding:9px 12px}
+input{flex:1;min-width:140px}button{cursor:pointer}button:hover:not(:disabled),button:focus-visible{border-color:#83e5db}
+button:disabled{opacity:.42;cursor:default}#focus{color:#82e0d6;overflow-wrap:anywhere}
+section{overflow:auto;margin:18px 0 8px}#frame{min-width:620px}
+#heads,#map{display:grid;grid-template-columns:26% 26% 32%;justify-content:space-between}
+#heads button{text-align:left;background:transparent;border:0;font-weight:600;color:#b5cad8}
+#map{position:relative;background:#13202b;border-radius:12px;padding:12px 0}
+.col{display:flex;flex-direction:column;justify-content:space-around;gap:10px;z-index:1;min-width:0}
+.node{display:flex;align-items:center;gap:5px;text-align:left;height:48px;border-left:4px solid #91baff}
+.node span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.asset{border-left-color:#65daca}.cve{border-left-color:#ffc474}
+.node b{font:600 12px system-ui;color:#c1d3df}.cve b{color:#ffca89}
+svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+path{fill:none;stroke:#68869e;stroke-width:1.7}path.hot{stroke:#79f1db;stroke-width:3}
+#detail{min-height:34px;overflow-wrap:anywhere;color:#95e6da;padding:5px 0}
+#empty{padding:30px 0;font-size:18px}footer{font-size:14px}
+</style></head><body><main>
+<header><small>STOVECOIL</small><span id="stamp"></span></header>
+<h1>Exposure topology</h1>
+<p id="summary" role="status"></p>
+<nav><input type="search" id="query" placeholder="Find a target, asset or CVE" aria-label="Search relationships">
+<select id="priority" aria-label="Minimum review priority"><option value="0">All priorities</option><option value="50">Priority ≥ 50</option><option value="80">Priority ≥ 80</option></select>
+<button id="reset">Reset</button><span id="focus"></span></nav>
+<div id="empty" role="status"></div>
+<section><div id="frame"><div id="heads"></div><div id="map"><svg aria-hidden="true"></svg></div></div></section>
+<div id="detail" aria-live="polite"></div>
+<footer><span id="range"></span><button id="next">Next →</button><button id="prev">← Previous</button></footer>
+<p>Lines connect inventory records, not network routes. Priority ranks review order out of 100. Verify installed versions before acting.</p>
+</main>
+<script type="application/json" id="snapshot">__SNAPSHOT__</script>
+<script>
+const data=JSON.parse(document.getElementById('snapshot').textContent);
+const el=id=>document.getElementById(id);
+const keys=['target','asset','cve'], names=['Targets','Assets','CVEs · priority'];
+const map=el('map'), svg=map.querySelector('svg');
+let page=0, selected=null, sort='priority', desc=true, links=[];
+function button(label,action){
+  const b=document.createElement('button'); b.textContent=label; b.onclick=action; return b;
+}
+function draw(){
+  const bounds=map.getBoundingClientRect();
+  svg.replaceChildren();
+  for(const [a,b] of links){
+    const left=a.getBoundingClientRect(), right=b.getBoundingClientRect();
+    const x=left.right-bounds.left, y=left.top+left.height/2-bounds.top;
+    const X=right.left-bounds.left, Y=right.top+right.height/2-bounds.top, mid=(x+X)/2;
+    const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('d','M'+x+' '+y+' C'+mid+' '+y+' '+mid+' '+Y+' '+X+' '+Y);
+    svg.append(path);
+  }
+}
+function render(){
+  const q=el('query').value.trim().toLowerCase();
+  const rows=data.rows.filter(r=>r.priority>=Number(el('priority').value)
+    && (!selected || r[selected.key]===selected.id) && keys.some(k=>r[k].toLowerCase().includes(q)));
+  rows.sort((a,b)=>(desc?-1:1)*(sort==='priority'?a.priority-b.priority:a[sort].localeCompare(b[sort])));
+  const start=page*8, view=rows.slice(start,start+8);
+  el('summary').textContent=data.ok?data.total+' affected asset/CVE pairs · '+rows.length+' matching filters'+
+    (data.total>data.rows.length?' · '+(data.total-data.rows.length)+' omitted by publisher':''):'Check the local Stovecoil publisher.';
+  el('stamp').textContent=data.generated?'Triage · '+new Date(data.generated*1000).toLocaleString():'';
+  el('focus').textContent=selected?'Focused on '+selected.id:'';
+  el('empty').hidden=!!rows.length;
+  el('empty').textContent=!data.ok?'Report unavailable, invalid or expired':data.total?'No matches for these filters':'No affected matches in this run';
+  el('frame').hidden=!rows.length;
+  el('range').textContent=rows.length?'Pairs '+(start+1)+'–'+(start+view.length)+' of '+rows.length:'';
+  el('next').disabled=start+8>=rows.length; el('prev').disabled=!page;
+  el('heads').replaceChildren(); map.replaceChildren(svg); links=[];
+  el('detail').textContent=rows.length?'Select a node to focus its relationships. Click a column heading to sort.':'';
+  const columns=keys.map((key,i)=>{
+    const field=i===2?'priority':key;
+    el('heads').append(button(names[i]+(sort===field?(desc?' ↓':' ↑'):' ↕'),()=>{
+      desc=sort===field?!desc:field==='priority'; sort=field; page=0; render();
+    }));
+    const col=document.createElement('div'); col.className='col'; map.append(col);
+    const nodes=new Map();
+    for(const r of view){
+      const id=r[key]; if(nodes.has(id)) continue;
+      const related=rows.filter(v=>v[key]===id);
+      const b=button('',()=>{selected=selected&&selected.key===key&&selected.id===id?null:{key,id};page=0;render()});
+      b.className='node '+key; b.title=id;
+      const label=document.createElement('span'); label.textContent=id;
+      const count=document.createElement('b');
+      count.textContent=i===2?'P '+Math.max(...related.map(v=>v.priority)):related.length+'×';
+      b.append(label,count);
+      b.onfocus=b.onmouseenter=()=>{
+        el('detail').textContent=id+' · '+related.length+' matching pairs · highest priority '+Math.max(...related.map(v=>v.priority));
+        links.forEach((pair,j)=>svg.children[j]?.classList.toggle('hot',pair.includes(b)));
+      };
+      col.append(b); nodes.set(id,b);
+    }
+    return nodes;
+  });
+  for(const r of view) for(let i=0;i<2;i++){
+    const a=columns[i].get(r[keys[i]]), b=columns[i+1].get(r[keys[i+1]]);
+    if(!links.some(pair=>pair[0]===a&&pair[1]===b)) links.push([a,b]);
+  }
+  draw();
+}
+el('next').onclick=()=>{page++;render()}; el('prev').onclick=()=>{page--;render()};
+el('query').oninput=el('priority').onchange=()=>{page=0;render()};
+el('reset').onclick=()=>{el('query').value='';el('priority').value='0';selected=null;page=0;sort='priority';desc=true;render()};
+window.addEventListener('resize',draw);
+if(window.ResizeObserver)new ResizeObserver(draw).observe(map);
+render();
+</script></body></html>

@@ -123,6 +123,8 @@ or automatically dispatch work.
 
 ## Native browser
 
+The [Alerts tab](docs/BROWSER_RUNTIME.md#stovecoil-alert-topology) maps Stovecoil targets, assets and matched CVEs. Filter by review priority or select a node to inspect its relationships.
+
 The optional native desktop browser uses Wry/Tao with the operating-system WebView: Microsoft Edge WebView2 on Windows/MSVC, WKWebView on macOS, and WebKitGTK on Linux (native Wayland, X11, and XWayland). It includes tabs, navigation, bookmarks, and a bounded Crawler utility that opens extracted page summaries in the main browsing tab. Windows builds require the MSVC toolchain and the WebView2 Evergreen Runtime. See [Native browser runtime](docs/BROWSER_RUNTIME.md) and [platform support](docs/PLATFORM_SUPPORT.md).
 
 ## Distributed crawler workers (opt-in)
@@ -712,8 +714,6 @@ remain separate capabilities.
 The original coordination work is a deterministic planning and scalar-collective core. The development [YSP1 reference path](docs/DISTRIBUTED_NUMERICAL_TRANSPORT.md) adds authenticated remote CPU shard execution without claiming hardware-qualified multi-node deployment. The crawler-to-sparse adapter prepares a canonical symmetric Gram CSR workload, but it is not automatically invoked by page crawling or submitted to an eigensolver. Overhauled provides optional Qualcomm QNN HTP and Linux Ethos-U85 sparse SpMV adapters. A complete opt-in NPU-backed Lanczos solver was merged in [Overhauled PR #154](https://github.com/rakshas-oss/overhauled/pull/154): it runs SpMV through the selected adapter, keeps FP64 recurrence and reorthogonalization on the host, and verifies the final Ritz residual with the CPU reference. Physical Ethos-U85/Snapdragon validation remains outstanding; the NPU solver is separate from the CPU-only YSP1 worker. Keep CPU FP64 validation as the numerical correctness authority, preserve Chaos Engine tie-breaking, and report hardware execution only when the selected backend and device telemetry confirm it.
  
 ## Open-science research publication
-
-Read the [Rakshas-OSS research abstract](docs/RESEARCH_ABSTRACT.md) for YuKKi-OS’s role in distributed scheduling and links to the three papers on Zenodo.
 
 This project is part of Aditya Muralidhar's Rakshas-OSS open-science research program. Cite the exact publication version when referencing a specific manuscript.
 

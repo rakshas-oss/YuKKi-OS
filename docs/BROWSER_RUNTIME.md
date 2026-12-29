@@ -2,6 +2,18 @@
 
 > **Plain-language guide:** The browser uses an engine to display a page. UI is the user interface, HTTP/HTTPS are web connections, and WebAssembly is a portable program format. See the [glossary of abbreviations and terms](GLOSSARY.md).
 
+## Stovecoil alert topology
+
+Use the **Alerts** toolbar button to open one read-only local tab. An exclamation mark signals affected inventory. A question mark means the input is unavailable, invalid, failed or older than 24 hours. Without configuration the tab stays unavailable and no watcher starts.
+
+1. Build [Stovecoil with topology export](https://github.com/rakshas-oss/Stovecoil/pull/85) and this browser on the same administrator workstation.
+2. Create a private directory for the administrator. After each refresh run `stovecoil-alerts --yukki INVENTORY.json INTELLIGENCE.json DIRECTORY` and monitor its exit status.
+3. Set `YUKKI_STOVECOIL_ALERTS` to the full path of `DIRECTORY/stovecoil-alerts.json` before launching `yukki-browser`. The browser checks this local file every five seconds. It never schedules triage. Only use a directory controlled by the administrator. The file is unsigned and anyone with browser access can view the map.
+
+Select a target, asset or CVE to focus its relationships. Select it again or reset to return. Search any identifier, filter by minimum review priority, or select a heading to change sort order. The last column orders CVEs by priority. Counts reflect filtered pairs across pages. The map draws eight pairs at a time from at most 100 published pairs. Shared CVEs display the highest matching priority. Filter to one asset to see its score.
+
+Lines represent inventory associations and affected matches. They do not establish physical connectivity or exploitability. No page receives the snapshot and no assessment is launched. The timestamp records the triage run, not the age of the intelligence feed.
+
 ## Purpose
 
 The existing `browser-wasm` application is a responsive gateway workspace for authenticated YuKKi streams and local spatiotemporal tools. It is not an HTML browser engine. This document describes the separate native runtime that adds a real page-rendering surface without replacing the WASM workspace.
