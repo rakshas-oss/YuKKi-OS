@@ -31,6 +31,7 @@ use wry::{
 #[cfg(target_os = "windows")]
 use wry::{WebViewBuilderExtWindows, WebViewExtWindows};
 
+mod alerts;
 mod failure_history;
 
 use yukki_browser_runtime::{
@@ -298,7 +299,7 @@ fn valid_ui_message(message: &UiMessage) -> bool {
         "new_tab" => url_valid && message.tab_id.is_none(),
         "switch_tab" => message.url.is_none() && message.tab_id.is_some(),
         "close_tab" => message.url.is_none() && message.tab_id.is_none(),
-        "ready" | "back" | "forward" | "reload" | "bookmark" | "graphics_test" | "crawler_tab" => {
+        "ready" | "back" | "forward" | "reload" | "bookmark" | "graphics_test" | "crawler_tab" | "alerts_tab" => {
             message.url.is_none() && message.tab_id.is_none()
         }
         _ => false,
@@ -379,6 +380,7 @@ enum RuntimeEvent {
         url: String,
         duration_ms: u128,
     },
+    Alerts(alerts::Alert),
     Notice(String),
     Exit,
 }
@@ -387,6 +389,7 @@ enum RuntimeEvent {
 enum TabKind {
     Page,
     CrawlerUtility,
+    Alerts,
 }
 
 struct Tab {
@@ -648,6 +651,43 @@ fn build_page(
     Ok(WryEngineAdapter { view })
 }
 
+fn build_alert_utility(
+    _window: &Window,
+    #[cfg(target_os = "windows")] toolbar: &WebView,
+    #[cfg(target_os = "linux")] page_host: &gtk::Fixed,
+    alert: &alerts::Alert,
+    bounds: Rect,
+    visible: bool,
+) -> Result<WryEngineAdapter, Box<dyn Error>> {
+    let builder = WebViewBuilder::new()
+        .with_html(alerts::render(alert))
+        .with_bounds(bounds)
+        .with_visible(visible)
+        .with_incognito(true)
+        .with_autoplay(false)
+        .with_clipboard(false)
+        .with_devtools(false)
+        .with_navigation_handler(|url| url == "about:blank" || url.starts_with("data:text/html"))
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_permission_handler(|_kind| PermissionResponse::Default)
+        .with_download_started_handler(|_url, _path| false);
+    #[cfg(target_os = "windows")]
+    let builder = builder.with_environment(toolbar.environment());
+    #[cfg(target_os = "linux")]
+    let view = builder.build_gtk(page_host).map_err(|error| {
+        std::io::Error::other(format!(
+            "WebView alert utility initialization failed: {error}"
+        ))
+    })?;
+    #[cfg(not(target_os = "linux"))]
+    let view = builder.build_as_child(_window).map_err(|error| {
+        std::io::Error::other(format!(
+            "WebView alert utility initialization failed: {error}"
+        ))
+    })?;
+    Ok(WryEngineAdapter { view })
+}
+
 fn build_crawler_utility(
     _window: &Window,
     #[cfg(target_os = "windows")] toolbar: &WebView,
@@ -738,6 +778,7 @@ fn build_toolbar(
                         | "switch_tab"
                         | "graphics_test"
                         | "crawler_tab"
+                        | "alerts_tab"
                 );
                 if known_action && message.action.len() <= 32 && valid_ui_message(&message) {
                     let _ = ipc_proxy.send_event(RuntimeEvent::Ui(message));
@@ -874,48 +915,64 @@ fn add_tab(
     Ok(())
 }
 
-fn add_crawler_tab(
+fn add_utility_tab(
     window: &Window,
     #[cfg(target_os = "windows")] toolbar: &WebView,
     #[cfg(target_os = "linux")] page_host: &gtk::Fixed,
     proxy: &EventLoopProxy<RuntimeEvent>,
+    alert: Option<&alerts::Alert>,
     tabs: &mut Vec<Tab>,
     next_tab_id: &mut u64,
     selected_tab_id: &mut u64,
     size: PhysicalSize<u32>,
 ) -> Result<(), String> {
-    if let Some(existing) = tabs.iter().find(|tab| tab.kind == TabKind::CrawlerUtility) {
+    let (kind, url, title) = if alert.is_some() {
+        (TabKind::Alerts, "yukki://alerts", "Stovecoil Alerts")
+    } else {
+        (TabKind::CrawlerUtility, "yukki://crawler", "Crawler Utility")
+    };
+    if let Some(existing) = tabs.iter().find(|tab| tab.kind == kind) {
         *selected_tab_id = existing.id;
         set_active_tab(tabs, *selected_tab_id);
         return Ok(());
     }
     if tabs.len() >= MAX_TABS {
         return Err(format!(
-            "The browser tab limit is {MAX_TABS}. Close a tab before opening the crawler utility."
+            "The browser tab limit is {MAX_TABS}. Close a tab before opening the utility."
         ));
     }
     let id = *next_tab_id;
     *next_tab_id += 1;
     let bounds = page_rect(size, window.scale_factor());
-    #[cfg(target_os = "linux")]
-    let engine = build_crawler_utility(window, page_host, proxy, id, bounds, true)
-        .map_err(|error| error.to_string())?;
-    #[cfg(target_os = "windows")]
-    let engine = build_crawler_utility(window, toolbar, proxy, id, bounds, true)
-        .map_err(|error| error.to_string())?;
-    #[cfg(all(not(target_os = "linux"), not(target_os = "windows")))]
-    let engine = build_crawler_utility(window, proxy, id, bounds, true)
-        .map_err(|error| error.to_string())?;
+    let engine = if let Some(alert) = alert {
+        build_alert_utility(
+            window,
+            #[cfg(target_os = "windows")]
+            toolbar,
+            #[cfg(target_os = "linux")]
+            page_host,
+            alert, bounds, true,
+        )
+    } else {
+        build_crawler_utility(
+            window,
+            #[cfg(target_os = "windows")]
+            toolbar,
+            #[cfg(target_os = "linux")]
+            page_host,
+            proxy, id, bounds, true,
+        )
+    }.map_err(|error| error.to_string())?;
 
     for tab in tabs.iter() {
         let _ = tab.engine.view.set_visible(false);
     }
     tabs.push(Tab {
         id,
-        kind: TabKind::CrawlerUtility,
+        kind,
         engine,
-        url: "yukki://crawler".to_owned(),
-        title: "Crawler Utility".to_owned(),
+        url: url.to_owned(),
+        title: title.to_owned(),
         last_load_ms: None,
     });
     *selected_tab_id = id;
@@ -1188,6 +1245,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         });
     }
 
+    let mut latest_alert = alerts::Alert {
+        label: "Alerts ?",
+        data: r#"{"ok":false,"rows":[]}"#.into(),
+    };
+    alerts::watch(proxy.clone());
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
 
@@ -1224,6 +1286,17 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
                 let message = format!("Page load completed in {duration_ms} ms");
                 sync_chrome(&toolbar, &window, &tabs, selected_tab_id, &browser_state, &message);
+            }
+            Event::UserEvent(RuntimeEvent::Alerts(alert)) => {
+                latest_alert = alert;
+                let _ = toolbar.evaluate_script(&format!(
+                    "document.getElementById('alerts-tab').textContent = '{}';", latest_alert.label
+                ));
+                if let Some(tab) = tabs.iter().find(|tab| tab.kind == TabKind::Alerts) {
+                    if tab.engine.view.load_html(&alerts::render(&latest_alert)).is_err() {
+                        sync_chrome(&toolbar, &window, &tabs, selected_tab_id, &browser_state, "Alerts refresh failed. Reopen Alerts.");
+                    }
+                }
             }
             Event::UserEvent(RuntimeEvent::Notice(message)) => {
                 sync_chrome(&toolbar, &window, &tabs, selected_tab_id, &browser_state, &message);
@@ -1588,7 +1661,16 @@ fn main() -> Result<(), Box<dyn Error>> {
             Event::UserEvent(RuntimeEvent::Ui(message)) => {
                 let mut status = "Ready".to_owned();
                 match message.action.as_str() {
-                    "ready" => {}
+                    "ready" => {
+                        let _ = toolbar.evaluate_script(&format!(
+                            "document.getElementById('alerts-tab').textContent = '{}';", latest_alert.label
+                        ));
+                    }
+                    "navigate" | "back" | "forward" | "reload" | "bookmark"
+                        if tabs.iter().any(|tab| tab.id == selected_tab_id && tab.kind == TabKind::Alerts) =>
+                    {
+                        status = "Alerts is read-only. Open a browsing tab for navigation.".to_owned();
+                    }
                     "navigate" => {
                         let value = message.url.unwrap_or_default();
                         match resolve_address(&value) {
@@ -1618,21 +1700,22 @@ fn main() -> Result<(), Box<dyn Error>> {
                             status = tab.engine.reload().map(|_| "Reloading".to_owned()).unwrap_or_else(|error| error);
                         }
                     }
-                    "crawler_tab" => {
+                    "crawler_tab" | "alerts_tab" => {
+                        let alert = (message.action == "alerts_tab").then_some(&latest_alert);
                         #[cfg(target_os = "linux")]
-                        let result = add_crawler_tab(
-                            &window, &page_host, &proxy, &mut tabs, &mut next_tab_id,
+                        let result = add_utility_tab(
+                            &window, &page_host, &proxy, alert, &mut tabs, &mut next_tab_id,
                             &mut selected_tab_id, window.inner_size(),
                         );
                         #[cfg(not(target_os = "linux"))]
-                        let result = add_crawler_tab(
+                        let result = add_utility_tab(
                             &window,
                             #[cfg(target_os = "windows")]
                             &toolbar,
-                            &proxy, &mut tabs, &mut next_tab_id,
+                            &proxy, alert, &mut tabs, &mut next_tab_id,
                             &mut selected_tab_id, window.inner_size(),
                         );
-                        status = result.map(|_| "Crawler utility opened".to_owned()).unwrap_or_else(|error| error);
+                        status = result.map(|_| "Utility opened".to_owned()).unwrap_or_else(|error| error);
                     }
                     "new_tab" => {
                         let destination = message.url.as_deref().unwrap_or(DEFAULT_URL);
