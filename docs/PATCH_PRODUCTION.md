@@ -5,7 +5,7 @@ This opt-in maintenance workflow complements the
 a source-controlled candidate and reproducible review evidence, not a
 deployment instruction. The published v6.34.0 SHF remains an independent,
 signed host-WebAssembly activation API; this maintenance workflow is
-post-v6.34.0 development and does not change startup, the scheduler, the
+included in v6.35.0 and does not change startup, the scheduler, the
 three crawler paths, Chaos semantics, or the broker protocols.
 
 ## Trust and responsibilities

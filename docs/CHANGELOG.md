@@ -1,6 +1,10 @@
-## v6.34.0 (release candidate) — Security Hypercompiler Fabric
+## v6.35.0 — Interactive exposure topology
 
-Opt-in native host-WASM patch slot: exact signed manifest and policy verification, bounded candidate compilation, sandboxed smoke test, transactional in-process generation switch and explicit authorized higher-generation rollback. Root Cargo, lockfile and OCI metadata align at 6.34.0; uses the already locked ring 0.17.14 as a direct native dependency. Existing crawler and default boot paths, wire identities and Chaos semantics remain unchanged. [How-to](SECURITY_HYPERCOMPILER.md) · [candidate notes](RELEASE_NOTES_v6.34.0.md). Publication and CI qualification are separate.
+The [Alerts tab](BROWSER_RUNTIME.md#stovecoil-alert-topology) reads a local snapshot from [Stovecoil v0.3.0](https://github.com/rakshas-oss/Stovecoil/releases/tag/v0.3.0). This version also includes [review-first patch production](PATCH_PRODUCTION.md). [Release notes](RELEASE_NOTES_v6.35.0.md).
+
+## v6.34.0 (2026-12-28 UTC) — Security Hypercompiler Fabric
+
+Opt-in native host-WASM patch slot: exact signed manifest and policy verification, bounded candidate compilation, sandboxed smoke test, transactional in-process generation switch and explicit authorized higher-generation rollback. Root Cargo, lockfile and OCI metadata align at 6.34.0; uses the already locked ring 0.17.14 as a direct native dependency. Existing crawler and default boot paths, wire identities and Chaos semantics remain unchanged. [How-to](SECURITY_HYPERCOMPILER.md) · [release notes](RELEASE_NOTES_v6.34.0.md). Publication and CI qualification are separate.
 
 ## v6.33.0 (2026-12-27 UTC) — Boot Hypercompiler and offline bridge
 

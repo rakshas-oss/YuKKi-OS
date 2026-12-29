@@ -6,7 +6,7 @@
 
 Use the **Alerts** toolbar button to open one read-only local tab. An exclamation mark signals affected inventory. A question mark means the input is unavailable, invalid, failed or older than 24 hours. Without configuration the tab stays unavailable and no watcher starts.
 
-1. Build [Stovecoil with topology export](https://github.com/rakshas-oss/Stovecoil/pull/85) and this browser on the same administrator workstation.
+1. Build [Stovecoil v0.3.0](https://github.com/rakshas-oss/Stovecoil/releases/tag/v0.3.0) and the browser from YuKKi-OS v6.35.0 on the same administrator workstation. See the [paired setup guide](RELEASE_NOTES_v6.35.0.md).
 2. Create a private directory for the administrator. After each refresh run `stovecoil-alerts --yukki INVENTORY.json INTELLIGENCE.json DIRECTORY` and monitor its exit status.
 3. Set `YUKKI_STOVECOIL_ALERTS` to the full path of `DIRECTORY/stovecoil-alerts.json` before launching `yukki-browser`. The browser checks this local file every five seconds. It never schedules triage. Only use a directory controlled by the administrator. The file is unsigned and anyone with browser access can view the map.
 
