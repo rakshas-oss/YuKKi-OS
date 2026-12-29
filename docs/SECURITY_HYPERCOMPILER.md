@@ -132,3 +132,29 @@ and smoke probe, replay and explicitly authorized higher-generation rollback,
 bad baseline and size bounds. Check PR/merge CI before release; these tests
 do not qualify physical devices, multi-host rollout, actual advisory fixes,
 or a production key-provisioning system.
+
+## Deliver a reviewed guest to Overhauled
+
+Use the native `wasm_handoff::security_patch::ReceiverBaseline` with
+`HandoffSender::deploy_security_patch(baseline, request, auth, transport, context)`.
+This opt-in embedding call runs on a background worker. It has no boot hook.
+A Smokepack proposal uses the schema above. Sign the exact reviewed bytes
+with the specified domain and authorize their digest independently. Supply
+the replacement bytes and a locally chosen smoke fixture in PatchRequest.
+The adapter samples the system clock itself.
+
+Bind a unique receiver audience to the target on both ends. Provision the
+[mutual TLS transport](WASM_MTLS_TRANSPORT.md), signers and receipt verifier
+from trusted configuration. Reject shared audiences for this workflow.
+Use a fresh deployment ID and a deadline shorter than the message lifetime
+(for example 60 seconds with a 300-second lifetime). The entire message
+lifetime must fit inside the remaining manifest validity window.
+
+The caller serializes work per target, verifies current state and supplies
+the approved baseline. A temporary SHF slot checks the signed replacement,
+compiles it and runs the probe. Only the original verified guest bytes enter
+the standard handoff, with component as module ID and generation as version.
+Overhauled applies its own admission rules. The SHF manifest stays local.
+Persist the verified receipt, check remote state and service health before
+advancing the deployment floor. Reconcile timeouts before retrying.
+The adapter provides no fleet discovery, durable queue or kernel installer.
