@@ -18,6 +18,9 @@ use sha2::{Digest as ShaDigest, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod security_patch;
+
 pub const HANDOFF_CONTRACT: &str = "wasm-handoff/1";
 pub const WASM_CORE_FORMAT: &str = "wasm-core-1";
 pub const MAX_MODULE_BYTES: usize = 64 * 1024 * 1024;
