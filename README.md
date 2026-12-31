@@ -95,7 +95,9 @@ The [checkpoint guide](docs/DISTRIBUTED_NUMERICAL_TRANSPORT.md#resume-an-interru
 shows how to save completed rounds with `--checkpoint` and continue with
 `--resume` after the coordinator restarts. Recovery requires the original
 matrix, the same worker plan and a separate authentication key. The default
-command still starts from the seed.
+command still starts from the seed. To recover from a refused worker connection,
+configure [pre-authorized standby workers](docs/DISTRIBUTED_NUMERICAL_TRANSPORT.md#recover-when-a-worker-is-unavailable).
+A replacement repeats the incomplete round without changing the row plan.
 
 ## v6.32.0 published: authenticated distributed numerical execution
 

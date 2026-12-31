@@ -1,5 +1,12 @@
 ## Unreleased
 
+- The distributed numerical reference can select a pre-authorized, capacity-admitted
+  CPU standby on a confirmed connection refusal. Incomplete rounds are replayed
+  under fresh attempt IDs. The original deadline, ordered aggregation and independent
+  residual verification remain enforced. See [standby recovery](DISTRIBUTED_NUMERICAL_TRANSPORT.md#recover-when-a-worker-is-unavailable).
+  The new `WorkerUnavailable` and `RecoveryExhausted` error variants distinguish
+  refusal and standby exhaustion from other failures.
+
 - Distributed Lanczos can [resume from an authenticated local checkpoint](DISTRIBUTED_NUMERICAL_TRANSPORT.md#resume-an-interrupted-solve)
   after coordinator interruption. The new Rust entry point and example flags are opt-in.
   YSP1 and the Overhauled worker are unchanged. Downstream exhaustive matches on

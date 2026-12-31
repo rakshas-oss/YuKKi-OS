@@ -39,9 +39,10 @@ Lanczos approximates extremal eigenpairs of a large symmetric matrix.
    while awaiting network I/O, during recurrence and final verification; an
    absolute solve deadline bounds waits and prevents late publication. Dropping
    a request does not preempt a CPU operation already admitted by a remote
-   worker. Failed rounds abort the attempt. The default command restarts
-   from the seed. Development builds also support [explicit checkpoint
-   recovery](#resume-an-interrupted-solve) under a new attempt UUID.
+   worker. Failed rounds normally abort the attempt. Development builds
+   support [checkpoint recovery](#resume-an-interrupted-solve) and
+   [standby worker recovery](#recover-when-a-worker-is-unavailable).
+   An authenticated, complete round is required before advancing.
 
 The worker limit is 64, rows 2..4096, full matrix nonzeros at most 1,000,000,
 iterations 1..64 (and at most matrix dimension), coordinator workspace estimate
@@ -183,6 +184,74 @@ the supplied key. The data remains **plaintext** and an older valid snapshot
 of the same job can still be replayed. Protect the directory and key accordingly.
 Worker credentials and executable code stay out of the snapshot.
 
+## Recover when a worker is unavailable
+
+Configure additional explicitly trusted CPU reference workers in a
+`standby_workers` array in the same JSON file. Each entry has the identical
+fields as a primary `workers` entry. For example, add the following
+top-level property to the two-primary example above:
+
+```json
+"standby_workers": [
+  {
+    "node_id": "node-c",
+    "origin": "https://worker-c.example:19455",
+    "identity_path": "/secure/coordinator-identity.pem",
+    "ca_path": "/secure/worker-c-ca.pem",
+    "max_rows": 4096,
+    "max_nonzeros": 1000000,
+    "max_workspace_bytes": 67108864,
+    "compute_weight": 1
+  }
+]
+```
+
+Start the same stateless YSP1 CPU worker on each designated standby and
+configure its own node identity, pinned coordinator certificate and TLS
+trust exactly as for a primary. No worker patch or new protocol is required.
+No extra command-line flag is needed. Both the ordinary command and
+`--checkpoint` / `--resume` use standbys only if configured.
+
+- The initial row plan uses only `workers`. Standby IDs and endpoints must
+  be distinct. At most 64 primaries plus standbys combined are permitted.
+- Each standby must fit at least one complete partition. Its largest eligible
+  partition reservation, including transfer buffers, counts toward the
+  aggregate workspace budget **before** dispatch. Increase the configured
+  total only when measured capacity warrants it. Standby compute weight is
+  validated but does not change the primary partition weights.
+- Only a confirmed TCP connection refusal before request dispatch activates
+  failover. All other TLS errors, HTTP rejections, invalid response bindings,
+  request timeouts and ambiguous disconnects abort the solve.
+- The coordinator picks the first unused eligible standby by node ID. The
+  unavailable worker is retired for this invocation. Each standby is assigned
+  at most once. The entire unfinished round is discarded and repeated against
+  the new assignment under a fresh attempt UUID, with its original deadline
+  and cancellation token. Completed rounds remain in the Krylov basis.
+- If no eligible standby remains, the solve fails without an eigenpair.
+  The last authenticated checkpoint can be resumed later if enabled.
+- A resumed checkpoint retains the original logical partition plan. Active
+  replacements are invocation-local, so each resumed solve rechecks admission
+  and begins with its configured primaries. Standbys are validated from the
+  current caller's authorization and capacities. This supports changed
+  standby endpoints or offers without changing the checkpoint format.
+
+The JSON result includes a `failovers` array when standby mode is configured.
+It lists zero-based round and partition identifiers, unavailable and replacement
+node IDs, and the new attempt UUID. An empty array means no replacement was
+selected. The final eigenpair still passes the independent original-matrix
+residual check. This array is invocation-local, not a durable failure log.
+
+For Rust callers use `solve_distributed_lanczos_with_failover` with
+`NumericalContinuityOptions { solve, checkpoint, standbys }` and read the
+`NumericalContinuityResult`. Custom transports may report
+`NumericalError::WorkerUnavailable` only on confirmed pre-request connection
+refusal. Other errors must remain terminal.
+
+This is bounded standby replacement for the stateless CPU reference. It does
+not implement dynamic discovery, runtime repartitioning, worker preemption,
+device migration, general network fault recovery, or a physical multi-host
+qualification. The default crawler, broker and Chaos paths are unchanged.
+
 ## Verification and limitations
 
 [Paired numerical CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741293065) passed six Rust numerical unit tests and a real two-worker loopback TLS process test (including authentication/identity negative cases and a known eigenpair). [Rustfmt and Clippy](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292635) passed, as did the [separate fixture-to-CPU-eigenpair benchmark](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292611); macOS jobs were cancelled in the broader workflows. These results are correctness/conformance evidence, not physical multi-host, accelerator, production security or measured distributed throughput qualification.
@@ -195,8 +264,8 @@ processes and checks a known eigenvalue and residual from the Rust coordinator.
 The test is a real networked process-level conformance test, not physical
 multi-host qualification. Worker SpMV is CPU-only; CUDA/SYCL/QNN/Ethos-U85
 residency, distributed halo exchange, quantitative transport performance,
-persistent shard sessions, automatic reassignment and independent production
-security qualification remain follow-ons.
+persistent shard sessions, general repartitioning and device-loss recovery,
+and independent production security qualification remain follow-ons.
 
 Run `cargo test --locked --lib numerical_spmv` for recovery, admission, file
 validation, cancellation and numerical checks. With the pinned worker checkout
@@ -206,5 +275,16 @@ against two TLS workers and compares the result with an uninterrupted solve.
 
 ```sh
 python3 -B scripts/test_lanczos_checkpoint.py overhauled-peer/tests \
+  peer-build/numerical_spmv_httpd target/debug/examples/distributed_lanczos
+```
+
+
+The additional Linux failover test starts three real TLS CPU workers. It checks
+that a refusal during a fresh solve or checkpoint continuation preserves the
+healthy baseline eigenpair, that a rejected client certificate fails closed,
+and that a refusal without standbys returns no eigenpair.
+
+```sh
+python3 -B scripts/test_lanczos_failover.py overhauled-peer/tests \
   peer-build/numerical_spmv_httpd target/debug/examples/distributed_lanczos
 ```

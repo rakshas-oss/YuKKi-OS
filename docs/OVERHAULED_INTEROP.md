@@ -44,6 +44,9 @@ The published v6.32.0 coordinator sends full vectors and row-local compressed sp
 Development builds add [opt-in coordinator checkpoints](DISTRIBUTED_NUMERICAL_TRANSPORT.md#resume-an-interrupted-solve).
 After a restart the coordinator uses a new attempt UUID and the same row assignments.
 The worker still receives ordinary YSP1 requests and keeps no checkpoint state.
+Optional [standby recovery](DISTRIBUTED_NUMERICAL_TRANSPORT.md#recover-when-a-worker-is-unavailable)
+reuses the identical stateless worker protocol. The coordinator owns standby admission,
+selection and complete-round replay after a refused TCP connection.
 
 Use [the coordinator guide](DISTRIBUTED_NUMERICAL_TRANSPORT.md) and the [pinned worker guide](https://github.com/rakshas-oss/overhauled/blob/5e2fd3924931812f5bd52981d989809983473ce0/docs/NUMERICAL_SPMV_TRANSPORT.md). Numerical worker authorization is distinct from peer-mesh, BRK, WASM handoff and URL frontier authorization. This route carries explicitly validated matrix data, never page bodies or crawler leases. No ordinary BRK wire or caller default changes.
 
