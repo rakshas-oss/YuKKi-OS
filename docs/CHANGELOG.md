@@ -1,5 +1,13 @@
 ## Unreleased
 
+- Opt-in [predictive resource readiness](DISTRIBUTED_NUMERICAL_TRANSPORT.md#predictive-resource-readiness-unreleased)
+  uses two fresh, time-distinct collector observations to forecast worsening
+  pressure and workspace, then prepares exclusive assignments from existing
+  standby reservations. Only a confirmed TCP refusal can use a fresh,
+  revalidated assignment; otherwise the existing environmental ranking applies.
+  Readiness reports are invocation-local and do not change YSP1 or checkpoints.
+  Rust continuity results add optional predictive readiness and failover-use fields.
+
 - Opt-in [environment-titrated Chaos recovery](DISTRIBUTED_NUMERICAL_TRANSPORT.md#environment-titrated-chaos-recovery-unreleased)
   ranks authorized unused standbys using bounded fresh operator observations,
   pressure-dependent weights and an owned Chaos stream for exact ties.

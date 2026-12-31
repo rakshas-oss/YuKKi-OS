@@ -399,7 +399,7 @@ At least one standby is required. The example ingests this one snapshot at
 startup. For live telemetry in a Rust application, create a
 `RecoveryEnvironmentFeed::new(max_age)` (maximum 300 seconds), call
 `publish(snapshot)` from the trusted collector, and pass the feed to
-`solve_distributed_lanczos_with_environment`. It owns only the latest
+`solve_distributed_lanczos_with_environment`. The ordinary feed owns only the latest
 snapshot; `RecoveryEnvironmentSnapshot::parse_json` limits external JSON
 to 64 KiB. Future/stale input at publication, duplicate node IDs, invalid
 pressure values, replayed generations and regressing timestamps are rejected.
@@ -429,6 +429,124 @@ standby choices while preserving the eigenpair, checks capacity veto and
 authentication rejection, and verifies checkpoint continuation. It is a
 process-level test with synthetic observations, not measured environmental
 or physical accelerator qualification.
+
+## Predictive resource readiness (unreleased)
+
+Predictive mode is a separate opt-in extension of the environmental policy.
+It anticipates short-horizon deterioration and prepares an exclusive local
+standby assignment from the capacity **already reserved by admission**. It
+does not acquire a remote memory lease, warm a GPU, start another worker,
+run a speculative SpMV, preempt the active worker, or declare hardware ready.
+Only the existing confirmed pre-request TCP refusal can activate recovery.
+
+### Forecast and preparation
+
+A predictive feed retains at most two validated, time-distinct snapshots
+(latest and one previous). No history is retained by the ordinary
+environmental mode. Both samples must still be within the configured maximum
+age and at least 100 milliseconds apart. Repeated same-time generations
+replace the latest observation without extending history freshness. A node
+must appear in both samples with the same failure-domain label; missing or
+changed context is not a trend.
+
+For each of the six reported pressures (queue, network, execution, thermal,
+power, recent failure), extrapolate only the **worsening** direction:
+
+```text
+projected_pressure = min(10000, current + max(0, current - previous) * t / dt)
+projected_workspace = max(0, current - max(0, previous - current) * t / dt)
+```
+
+Here `dt` is sample spacing and `t` is total time from the latest sample
+to the projected point. Calculations use bounded integer arithmetic.
+The forecast adds no speculative improvement or extra capacity. The
+lookahead from now is limited by the requested horizon (100 ms–60 seconds),
+remaining solve deadline, the remaining freshness of both samples, and
+`2 * dt - latest_sample_age`. If the usable lookahead is zero or evidence
+is absent, too close together, stale or busy, no readiness plan is made.
+
+At the initial or resumed round boundary and after each completed nonterminal
+round, predict each active worker's maximum pressure (including required
+workspace divided by projected available workspace). A value at or above
+the configured trigger marks an at-risk partition. This is a conservative
+stress indicator, not an estimated probability of failure. The planner
+orders the at-risk partitions by highest projected pressure first, then
+partition ID. For each, it prepares an unused, already eligible standby
+whose current and projected workspace cover that exact shard reservation,
+whose projected pressure is below the trigger, and whose two samples are
+fresh. It ranks eligible candidates by projected maximum pressure plus a
+shared-failure-domain penalty (1,000 basis points if same, 500 if unknown,
+0 if distinct), then node ID. A standby can appear in only one prepared
+assignment. This bounded greedy policy prioritizes the greatest risk;
+it does not claim a globally optimal matching.
+
+On an actual refusal, the environment ranker rechecks the prepared
+candidate against the current observation generation, time validity,
+existing unused/eligible list and fresh observed workspace. The still-valid
+prepared assignment is explicitly preferred; otherwise the existing measured
+environment/legacy policy selects the standby. Chaos continues to break only
+exact ties in measured ranking and is never advanced by speculative planning.
+All preparation for the round is invalidated after a real reassignment,
+and recalculated at the next safe boundary. Forecasted low workspace can
+prevent preparation, but is not itself a hard recovery veto; current
+admission and validated observed workspace remain authoritative.
+
+### Enable it
+
+For Rust callers, create `RecoveryEnvironmentFeed::new_predictive(max_age)`,
+publish actual timestamped collector samples, and call
+`solve_distributed_lanczos_with_prediction` with
+`PredictiveRecoveryOptions { environment: &feed, horizon, trigger_pressure_bps }`.
+The feed can accept newer generations from a trusted collector while the
+application is running. It does not autonomously collect sensor or network
+data. The original failover and environmental modes remain available.
+
+For the standalone coordinator, add the `prediction` object inside the
+existing `recovery_environment` object:
+
+```python
+# previous_snapshot and latest_snapshot are two actual observation envelopes
+# from your trusted collector, with their original timestamps and generations.
+config["recovery_environment"] = {
+    "max_age_seconds": 30,
+    "snapshot": latest_snapshot,
+    "prediction": {
+        "previous_snapshot": previous_snapshot,
+        "horizon_seconds": 2,
+        "trigger_pressure_bps": 8000
+    }
+}
+```
+
+The example reads the two supplied snapshots only at startup; the live Rust
+feed supports ongoing publication. The planner reserves an additional 64 KiB
+of coordinator allowance on top of the 40 KiB environmental allowance.
+The collector separately owns its two bounded observation snapshots. A
+successful invocation includes an optional `predictive_readiness` summary
+with planning/usable/unavailable boundary counts, the number of prepared
+assignments (including repeats at subsequent boundaries), forecast preferences
+rejected at recovery, prepared replacements used, and the last usable plan
+with forecastable/at-risk/uncovered partition counts. A failover that actually
+uses preparation includes its forecast generation, before-round and assignment
+as `prediction`; its environment mode is `prediction_prepared`. The last
+plan is historical audit data, not a standing reservation. None of this
+changes the durable checkpoint format, deadline, cancellation, authentication,
+numerical residual check, or normal crawler/Chaos/broker paths.
+
+Run the real TLS process test against the paired profile worker:
+
+```sh
+python3 -B scripts/test_lanczos_prediction.py overhauled-profile-peer/tests \
+  profile-peer-build/numerical_spmv_httpd target/debug/examples/distributed_lanczos
+```
+
+It verifies preparation before a real refusal, choice of a healthier
+projected standby over a currently cheaper but deteriorating one, safe
+fallback without a distinct sample pair, certificate rejection, and fresh
+and checkpoint-resumed eigenpair parity. The observations are synthetic;
+the model is not calibrated against physical failure rates or hardware
+resource availability. Real remote leasing/provisioning and forecast
+calibration remain separate follow-ons.
 
 ## Verification and limitations
 

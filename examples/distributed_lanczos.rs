@@ -18,10 +18,11 @@ mod native {
         distributed_eigensolver::{DistributedEigenJob, WorkerOffer, MAX_DISTRIBUTED_NODES},
         numerical_spmv::{
             matrix_digest_hex, solve_distributed_lanczos_with_environment,
-            solve_distributed_lanczos_with_failover, CheckpointMode, LanczosCheckpoint,
-            MtlsNumericalTransport, NumericalBackend, NumericalContinuityOptions, NumericalCsr,
-            NumericalSolveOptions, NumericalWorkerConfig, RecoveryEnvironmentFeed,
-            RecoveryEnvironmentSnapshot, MAX_NUMERICAL_NONZEROS, MAX_NUMERICAL_ROWS,
+            solve_distributed_lanczos_with_failover, solve_distributed_lanczos_with_prediction,
+            CheckpointMode, LanczosCheckpoint, MtlsNumericalTransport, NumericalBackend,
+            NumericalContinuityOptions, NumericalCsr, NumericalSolveOptions, NumericalWorkerConfig,
+            PredictiveRecoveryOptions, RecoveryEnvironmentFeed, RecoveryEnvironmentSnapshot,
+            MAX_NUMERICAL_NONZEROS, MAX_NUMERICAL_ROWS,
         },
     };
     use zeroize::Zeroizing;
@@ -50,6 +51,16 @@ mod native {
     struct RecoveryConfig {
         max_age_seconds: u64,
         snapshot: RecoveryEnvironmentSnapshot,
+        #[serde(default)]
+        prediction: Option<PredictionConfig>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct PredictionConfig {
+        horizon_seconds: u64,
+        trigger_pressure_bps: u16,
+        previous_snapshot: RecoveryEnvironmentSnapshot,
     }
 
     #[derive(Deserialize)]
@@ -178,10 +189,22 @@ mod native {
 
         let environment = match config.recovery_environment {
             Some(recovery) => {
-                let feed =
-                    RecoveryEnvironmentFeed::new(Duration::from_secs(recovery.max_age_seconds))?;
+                let max_age = Duration::from_secs(recovery.max_age_seconds);
+                let (feed, prediction) = if let Some(prediction) = recovery.prediction {
+                    let feed = RecoveryEnvironmentFeed::new_predictive(max_age)?;
+                    feed.publish(prediction.previous_snapshot)?;
+                    (
+                        feed,
+                        Some((
+                            Duration::from_secs(prediction.horizon_seconds),
+                            prediction.trigger_pressure_bps,
+                        )),
+                    )
+                } else {
+                    (RecoveryEnvironmentFeed::new(max_age)?, None)
+                };
                 feed.publish(recovery.snapshot)?;
-                Some(feed)
+                Some((feed, prediction))
             }
             None => None,
         };
@@ -267,11 +290,28 @@ mod native {
             checkpoint,
             standbys,
         };
-        let result = if let Some(feed) = &environment {
-            solve_distributed_lanczos_with_environment(
-                view, &job, primaries, &transport, &stop, continuity, feed,
-            )
-            .await
+        let result = if let Some((feed, prediction)) = &environment {
+            if let Some((horizon, trigger_pressure_bps)) = prediction {
+                solve_distributed_lanczos_with_prediction(
+                    view,
+                    &job,
+                    primaries,
+                    &transport,
+                    &stop,
+                    continuity,
+                    PredictiveRecoveryOptions {
+                        environment: feed,
+                        horizon: *horizon,
+                        trigger_pressure_bps: *trigger_pressure_bps,
+                    },
+                )
+                .await
+            } else {
+                solve_distributed_lanczos_with_environment(
+                    view, &job, primaries, &transport, &stop, continuity, feed,
+                )
+                .await
+            }
         } else {
             solve_distributed_lanczos_with_failover(
                 view, &job, primaries, &transport, &stop, continuity,
@@ -291,6 +331,9 @@ mod native {
         });
         if !standbys.is_empty() {
             output["failovers"] = serde_json::to_value(result.failovers)?;
+        }
+        if let Some(readiness) = result.predictive_readiness {
+            output["predictive_readiness"] = serde_json::to_value(readiness)?;
         }
         println!("{output}");
         Ok(())

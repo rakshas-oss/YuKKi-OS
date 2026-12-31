@@ -102,6 +102,10 @@ For an opt-in [environment-titrated recovery policy](docs/DISTRIBUTED_NUMERICAL_
 supply fresh collector observations to weigh queue, workspace, link,
 execution, thermal, power, failure history and fault-domain pressures. Chaos
 breaks only exact best-score ties among already-admitted standbys.
+The optional [predictive readiness policy](docs/DISTRIBUTED_NUMERICAL_TRANSPORT.md#predictive-resource-readiness-unreleased)
+uses two fresh observations to prepare an already-reserved standby before
+a forecasted resource constraint; actual failover still requires confirmed
+connection refusal and fresh eligibility checks.
 
 ## v6.32.0 published: authenticated distributed numerical execution
 

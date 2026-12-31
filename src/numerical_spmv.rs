@@ -26,6 +26,7 @@ use crate::symmetric_eigen::{symmetric_eigen_decomposition_with_options, EigenEr
 mod checkpoint;
 mod environment;
 mod failover;
+mod prediction;
 pub use checkpoint::{CheckpointError, CheckpointMode, LanczosCheckpoint};
 use environment::RecoveryRanker;
 pub use environment::{
@@ -35,6 +36,11 @@ pub use environment::{
 };
 use failover::FailoverState;
 pub use failover::{NumericalContinuityOptions, NumericalContinuityResult, NumericalFailover};
+use prediction::{PredictionPreference, PredictivePlanner};
+pub use prediction::{
+    PredictiveAssignment, PredictiveReadinessPlan, PredictiveReadinessSummary,
+    PredictiveRecoveryOptions, PredictiveRecoveryUse,
+};
 
 pub const MAX_NUMERICAL_ROWS: usize = 4096;
 pub const MAX_NUMERICAL_NONZEROS: usize = 1_000_000;
@@ -649,6 +655,7 @@ struct SolveContext<'a, T> {
     deadline: Instant,
     failover: Option<FailoverState>,
     recovery_ranker: Option<RecoveryRanker<'a>>,
+    predictor: Option<PredictivePlanner<'a>>,
 }
 
 impl<T: NumericalTransport> SolveContext<'_, T> {
@@ -688,6 +695,7 @@ impl<T: NumericalTransport> SolveContext<'_, T> {
                                 round,
                                 attempt,
                                 self.recovery_ranker.as_mut(),
+                                self.predictor.as_mut(),
                             )?;
                             self.attempt = *attempt.as_bytes();
                             continue 'round;
@@ -888,7 +896,7 @@ pub async fn solve_distributed_lanczos_with_failover<T: NumericalTransport>(
         transport,
         cancellation,
         continuity,
-        None,
+        RecoveryPolicy::Default,
     )
     .await
 }
@@ -912,9 +920,40 @@ pub async fn solve_distributed_lanczos_with_environment<T: NumericalTransport>(
         transport,
         cancellation,
         continuity,
-        Some(environment),
+        RecoveryPolicy::Environmental(environment),
     )
     .await
+}
+
+/// Opt-in conservative standby readiness planning at safe round boundaries.
+/// Forecasts may prepare one already-admitted standby per at-risk partition;
+/// only confirmed TCP refusal can use a still-fresh plan, never a forecast alone.
+pub async fn solve_distributed_lanczos_with_prediction<T: NumericalTransport>(
+    matrix: NumericalCsr<'_>,
+    job: &DistributedEigenJob,
+    offers: &[WorkerOffer],
+    transport: &T,
+    cancellation: &AtomicBool,
+    continuity: NumericalContinuityOptions<'_>,
+    prediction: PredictiveRecoveryOptions<'_>,
+) -> Result<NumericalContinuityResult, NumericalError> {
+    prediction.validate()?;
+    solve_distributed_lanczos_inner(
+        matrix,
+        job,
+        offers,
+        transport,
+        cancellation,
+        continuity,
+        RecoveryPolicy::Predictive(prediction),
+    )
+    .await
+}
+
+enum RecoveryPolicy<'a> {
+    Default,
+    Environmental(&'a RecoveryEnvironmentFeed),
+    Predictive(PredictiveRecoveryOptions<'a>),
 }
 
 async fn solve_distributed_lanczos_inner<T: NumericalTransport>(
@@ -924,8 +963,13 @@ async fn solve_distributed_lanczos_inner<T: NumericalTransport>(
     transport: &T,
     cancellation: &AtomicBool,
     continuity: NumericalContinuityOptions<'_>,
-    environment: Option<&RecoveryEnvironmentFeed>,
+    policy: RecoveryPolicy<'_>,
 ) -> Result<NumericalContinuityResult, NumericalError> {
+    let (environment, prediction) = match policy {
+        RecoveryPolicy::Default => (None, None),
+        RecoveryPolicy::Environmental(feed) => (Some(feed), None),
+        RecoveryPolicy::Predictive(options) => (Some(options.environment), Some(options)),
+    };
     let NumericalContinuityOptions {
         solve: options,
         checkpoint,
@@ -969,8 +1013,18 @@ async fn solve_distributed_lanczos_inner<T: NumericalTransport>(
     // normal requests. Account for the extra invocation-local audit records.
     if environment.is_some() {
         const RECOVERY_RESERVE: u64 = MAX_DISTRIBUTED_NODES as u64 * 512 + 8 * 1024;
+        // A separate bounded allowance for two-node trends, matching scratch,
+        // one-readiness-plan reporting, and any use records; no remote lease.
+        const PREDICTIVE_RESERVE: u64 = 64 * 1024;
         coordinator = coordinator
-            .checked_add(RECOVERY_RESERVE)
+            .checked_add(
+                RECOVERY_RESERVE
+                    + if prediction.is_some() {
+                        PREDICTIVE_RESERVE
+                    } else {
+                        0
+                    },
+            )
             .filter(|&bytes| {
                 bytes <= options.max_coordinator_workspace_bytes
                     && bytes <= MAX_COORDINATOR_WORKSPACE_BYTES
@@ -999,6 +1053,7 @@ async fn solve_distributed_lanczos_inner<T: NumericalTransport>(
         deadline,
         failover,
         recovery_ranker: environment.map(|feed| RecoveryRanker::new(feed, job.seed)),
+        predictor: prediction.map(PredictivePlanner::new),
     };
 
     let steps = job.max_iterations.min(matrix.rows);
@@ -1017,6 +1072,13 @@ async fn solve_distributed_lanczos_inner<T: NumericalTransport>(
     };
     for iteration in state.alphas.len()..steps {
         check_stop(cancellation, deadline)?;
+        if let (Some(failover), Some(predictor)) = (&context.failover, &mut context.predictor) {
+            failover.prepare_prediction(
+                iteration as u32,
+                predictor,
+                deadline.saturating_duration_since(Instant::now()),
+            );
+        }
         let q = &state.basis[iteration];
         let mut work = context.global_spmv(iteration as u32, q).await?;
         let alpha = dot(q, &work)?;
@@ -1097,6 +1159,7 @@ async fn solve_distributed_lanczos_inner<T: NumericalTransport>(
             iterations: dimension,
         },
         failovers: context.failover.map_or_else(Vec::new, |state| state.events),
+        predictive_readiness: context.predictor.map(PredictivePlanner::finish),
     })
 }
 
