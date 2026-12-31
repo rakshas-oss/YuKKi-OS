@@ -39,9 +39,9 @@ Lanczos approximates extremal eigenpairs of a large symmetric matrix.
    while awaiting network I/O, during recurrence and final verification; an
    absolute solve deadline bounds waits and prevents late publication. Dropping
    a request does not preempt a CPU operation already admitted by a remote
-   worker. No retries of individual operations on ambiguous outcome. Recovery
-   is an explicit fresh full solve with a new UUID; no durable checkpoint,
-   reassignment or remote device-loss recovery is implemented.
+   worker. Failed rounds abort the attempt. The default command restarts
+   from the seed. Development builds also support [explicit checkpoint
+   recovery](#resume-an-interrupted-solve) under a new attempt UUID.
 
 The worker limit is 64, rows 2..4096, full matrix nonzeros at most 1,000,000,
 iterations 1..64 (and at most matrix dimension), coordinator workspace estimate
@@ -112,6 +112,77 @@ A shorter Krylov iteration limit may legitimately not converge; increase only
 within the stated bounds after reviewing the workload. Do not infer remote
 GPU execution from this CPU reference or an authenticated peer.
 
+## Resume an interrupted solve
+
+This opt-in feature is available in the development source after v6.35.0.
+Use it when repeating a long solve costs more than writing a checkpoint after
+each complete, nonterminal round. The original command and
+`solve_distributed_lanczos` still do no checkpoint I/O.
+
+**Start a new job.** Use a unique `job_id` in the config and a private local
+directory dedicated to this solve. Generate a separate random 32-byte key once.
+Keep the key outside the checkpoint directory and separate from TLS credentials.
+
+```sh
+umask 077
+run_dir=$(mktemp -d "$HOME/yukki-lanczos.XXXXXXXX") || exit 1
+mkdir "$run_dir/state" || exit 1
+openssl rand -out "$run_dir/recovery.key" 32 || exit 1
+printf 'Keep this run directory for recovery: %s\n' "$run_dir"
+cargo run --locked --example distributed_lanczos -- matrix.ycsr1 config.json \
+  --checkpoint "$run_dir/state" "$run_dir/recovery.key"
+```
+
+**After an interruption**, set `run_dir` to the path printed above if you are
+in a new shell. Use the same matrix, config and key. If `state/lanczos.chk`
+exists, continue with the following command.
+
+```sh
+cargo run --locked --example distributed_lanczos -- matrix.ycsr1 config.json \
+  --resume "$run_dir/state" "$run_dir/recovery.key"
+```
+
+A restart discards the unfinished round and repeats all its partitions. For
+example, if round 8 completed and only one worker replied in round 9, both
+workers repeat round 9. Rounds 1 through 8 are preserved. The coordinator
+assigns a new attempt UUID, rebuilds the worker plan, checks current resource
+limits and applies a new attempt deadline. It always checks the final residual
+against the original matrix before printing an eigenpair.
+
+- **No committed file yet** means there is no progress to resume. Start fresh
+  in a new directory. A solve that terminates in the first round saves no file.
+- **An incompatible or damaged file** stops the solve before worker dispatch.
+  Check the key, job ID, exact matrix digest, seed, tolerance, iteration limit,
+  worker IDs and row assignments. Reordering the same offers is allowed.
+- **A busy directory** means a coordinator or its last disk write still holds
+  the lock. Wait for it to finish. Never unlink a live lock file.
+- **After success**, the last resumable boundary remains until you retire the
+  directory. Reusing it repeats the final work and verification. Use a fresh
+  directory for a different job.
+
+Rust callers can use `solve_distributed_lanczos_with_checkpoint` with the
+same arguments plus `LanczosCheckpoint { directory, key, mode }`. Choose
+`CheckpointMode::Create` or `CheckpointMode::Resume`. Handle
+`NumericalError::Checkpoint` separately from worker and convergence errors.
+
+### Storage and trust limits
+
+The coordinator reserves `lanczos.lock`, `lanczos.pending` and `lanczos.chk`.
+A new solve refuses existing data or staging files. A verified resume ignores
+and removes stale staging data. The writer syncs the pending file, renames it
+within the same directory, and on Unix syncs the directory. Use local storage
+supporting exclusive file locks and atomic replacement. A disk operation
+already in progress may finish after cancellation or a deadline. No partial
+eigenpair is returned.
+
+The versioned YLC1 file preserves the binary64 basis, next input vector and
+recurrence coefficients. Its maximum size is 2,098,233 bytes. Allow space for
+two such files during replacement. The workspace check counts an additional
+job-sized serialization buffer. HMAC-SHA-256 authenticates the snapshot with
+the supplied key. The data remains **plaintext** and an older valid snapshot
+of the same job can still be replayed. Protect the directory and key accordingly.
+Worker credentials and executable code stay out of the snapshot.
+
 ## Verification and limitations
 
 [Paired numerical CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741293065) passed six Rust numerical unit tests and a real two-worker loopback TLS process test (including authentication/identity negative cases and a known eigenpair). [Rustfmt and Clippy](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292635) passed, as did the [separate fixture-to-CPU-eigenpair benchmark](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292611); macOS jobs were cancelled in the broader workflows. These results are correctness/conformance evidence, not physical multi-host, accelerator, production security or measured distributed throughput qualification.
@@ -124,5 +195,16 @@ processes and checks a known eigenvalue and residual from the Rust coordinator.
 The test is a real networked process-level conformance test, not physical
 multi-host qualification. Worker SpMV is CPU-only; CUDA/SYCL/QNN/Ethos-U85
 residency, distributed halo exchange, quantitative transport performance,
-persistent shard sessions, durable checkpoint/reassignment and independent
-production security qualification remain follow-ons.
+persistent shard sessions, automatic reassignment and independent production
+security qualification remain follow-ons.
+
+Run `cargo test --locked --lib numerical_spmv` for recovery, admission, file
+validation, cancellation and numerical checks. With the pinned worker checkout
+and binaries built as in [numerical interop CI](../.github/workflows/numerical-spmv-interop.yml),
+the Linux process test kills a coordinator after a committed round, resumes
+against two TLS workers and compares the result with an uninterrupted solve.
+
+```sh
+python3 -B scripts/test_lanczos_checkpoint.py overhauled-peer/tests \
+  peer-build/numerical_spmv_httpd target/debug/examples/distributed_lanczos
+```
