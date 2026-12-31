@@ -19,7 +19,12 @@ def main():
     parser.add_argument("peer_tests", type=Path)
     parser.add_argument("worker", type=Path)
     parser.add_argument("coordinator", type=Path)
+    parser.add_argument("--backend-profiles", action="store_true",
+                        help="Require explicit worker FP64 profiles (new paired worker)")
+    parser.add_argument("--cuda-primary", action="store_true",
+                        help="Require a real CUDA device for node-b; recover onto CPU")
     args = parser.parse_args()
+    explicit = args.backend_profiles or args.cuda_primary
     sys.path.insert(0, str(args.peer_tests.resolve()))
     from numerical_spmv_live_test import certificates, start_worker
 
@@ -30,7 +35,9 @@ def main():
         workers = []
         for node in ("node-a", "node-b", "node-c"):
             owner = primary_b if node == "node-b" else stack
-            port = start_worker(owner, str(args.worker.resolve()), root, node, fingerprint)
+            backend = "cuda-fp64" if args.cuda_primary and node == "node-b" else "cpu-fp64"
+            worker_args = (owner, str(args.worker.resolve()), root, node, fingerprint)
+            port = start_worker(*worker_args, backend=backend) if explicit else start_worker(*worker_args)
             workers.append({
                 "node_id": node,
                 "origin": f"https://localhost:{port}",
@@ -39,6 +46,8 @@ def main():
                 "max_rows": 3, "max_nonzeros": 5,
                 "max_workspace_bytes": 2**21, "compute_weight": 1,
             })
+            if explicit:
+                workers[-1]["backend"] = backend
         initial = {
             "job_id": "worker-failover", "max_iterations": 3,
             "tolerance": 1e-10, "seed": 7, "timeout_seconds": 20,
@@ -76,6 +85,21 @@ def main():
         assert denied.returncode != 0 and not denied.stdout, denied
         workers[1]["identity_path"] = old_identity
 
+        if explicit:
+            # Backend mismatch is a terminal protocol error, never an excuse
+            # to fall over to a healthy standby. NPU profiles are not admitted.
+            original_backend = workers[1]["backend"]
+            mismatch = "cpu-fp64" if original_backend == "cuda-fp64" else "cuda-fp64"
+            for wrong_backend in (mismatch, "npu-fp64"):
+                workers[1]["backend"] = wrong_backend
+                config.write_text(json.dumps(initial))
+                denied = subprocess.run(cmd, capture_output=True, timeout=30, check=False)
+                assert denied.returncode != 0 and not denied.stdout, denied
+            # A resume may explicitly change an endpoint's backend profile
+            # without changing the authenticated logical partition format.
+            workers[1]["backend"] = original_backend
+            config.write_text(json.dumps(initial))
+
         primary_b.close()
         # Reserve an unused IPv4 port without listening. This avoids a race
         # with another process taking the stopped worker's old port.
@@ -94,7 +118,14 @@ def main():
                 "unavailable_node": "node-b", "replacement_node": "node-c",
                 "new_attempt": attempt,
             }], events
-            assert recovered == baseline, (recovered, baseline)
+            if args.cuda_primary:
+                # Mixed FP64 backends need not have bitwise-identical summation.
+                assert abs(recovered["eigenvalue"] - baseline["eigenvalue"]) < 1e-10
+                assert recovered["residual_norm"] < 1e-10
+                assert recovered["matrix_digest_sha256"] == baseline["matrix_digest_sha256"]
+                assert recovered["iterations"] == baseline["iterations"]
+            else:
+                assert recovered == baseline, (recovered, baseline)
 
         # No standby means a fresh invocation must stop on the same refusal.
         initial["standby_workers"] = []
