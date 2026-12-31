@@ -16,10 +16,10 @@ mod native {
     use yukkios::{
         distributed_eigensolver::{DistributedEigenJob, WorkerOffer, MAX_DISTRIBUTED_NODES},
         numerical_spmv::{
-            matrix_digest_hex, solve_distributed_lanczos,
-            solve_distributed_lanczos_with_checkpoint, CheckpointMode, LanczosCheckpoint,
-            MtlsNumericalTransport, NumericalCsr, NumericalSolveOptions, NumericalWorkerConfig,
-            MAX_NUMERICAL_NONZEROS, MAX_NUMERICAL_ROWS,
+            matrix_digest_hex, solve_distributed_lanczos_with_failover, CheckpointMode,
+            LanczosCheckpoint, MtlsNumericalTransport, NumericalContinuityOptions, NumericalCsr,
+            NumericalSolveOptions, NumericalWorkerConfig, MAX_NUMERICAL_NONZEROS,
+            MAX_NUMERICAL_ROWS,
         },
     };
     use zeroize::Zeroizing;
@@ -53,6 +53,8 @@ mod native {
         max_total_workspace_bytes: u64,
         max_coordinator_workspace_bytes: u64,
         workers: Vec<Worker>,
+        #[serde(default)]
+        standby_workers: Vec<Worker>,
     }
 
     type AnyError = Box<dyn std::error::Error>;
@@ -154,21 +156,26 @@ mod native {
         let matrix = OwnedCsr::read(&read_limited(&args[1], MAX_MATRIX_BYTES)?)?;
         let config: Config = serde_json::from_slice(&read_limited(&args[2], MAX_CONFIG_BYTES)?)?;
         if !(2..=MAX_DISTRIBUTED_NODES).contains(&config.workers.len())
+            || config.workers.len() + config.standby_workers.len() > MAX_DISTRIBUTED_NODES
             || config.timeout_seconds == 0
             || config.timeout_seconds > 600
         {
             return Err("invalid worker count or deadline".into());
         }
 
-        let mut materials = Vec::with_capacity(config.workers.len());
-        for worker in &config.workers {
+        let all_workers: Vec<_> = config
+            .workers
+            .iter()
+            .chain(&config.standby_workers)
+            .collect();
+        let mut materials = Vec::with_capacity(all_workers.len());
+        for worker in &all_workers {
             materials.push((
                 Zeroizing::new(read_limited(&worker.identity_path, MAX_PEM_BYTES)?),
                 read_limited(&worker.ca_path, MAX_PEM_BYTES)?,
             ));
         }
-        let worker_configs: Vec<_> = config
-            .workers
+        let worker_configs: Vec<_> = all_workers
             .iter()
             .zip(&materials)
             .map(|(worker, (identity, ca))| NumericalWorkerConfig {
@@ -178,8 +185,7 @@ mod native {
                 server_ca_pem: ca,
             })
             .collect();
-        let offers: Vec<_> = config
-            .workers
+        let offers: Vec<_> = all_workers
             .iter()
             .map(|worker| WorkerOffer {
                 node_id: worker.node_id.clone(),
@@ -217,40 +223,42 @@ mod native {
             timeout: Duration::from_secs(config.timeout_seconds),
             max_coordinator_workspace_bytes: config.max_coordinator_workspace_bytes,
         };
-        let result = match checkpoint {
-            None => {
-                solve_distributed_lanczos(view, &job, &offers, &transport, &stop, options).await
-            }
-            Some((mode, directory, key)) => {
-                solve_distributed_lanczos_with_checkpoint(
-                    view,
-                    &job,
-                    &offers,
-                    &transport,
-                    &stop,
-                    options,
-                    LanczosCheckpoint {
-                        mode,
-                        directory,
-                        key: &key,
-                    },
-                )
-                .await
-            }
-        };
+        let checkpoint = checkpoint
+            .as_ref()
+            .map(|(mode, directory, key)| LanczosCheckpoint {
+                mode: *mode,
+                directory,
+                key,
+            });
+        let (primaries, standbys) = offers.split_at(config.workers.len());
+        let result = solve_distributed_lanczos_with_failover(
+            view,
+            &job,
+            primaries,
+            &transport,
+            &stop,
+            NumericalContinuityOptions {
+                solve: options,
+                checkpoint,
+                standbys,
+            },
+        )
+        .await;
         signal.abort();
         let result = result?;
-        println!(
-            "{}",
-            serde_json::json!({
-                "attempt": uuid::Uuid::from_bytes(result.attempt).to_string(),
-                "matrix_digest_sha256": matrix_digest_hex(&result.matrix_digest),
-                "eigenvalue": result.eigenvalue,
-                "eigenvector": result.eigenvector,
-                "residual_norm": result.residual_norm,
-                "iterations": result.iterations
-            })
-        );
+        let pair = result.eigenpair;
+        let mut output = serde_json::json!({
+            "attempt": uuid::Uuid::from_bytes(pair.attempt).to_string(),
+            "matrix_digest_sha256": matrix_digest_hex(&pair.matrix_digest),
+            "eigenvalue": pair.eigenvalue,
+            "eigenvector": pair.eigenvector,
+            "residual_norm": pair.residual_norm,
+            "iterations": pair.iterations
+        });
+        if !standbys.is_empty() {
+            output["failovers"] = serde_json::to_value(result.failovers)?;
+        }
+        println!("{output}");
         Ok(())
     }
 }

@@ -284,9 +284,11 @@ The reference implements versioned authenticated messages, bounded CSR/vector
 transfer, per-node and aggregate workspace estimates, cancellation/deadline
 fences and whole-attempt restart. Development builds also support
 [local coordinator recovery](DISTRIBUTED_NUMERICAL_TRANSPORT.md#resume-an-interrupted-solve).
-Production work must qualify actual process and device allocations, remote
-preemption and teardown, storage durability, reassignment and node/device-loss handling. A failed round never publishes
-partial output.
+An admitted standby can replace a primary after a confirmed connection refusal,
+replaying the complete round. Production work must qualify actual process and
+device allocations, remote preemption and teardown, storage durability, dynamic
+repartitioning and broader node/device-loss handling. A failed round never
+publishes partial output.
 
 [Paired numerical CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741293065) passed six Rust numerical unit tests and a real two-worker loopback TLS process test (including authentication/identity negative cases and a known eigenpair). [Rustfmt and Clippy](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292635) passed, as did the [separate fixture-to-CPU-eigenpair benchmark](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292611); macOS jobs were cancelled in the broader workflows. These results are correctness/conformance evidence, not physical multi-host, accelerator, production security or measured distributed throughput qualification.
 
@@ -547,6 +549,8 @@ its own correctness and measured benefit.
 - **Reference cancellation/recovery:** absolute deadline, cooperative cancellation,
   fail-closed aggregation and new-attempt restart. The opt-in checkpoint path
   restores complete numerical rounds under the same worker plan.
+- Pre-authorized CPU standby replacement handles a confirmed connection
+  refusal with full round replay, bounded admission and a fresh attempt ID.
 - Qualify persistent shard residency, actual allocation/admission and remote
   device-loss cancellation/reassignment before production.
 - Validate heterogeneous node combinations and partial failure behavior.

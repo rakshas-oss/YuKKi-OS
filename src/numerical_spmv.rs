@@ -24,7 +24,10 @@ use crate::distributed_eigensolver::{
 use crate::symmetric_eigen::{symmetric_eigen_decomposition_with_options, EigenError};
 
 mod checkpoint;
+mod failover;
 pub use checkpoint::{CheckpointError, CheckpointMode, LanczosCheckpoint};
+use failover::FailoverState;
+pub use failover::{NumericalContinuityOptions, NumericalContinuityResult, NumericalFailover};
 
 pub const MAX_NUMERICAL_ROWS: usize = 4096;
 pub const MAX_NUMERICAL_NONZEROS: usize = 1_000_000;
@@ -52,6 +55,10 @@ pub enum NumericalError {
     Wire,
     #[error("authenticated numerical transport failed")]
     Transport,
+    #[error("numerical worker refused the initial TCP connection")]
+    WorkerUnavailable,
+    #[error("no eligible unused numerical standby remains")]
+    RecoveryExhausted,
     #[error("numerical solve cancelled")]
     Cancelled,
     #[error("numerical solve deadline exceeded")]
@@ -246,7 +253,9 @@ fn decode_response(bytes: &[u8], binding: &RequestBinding) -> Result<Vec<f64>, N
 
 /// A caller-supplied worker transport. The provided implementation below
 /// requires TLS 1.3 and explicit certificate trust; test transports are not
-/// evidence of authenticated remote execution.
+/// evidence of authenticated remote execution. A custom transport must emit
+/// `NumericalError::WorkerUnavailable` only for a confirmed pre-request
+/// connection refusal; that is the sole automatic reassignment signal.
 pub trait NumericalTransport {
     fn exchange<'a>(
         &'a self,
@@ -329,6 +338,7 @@ impl MtlsNumericalTransport {
                 .https_only(true)
                 .http1_only()
                 .redirect(reqwest::redirect::Policy::none())
+                .retry(reqwest::retry::never())
                 .no_proxy()
                 .connect_timeout(timeout.min(Duration::from_secs(5)))
                 .timeout(timeout)
@@ -344,6 +354,26 @@ impl MtlsNumericalTransport {
         }
         Ok(Self { workers })
     }
+}
+
+// The connector must establish a TCP connection before authentication or
+// sending a request. Only a typed connection refusal is eligible for failover;
+// TLS, HTTP, timeout and ambiguous I/O failures remain terminal.
+fn classify_connect_error(error: reqwest::Error) -> NumericalError {
+    use std::{error::Error, io};
+    if error.is_connect() {
+        let mut source = error.source();
+        while let Some(cause) = source {
+            if cause
+                .downcast_ref::<io::Error>()
+                .is_some_and(|io_error| io_error.kind() == io::ErrorKind::ConnectionRefused)
+            {
+                return NumericalError::WorkerUnavailable;
+            }
+            source = cause.source();
+        }
+    }
+    NumericalError::Transport
 }
 
 impl NumericalTransport for MtlsNumericalTransport {
@@ -367,7 +397,7 @@ impl NumericalTransport for MtlsNumericalTransport {
             .body(request)
             .send()
             .await
-            .map_err(|_| NumericalError::Transport)?;
+            .map_err(classify_connect_error)?;
         if response.status() != StatusCode::OK
             || response
                 .headers()
@@ -432,6 +462,24 @@ async fn wait_cancel(cancellation: &AtomicBool) {
     }
 }
 
+// Shared admission formula for primaries and any potential standby.
+fn partition_reservation(
+    partition: &RowPartition,
+    columns: usize,
+) -> Result<(u64, u64), NumericalError> {
+    let rows = partition.rows();
+    let nnz = partition.nonzeros() as usize;
+    let request = frame_size(rows, nnz, columns) as u64;
+    let response = (HEADER_BYTES + 32 + rows * 8) as u64;
+    let transfer = 2 * (request + response);
+    let transient = transfer + ((rows + 1) * 8 + nnz * 12 + (columns + rows) * 8) as u64;
+    let reserved = partition
+        .workspace_bytes
+        .checked_add(transient)
+        .ok_or(NumericalError::Budget)?;
+    Ok((reserved, transfer))
+}
+
 fn check_budget(
     job: &DistributedEigenJob,
     plan: &PartitionPlan,
@@ -442,18 +490,7 @@ fn check_budget(
     let mut worker_total = 0_u64;
     let mut largest_transfer = 0_u64;
     for partition in &plan.partitions {
-        let rows = partition.rows();
-        let nnz = partition.nonzeros() as usize;
-        let request = frame_size(rows, nnz, plan.rows) as u64;
-        let response = (HEADER_BYTES + 32 + rows * 8) as u64;
-        // Explicit accounting for frame copies, decoded CSR, full input and
-        // output vectors, in addition to the existing planner's reservations.
-        let transient =
-            2 * (request + response) + ((rows + 1) * 8 + nnz * 12 + (plan.rows + rows) * 8) as u64;
-        let reserved = partition
-            .workspace_bytes
-            .checked_add(transient)
-            .ok_or(NumericalError::Budget)?;
+        let (reserved, transfer) = partition_reservation(partition, plan.rows)?;
         let offer = offers
             .iter()
             .find(|offer| offer.node_id == partition.node_id)
@@ -464,7 +501,7 @@ fn check_budget(
         worker_total = worker_total
             .checked_add(reserved)
             .ok_or(NumericalError::Budget)?;
-        largest_transfer = largest_transfer.max(2 * (request + response));
+        largest_transfer = largest_transfer.max(transfer);
     }
     let steps = job.max_iterations.min(job.rows) as u64;
     let rows = plan.rows as u64;
@@ -503,32 +540,54 @@ struct SolveContext<'a, T> {
     transport: &'a T,
     cancellation: &'a AtomicBool,
     deadline: Instant,
+    failover: Option<FailoverState>,
 }
 
 impl<T: NumericalTransport> SolveContext<'_, T> {
-    async fn global_spmv(&self, round: u32, input: &[f64]) -> Result<Vec<f64>, NumericalError> {
-        let mut output = vec![0.0; self.matrix.rows];
-        for partition in &self.plan.partitions {
+    async fn global_spmv(&mut self, round: u32, input: &[f64]) -> Result<Vec<f64>, NumericalError> {
+        // Each retry discards the entire partial output and gets a fresh attempt
+        // ID. All partitions must return under the same attempt before commit.
+        'round: loop {
+            let mut output = vec![0.0; self.matrix.rows];
+            for (index, partition) in self.plan.partitions.iter().enumerate() {
+                check_stop(self.cancellation, self.deadline)?;
+                let node = self
+                    .failover
+                    .as_ref()
+                    .map_or(partition.node_id.as_str(), |f| f.node(index));
+                let (wire, binding) = encode_request(
+                    self.matrix,
+                    partition,
+                    self.attempt,
+                    self.digest,
+                    round,
+                    input,
+                )?;
+                let response = tokio::select! {
+                    biased;
+                    _ = wait_cancel(self.cancellation) => return Err(NumericalError::Cancelled),
+                    _ = tokio::time::sleep_until(self.deadline) => return Err(NumericalError::Deadline),
+                    result = self.transport.exchange(node, wire) => result,
+                };
+                let bytes = match response {
+                    Err(NumericalError::WorkerUnavailable) => {
+                        check_stop(self.cancellation, self.deadline)?;
+                        if let Some(failover) = &mut self.failover {
+                            let attempt = Uuid::new_v4();
+                            failover.replace(index, partition, round, attempt)?;
+                            self.attempt = *attempt.as_bytes();
+                            continue 'round;
+                        }
+                        return Err(NumericalError::WorkerUnavailable);
+                    }
+                    result => result?,
+                };
+                let slice = decode_response(&bytes, &binding)?;
+                output[partition.row_start..partition.row_end].copy_from_slice(&slice);
+            }
             check_stop(self.cancellation, self.deadline)?;
-            let (wire, binding) = encode_request(
-                self.matrix,
-                partition,
-                self.attempt,
-                self.digest,
-                round,
-                input,
-            )?;
-            let bytes = tokio::select! {
-                biased;
-                _ = wait_cancel(self.cancellation) => return Err(NumericalError::Cancelled),
-                _ = tokio::time::sleep_until(self.deadline) => return Err(NumericalError::Deadline),
-                result = self.transport.exchange(&partition.node_id, wire) => result?,
-            };
-            let slice = decode_response(&bytes, &binding)?;
-            output[partition.row_start..partition.row_end].copy_from_slice(&slice);
+            return Ok(output);
         }
-        check_stop(self.cancellation, self.deadline)?;
-        Ok(output)
     }
 }
 
@@ -651,7 +710,20 @@ pub async fn solve_distributed_lanczos<T: NumericalTransport>(
     cancellation: &AtomicBool,
     options: NumericalSolveOptions,
 ) -> Result<NumericalEigenpair, NumericalError> {
-    solve(matrix, job, offers, transport, cancellation, options, None).await
+    solve_distributed_lanczos_with_failover(
+        matrix,
+        job,
+        offers,
+        transport,
+        cancellation,
+        NumericalContinuityOptions {
+            solve: options,
+            checkpoint: None,
+            standbys: &[],
+        },
+    )
+    .await
+    .map(|r| r.eigenpair)
 }
 
 /// Persist each complete nonterminal round or explicitly continue a saved solve.
@@ -666,27 +738,40 @@ pub async fn solve_distributed_lanczos_with_checkpoint<T: NumericalTransport>(
     options: NumericalSolveOptions,
     checkpoint: LanczosCheckpoint<'_>,
 ) -> Result<NumericalEigenpair, NumericalError> {
-    solve(
+    solve_distributed_lanczos_with_failover(
         matrix,
         job,
         offers,
         transport,
         cancellation,
-        options,
-        Some(checkpoint),
+        NumericalContinuityOptions {
+            solve: options,
+            checkpoint: Some(checkpoint),
+            standbys: &[],
+        },
     )
     .await
+    .map(|r| r.eigenpair)
 }
 
-async fn solve<T: NumericalTransport>(
+/// Opt-in bounded reassignment of an unchanged logical CPU partition to an
+/// explicitly configured standby. Retry only on typed TCP connection refusal.
+/// Exhaustion, authentication/HTTP failures, invalid responses and ambiguous
+/// disconnects abort the solve. The original deadline and residual check hold.
+/// Standby assignments are invocation-local; resume rebuilds the primary plan.
+pub async fn solve_distributed_lanczos_with_failover<T: NumericalTransport>(
     matrix: NumericalCsr<'_>,
     job: &DistributedEigenJob,
     offers: &[WorkerOffer],
     transport: &T,
     cancellation: &AtomicBool,
-    options: NumericalSolveOptions,
-    checkpoint: Option<LanczosCheckpoint<'_>>,
-) -> Result<NumericalEigenpair, NumericalError> {
+    continuity: NumericalContinuityOptions<'_>,
+) -> Result<NumericalContinuityResult, NumericalError> {
+    let NumericalContinuityOptions {
+        solve: options,
+        checkpoint,
+        standbys,
+    } = continuity;
     if job.max_iterations > MAX_NUMERICAL_ITERATIONS
         || job.rows != matrix.rows
         || job.nonzeros != matrix.values.len() as u64
@@ -710,9 +795,14 @@ async fn solve<T: NumericalTransport>(
         return Err(NumericalError::InvalidMatrix);
     }
     let plan = PartitionPlan::build(job, matrix.row_offsets, offers)?;
-    check_budget(job, &plan, offers, options, checkpoint.is_some())?;
+    let coordinator = check_budget(job, &plan, offers, options, checkpoint.is_some())?;
+    let failover = if standbys.is_empty() {
+        None
+    } else {
+        Some(FailoverState::admit(job, &plan, standbys, coordinator)?)
+    };
     let attempt = *Uuid::new_v4().as_bytes();
-    let context = SolveContext {
+    let mut context = SolveContext {
         matrix,
         plan: &plan,
         attempt,
@@ -720,6 +810,7 @@ async fn solve<T: NumericalTransport>(
         transport,
         cancellation,
         deadline,
+        failover,
     };
 
     let steps = job.max_iterations.min(matrix.rows);
@@ -808,19 +899,23 @@ async fn solve<T: NumericalTransport>(
         return Err(NumericalError::NotConverged);
     }
     check_stop(cancellation, deadline)?;
-    Ok(NumericalEigenpair {
-        attempt,
-        matrix_digest: digest,
-        eigenvalue,
-        eigenvector,
-        residual_norm,
-        iterations: dimension,
+    Ok(NumericalContinuityResult {
+        eigenpair: NumericalEigenpair {
+            attempt: context.attempt,
+            matrix_digest: digest,
+            eigenvalue,
+            eigenvector,
+            residual_norm,
+            iterations: dimension,
+        },
+        failovers: context.failover.map_or_else(Vec::new, |state| state.events),
     })
 }
 
 #[cfg(test)]
 mod tests {
     mod recovery;
+    mod worker_failover;
     use super::*;
 
     struct FixtureTransport {
