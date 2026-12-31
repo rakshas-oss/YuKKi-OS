@@ -305,6 +305,131 @@ The test requires real CUDA startup and checks resumed and fresh recovery
 onto a CPU standby. CPU-only CI runs the same explicit-profile contract
 using `--backend-profiles`; it cannot substitute for real GPU qualification.
 
+## Environment-titrated Chaos recovery (unreleased)
+
+The optional environmental policy runs **only** after an existing primary or
+replacement refuses its initial TCP connection. It ranks the already-admitted,
+unused standbys for that logical partition. It cannot discover or authorize
+nodes, transfer native device state, bypass a certificate or backend-profile
+check, change the partition, grant workspace, retry ambiguous failures, extend
+the deadline, or bypass the independent residual. Normal crawler, Chaos
+scheduler and successful numerical dispatch paths do not consult this feed.
+
+### Evidence and factors
+
+A trusted coordinator-side collector supplies an observation snapshot for
+configured worker IDs. Each snapshot has version 1, a positive increasing
+generation, an actual Unix-millisecond observation timestamp, and at most
+64 distinct node observations. Each required pressure is an integer in
+basis points (0 = low pressure, 10,000 = greatest pressure). Normalize actual
+measurements against explicitly chosen operational targets; do not substitute
+invented observations for unavailable measurements. Do not send credentials
+or infer common NUMA nodes from numeric IDs on different machines.
+
+| Factor | Meaning | Base weight |
+| --- | --- | ---: |
+| Queue | Current execution queue utilization/pressure | 3 |
+| Memory | Required shard reservation divided by measured available workspace | 3 |
+| Network | Link congestion/latency pressure against its target | 2 |
+| Execution | Workload-specific measured processing cost against the target | 2 |
+| Thermal | Thermal constraint/throttling pressure | 2 |
+| Power | Power/battery budget pressure | 1 |
+| Recent failure | Recent execution or connection failure pressure | 3 |
+| Shared failure domain | 10,000 for same domain as failed node, 0 for different, 5,000 if unknown | 2 |
+
+The domain is an optional collector-attested locality/fault-domain label
+(e.g. rack or power zone), not a NUMA placement verification. An observation
+claiming less available workspace than the shard's already admitted
+reservation vetoes that candidate while fresh. Workspace includes the
+conservative combined device/host allowance when CUDA is configured.
+
+For each factor, the common effective weight is
+`base_weight * (10000 + maximum_pressure_among_scored_candidates)`.
+Thus a stressed factor gains up to twice its base importance. A candidate's
+score is the weighted sum of its own pressures divided by the shared sum of
+weights. The exact integer numerator determines order; rounded display scores
+do not decide ties. The existing caller-owned Lorenz Chaos Scheduler stream
+(seed = job seed) selects **only among exact minimum-score ties**. No Chaos
+state is advanced for one candidate, missing evidence, or stale evidence.
+
+Fresh viable observations take precedence over unobserved standbys. If none
+can be scored, the original canonical node order selects an unobserved eligible
+candidate, never one vetoed by a current capacity observation. If the feed
+is empty, expired, or temporarily unavailable, original canonical selection
+applies using the previously admitted capacities, with an explicit audit
+reason. If every candidate has a fresh insufficient capacity observation,
+recovery exhausts without an eigenpair. This remains advisory evidence,
+not independent hardware attestation or enforcement of thermal/power limits;
+the worker and operating environment retain their own resource protections.
+
+### Enable it
+
+For the standalone example, add a `recovery_environment` object to the
+existing config (alongside primary and standby workers). The following Python
+illustrates the shape only; a collector must supply the real measurements
+and their actual sample time. Use an observed failure domain for a primary
+as well as observations for standbys to support domain-aware selection.
+
+```python
+import time
+
+# Illustration, not measured telemetry. Replace with collector measurements.
+config["recovery_environment"] = {
+    "max_age_seconds": 30,
+    "snapshot": {
+        "version": 1,
+        "generation": 1,
+        "observed_at_unix_ms": time.time_ns() // 1_000_000,
+        "observations": [{
+            "node_id": "node-c",
+            "available_workspace_bytes": 2097152,
+            "queue_pressure_bps": 1500,
+            "network_pressure_bps": 1000,
+            "execution_pressure_bps": 1200,
+            "thermal_pressure_bps": 500,
+            "power_pressure_bps": 1000,
+            "recent_failure_pressure_bps": 0,
+            "failure_domain": "rack-b"
+        }]
+    }
+}
+```
+
+At least one standby is required. The example ingests this one snapshot at
+startup. For live telemetry in a Rust application, create a
+`RecoveryEnvironmentFeed::new(max_age)` (maximum 300 seconds), call
+`publish(snapshot)` from the trusted collector, and pass the feed to
+`solve_distributed_lanczos_with_environment`. It owns only the latest
+snapshot; `RecoveryEnvironmentSnapshot::parse_json` limits external JSON
+to 64 KiB. Future/stale input at publication, duplicate node IDs, invalid
+pressure values, replayed generations and regressing timestamps are rejected.
+Age continues advancing via the coordinator's monotonic clock. Publication
+and recovery use nonblocking lock acquisition; a busy feed never stalls
+the solve. No network collector, background task, or autonomous sensor
+access is introduced. The default API and CLI do not enable this option.
+
+Admission reserves an additional 40 KiB of invocation-local rank/audit
+workspace; the external collector owns its bounded snapshot separately.
+A successful failover event includes an optional `environment` object with
+snapshot generation and age, scored/admitted candidate counts, insufficient
+workspace exclusions, weights, selected pressures and score, exact tie count
+and whether Chaos broke the tie. This is invocation-local explanatory data,
+not a persistent trust log. On resume the caller supplies current evidence;
+the authenticated Lanczos checkpoint format is unchanged.
+
+Verify the paired worker and real TLS process tests using:
+
+```sh
+python3 -B scripts/test_lanczos_environment.py overhauled-profile-peer/tests \
+  profile-peer-build/numerical_spmv_httpd target/debug/examples/distributed_lanczos
+```
+
+The test reverses supplied environmental pressures to exercise different
+standby choices while preserving the eigenpair, checks capacity veto and
+authentication rejection, and verifies checkpoint continuation. It is a
+process-level test with synthetic observations, not measured environmental
+or physical accelerator qualification.
+
 ## Verification and limitations
 
 [Paired numerical CI](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741293065) passed six Rust numerical unit tests and a real two-worker loopback TLS process test (including authentication/identity negative cases and a known eigenpair). [Rustfmt and Clippy](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292635) passed, as did the [separate fixture-to-CPU-eigenpair benchmark](https://github.com/rakshas-oss/YuKKi-OS/actions/runs/51741292611); macOS jobs were cancelled in the broader workflows. These results are correctness/conformance evidence, not physical multi-host, accelerator, production security or measured distributed throughput qualification.
@@ -315,8 +440,8 @@ rejection, and fresh attempts. The paired CI pins the Overhauled worker revision
 creates ephemeral test certificates, runs two actual loopback TLS worker
 processes and checks a known eigenvalue and residual from the Rust coordinator.
 The test is a real networked process-level conformance test, not physical
-multi-host qualification. Worker SpMV is CPU-only; CUDA/SYCL/QNN/Ethos-U85
-residency, distributed halo exchange, quantitative transport performance,
+multi-host qualification. The published worker SpMV is CPU-only; optional CUDA integration is unreleased,
+and CUDA/SYCL/QNN/Ethos-U85 residency qualification, distributed halo exchange, quantitative transport performance,
 persistent shard sessions, general repartitioning and device-loss recovery,
 and independent production security qualification remain follow-ons.
 

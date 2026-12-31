@@ -1,5 +1,12 @@
 ## Unreleased
 
+- Opt-in [environment-titrated Chaos recovery](DISTRIBUTED_NUMERICAL_TRANSPORT.md#environment-titrated-chaos-recovery-unreleased)
+  ranks authorized unused standbys using bounded fresh operator observations,
+  pressure-dependent weights and an owned Chaos stream for exact ties.
+  Inadequate observed capacity is excluded. No changes to the checkpoint or wire
+  formats; default recovery keeps its canonical order and JSON event shape.
+  The Rust `NumericalFailover` event adds an optional `environment` audit field.
+
 - The distributed numerical reference can select a pre-authorized, capacity-admitted
   CPU standby on a confirmed connection refusal. Incomplete rounds are replayed
   under fresh attempt IDs. The original deadline, ordered aggregation and independent

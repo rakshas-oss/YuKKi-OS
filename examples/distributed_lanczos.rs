@@ -17,10 +17,11 @@ mod native {
     use yukkios::{
         distributed_eigensolver::{DistributedEigenJob, WorkerOffer, MAX_DISTRIBUTED_NODES},
         numerical_spmv::{
-            matrix_digest_hex, solve_distributed_lanczos_with_failover, CheckpointMode,
-            LanczosCheckpoint, MtlsNumericalTransport, NumericalBackend,
-            NumericalContinuityOptions, NumericalCsr, NumericalSolveOptions, NumericalWorkerConfig,
-            MAX_NUMERICAL_NONZEROS, MAX_NUMERICAL_ROWS,
+            matrix_digest_hex, solve_distributed_lanczos_with_environment,
+            solve_distributed_lanczos_with_failover, CheckpointMode, LanczosCheckpoint,
+            MtlsNumericalTransport, NumericalBackend, NumericalContinuityOptions, NumericalCsr,
+            NumericalSolveOptions, NumericalWorkerConfig, RecoveryEnvironmentFeed,
+            RecoveryEnvironmentSnapshot, MAX_NUMERICAL_NONZEROS, MAX_NUMERICAL_ROWS,
         },
     };
     use zeroize::Zeroizing;
@@ -46,6 +47,13 @@ mod native {
 
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
+    struct RecoveryConfig {
+        max_age_seconds: u64,
+        snapshot: RecoveryEnvironmentSnapshot,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
     struct Config {
         job_id: String,
         max_iterations: usize,
@@ -58,6 +66,8 @@ mod native {
         workers: Vec<Worker>,
         #[serde(default)]
         standby_workers: Vec<Worker>,
+        #[serde(default)]
+        recovery_environment: Option<RecoveryConfig>,
     }
 
     type AnyError = Box<dyn std::error::Error>;
@@ -166,6 +176,15 @@ mod native {
             return Err("invalid worker count or deadline".into());
         }
 
+        let environment = match config.recovery_environment {
+            Some(recovery) => {
+                let feed =
+                    RecoveryEnvironmentFeed::new(Duration::from_secs(recovery.max_age_seconds))?;
+                feed.publish(recovery.snapshot)?;
+                Some(feed)
+            }
+            None => None,
+        };
         let all_workers: Vec<_> = config
             .workers
             .iter()
@@ -243,19 +262,22 @@ mod native {
                 key,
             });
         let (primaries, standbys) = offers.split_at(config.workers.len());
-        let result = solve_distributed_lanczos_with_failover(
-            view,
-            &job,
-            primaries,
-            &transport,
-            &stop,
-            NumericalContinuityOptions {
-                solve: options,
-                checkpoint,
-                standbys,
-            },
-        )
-        .await;
+        let continuity = NumericalContinuityOptions {
+            solve: options,
+            checkpoint,
+            standbys,
+        };
+        let result = if let Some(feed) = &environment {
+            solve_distributed_lanczos_with_environment(
+                view, &job, primaries, &transport, &stop, continuity, feed,
+            )
+            .await
+        } else {
+            solve_distributed_lanczos_with_failover(
+                view, &job, primaries, &transport, &stop, continuity,
+            )
+            .await
+        };
         signal.abort();
         let result = result?;
         let pair = result.eigenpair;

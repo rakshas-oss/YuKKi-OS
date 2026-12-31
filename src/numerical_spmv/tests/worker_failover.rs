@@ -390,3 +390,195 @@ fn opted_in_accelerator_reserves_device_copy_for_primary_and_standby() {
         Err(NumericalError::Budget)
     ));
 }
+
+fn environment_snapshot(generation: u64, pressures: &[(&str, u16)]) -> RecoveryEnvironmentSnapshot {
+    RecoveryEnvironmentSnapshot {
+        version: 1,
+        generation,
+        observed_at_unix_ms: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64,
+        observations: pressures
+            .iter()
+            .map(|&(node, pressure)| RecoveryObservation {
+                node_id: node.into(),
+                available_workspace_bytes: 2 << 20,
+                queue_pressure_bps: pressure,
+                network_pressure_bps: pressure,
+                execution_pressure_bps: pressure,
+                thermal_pressure_bps: pressure,
+                power_pressure_bps: pressure,
+                recent_failure_pressure_bps: pressure,
+                failure_domain: Some("rack-a".into()),
+            })
+            .collect(),
+    }
+}
+
+struct UpdatingEnvironmentTransport<'a> {
+    faults: WorkerFaults,
+    feed: &'a RecoveryEnvironmentFeed,
+}
+
+impl NumericalTransport for UpdatingEnvironmentTransport<'_> {
+    async fn exchange<'a>(
+        &'a self,
+        node: &'a str,
+        request: Vec<u8>,
+    ) -> Result<Vec<u8>, NumericalError> {
+        let result = self.faults.exchange(node, request).await;
+        if matches!(result, Err(NumericalError::WorkerUnavailable)) {
+            let (generation, pressures) = if node == "node-b" {
+                (
+                    2,
+                    [
+                        ("node-c", 8_000),
+                        ("node-d", 1_000),
+                        ("node-e", 6_000),
+                        ("node-f", 0),
+                    ],
+                )
+            } else {
+                (
+                    3,
+                    [
+                        ("node-c", 7_000),
+                        ("node-d", 0),
+                        ("node-e", 1_000),
+                        ("node-f", 0),
+                    ],
+                )
+            };
+            self.feed
+                .publish(environment_snapshot(generation, &pressures))
+                .unwrap();
+        }
+        result
+    }
+}
+
+#[tokio::test]
+async fn live_environment_updates_rank_only_eligible_unused_standbys_and_keep_residual() {
+    let feed = RecoveryEnvironmentFeed::new(Duration::from_secs(30)).unwrap();
+    feed.publish(environment_snapshot(1, &[("node-c", 0), ("node-d", 9_000)]))
+        .unwrap();
+    let transport = UpdatingEnvironmentTransport {
+        faults: WorkerFaults::new(vec![
+            ("node-b", 1, Failure::Refuse),
+            ("node-d", 2, Failure::Refuse),
+        ]),
+        feed: &feed,
+    };
+    let mut too_small = standby("node-f");
+    too_small.max_rows = 1; // admitted for the other shard, not B's two rows
+    let standbys = [
+        standby("node-c"),
+        standby("node-d"),
+        standby("node-e"),
+        too_small,
+    ];
+    let recovered = solve_distributed_lanczos_with_environment(
+        matrix(),
+        &job(),
+        &offers(),
+        &transport,
+        &AtomicBool::new(false),
+        NumericalContinuityOptions {
+            solve: options(),
+            checkpoint: None,
+            standbys: &standbys,
+        },
+        &feed,
+    )
+    .await
+    .unwrap();
+    assert_eq!(recovered.failovers.len(), 2);
+    for (event, node, generation) in [
+        (&recovered.failovers[0], "node-d", 2),
+        (&recovered.failovers[1], "node-e", 3),
+    ] {
+        assert_eq!(event.replacement_node, node);
+        let decision = event.environment.as_ref().unwrap();
+        assert_eq!(decision.generation, Some(generation));
+        assert_eq!(decision.mode, RecoveryDecisionMode::EnvironmentRanked);
+        assert!(!decision.chaos_used);
+    }
+    assert_eq!(
+        recovered.failovers[0]
+            .environment
+            .as_ref()
+            .unwrap()
+            .admitted_candidates,
+        3
+    );
+    assert_eq!(
+        recovered.failovers[1]
+            .environment
+            .as_ref()
+            .unwrap()
+            .admitted_candidates,
+        2
+    );
+    let calls = transport.faults.requests.lock().unwrap();
+    assert!(!calls.iter().any(|r| r.node == "node-f"));
+    assert!(recovered.eigenpair.residual_norm < 1e-10);
+    assert!((recovered.eigenpair.eigenvalue - 4.0).abs() < 1e-10);
+}
+
+#[tokio::test]
+async fn environmental_ranking_cannot_expand_budget_or_recover_terminal_transport() {
+    let feed = RecoveryEnvironmentFeed::new(Duration::from_secs(30)).unwrap();
+    feed.publish(environment_snapshot(1, &[("node-c", 0)]))
+        .unwrap();
+    let workers = offers();
+    let job = job();
+    let plan = PartitionPlan::build(&job, matrix().row_offsets, &workers).unwrap();
+    let coordinator = check_budget(&job, &plan, &workers, options(), false, false).unwrap();
+    let standbys = [standby("node-c")];
+    let transport = WorkerFaults::new(vec![("node-b", 0, Failure::Transport)]);
+    let stop = AtomicBool::new(false);
+    let mut small = options();
+    small.max_coordinator_workspace_bytes = coordinator;
+    assert!(matches!(
+        solve_distributed_lanczos_with_environment(
+            matrix(),
+            &job,
+            &workers,
+            &transport,
+            &stop,
+            NumericalContinuityOptions {
+                solve: small,
+                checkpoint: None,
+                standbys: &standbys
+            },
+            &feed
+        )
+        .await,
+        Err(NumericalError::Budget)
+    ));
+    assert!(transport.requests.lock().unwrap().is_empty());
+    assert!(matches!(
+        solve_distributed_lanczos_with_environment(
+            matrix(),
+            &job,
+            &workers,
+            &transport,
+            &stop,
+            NumericalContinuityOptions {
+                solve: options(),
+                checkpoint: None,
+                standbys: &standbys
+            },
+            &feed
+        )
+        .await,
+        Err(NumericalError::Transport)
+    ));
+    assert!(!transport
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|r| r.node == "node-c"));
+}

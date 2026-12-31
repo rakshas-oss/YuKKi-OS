@@ -24,8 +24,15 @@ use crate::distributed_eigensolver::{
 use crate::symmetric_eigen::{symmetric_eigen_decomposition_with_options, EigenError};
 
 mod checkpoint;
+mod environment;
 mod failover;
 pub use checkpoint::{CheckpointError, CheckpointMode, LanczosCheckpoint};
+use environment::RecoveryRanker;
+pub use environment::{
+    RecoveryDecisionMode, RecoveryEnvironmentDecision, RecoveryEnvironmentError,
+    RecoveryEnvironmentFeed, RecoveryEnvironmentSnapshot, RecoveryFactors, RecoveryObservation,
+    RECOVERY_ENVIRONMENT_MAX_AGE, RECOVERY_ENVIRONMENT_MAX_BYTES,
+};
 use failover::FailoverState;
 pub use failover::{NumericalContinuityOptions, NumericalContinuityResult, NumericalFailover};
 
@@ -641,6 +648,7 @@ struct SolveContext<'a, T> {
     cancellation: &'a AtomicBool,
     deadline: Instant,
     failover: Option<FailoverState>,
+    recovery_ranker: Option<RecoveryRanker<'a>>,
 }
 
 impl<T: NumericalTransport> SolveContext<'_, T> {
@@ -674,7 +682,13 @@ impl<T: NumericalTransport> SolveContext<'_, T> {
                         check_stop(self.cancellation, self.deadline)?;
                         if let Some(failover) = &mut self.failover {
                             let attempt = Uuid::new_v4();
-                            failover.replace(index, partition, round, attempt)?;
+                            failover.replace(
+                                index,
+                                partition,
+                                round,
+                                attempt,
+                                self.recovery_ranker.as_mut(),
+                            )?;
                             self.attempt = *attempt.as_bytes();
                             continue 'round;
                         }
@@ -867,12 +881,58 @@ pub async fn solve_distributed_lanczos_with_failover<T: NumericalTransport>(
     cancellation: &AtomicBool,
     continuity: NumericalContinuityOptions<'_>,
 ) -> Result<NumericalContinuityResult, NumericalError> {
+    solve_distributed_lanczos_inner(
+        matrix,
+        job,
+        offers,
+        transport,
+        cancellation,
+        continuity,
+        None,
+    )
+    .await
+}
+
+/// Explicit environmental recovery. The trusted collector may update its
+/// bounded feed while this solve runs. Only a confirmed TCP refusal consults
+/// the feed, and only already-admitted, unused standbys may be selected.
+pub async fn solve_distributed_lanczos_with_environment<T: NumericalTransport>(
+    matrix: NumericalCsr<'_>,
+    job: &DistributedEigenJob,
+    offers: &[WorkerOffer],
+    transport: &T,
+    cancellation: &AtomicBool,
+    continuity: NumericalContinuityOptions<'_>,
+    environment: &RecoveryEnvironmentFeed,
+) -> Result<NumericalContinuityResult, NumericalError> {
+    solve_distributed_lanczos_inner(
+        matrix,
+        job,
+        offers,
+        transport,
+        cancellation,
+        continuity,
+        Some(environment),
+    )
+    .await
+}
+
+async fn solve_distributed_lanczos_inner<T: NumericalTransport>(
+    matrix: NumericalCsr<'_>,
+    job: &DistributedEigenJob,
+    offers: &[WorkerOffer],
+    transport: &T,
+    cancellation: &AtomicBool,
+    continuity: NumericalContinuityOptions<'_>,
+    environment: Option<&RecoveryEnvironmentFeed>,
+) -> Result<NumericalContinuityResult, NumericalError> {
     let NumericalContinuityOptions {
         solve: options,
         checkpoint,
         standbys,
     } = continuity;
-    if job.max_iterations > MAX_NUMERICAL_ITERATIONS
+    if (environment.is_some() && standbys.is_empty())
+        || job.max_iterations > MAX_NUMERICAL_ITERATIONS
         || job.rows != matrix.rows
         || job.nonzeros != matrix.values.len() as u64
         || options.timeout.is_zero()
@@ -896,7 +956,7 @@ pub async fn solve_distributed_lanczos_with_failover<T: NumericalTransport>(
     }
     let plan = PartitionPlan::build(job, matrix.row_offsets, offers)?;
     let accelerator = transport.reserves_accelerator_workspace();
-    let coordinator = check_budget(
+    let mut coordinator = check_budget(
         job,
         &plan,
         offers,
@@ -904,6 +964,19 @@ pub async fn solve_distributed_lanczos_with_failover<T: NumericalTransport>(
         checkpoint.is_some(),
         accelerator,
     )?;
+    // Additional bounded ranking/decision storage, only for the opt-in path.
+    // The collector owns its separate bounded feed; no feed work occurs on
+    // normal requests. Account for the extra invocation-local audit records.
+    if environment.is_some() {
+        const RECOVERY_RESERVE: u64 = MAX_DISTRIBUTED_NODES as u64 * 512 + 8 * 1024;
+        coordinator = coordinator
+            .checked_add(RECOVERY_RESERVE)
+            .filter(|&bytes| {
+                bytes <= options.max_coordinator_workspace_bytes
+                    && bytes <= MAX_COORDINATOR_WORKSPACE_BYTES
+            })
+            .ok_or(NumericalError::Budget)?;
+    }
     let failover = if standbys.is_empty() {
         None
     } else {
@@ -925,6 +998,7 @@ pub async fn solve_distributed_lanczos_with_failover<T: NumericalTransport>(
         cancellation,
         deadline,
         failover,
+        recovery_ranker: environment.map(|feed| RecoveryRanker::new(feed, job.seed)),
     };
 
     let steps = job.max_iterations.min(matrix.rows);

@@ -7,6 +7,7 @@ on:
       - 'src/numerical_spmv/**'
       - 'scripts/test_lanczos_checkpoint.py'
       - 'scripts/test_lanczos_failover.py'
+      - 'scripts/test_lanczos_environment.py'
       - 'src/distributed_eigensolver.rs'
       - 'src/symmetric_eigen.rs'
       - 'src/lib.rs'
@@ -21,6 +22,7 @@ on:
       - 'src/numerical_spmv/**'
       - 'scripts/test_lanczos_checkpoint.py'
       - 'scripts/test_lanczos_failover.py'
+      - 'scripts/test_lanczos_environment.py'
       - 'src/distributed_eigensolver.rs'
       - 'src/symmetric_eigen.rs'
       - 'src/lib.rs'
@@ -73,7 +75,7 @@ jobs:
           repository: rakshas-oss/overhauled
           # Phase 3 companion worker PR #181, immutable source; legacy peer
           # conformance above remains pinned to the published CPU reference.
-          ref: 1ac3ab5f00fc31cb72834d8ddf74f124deefab75
+          ref: b3492dc5ebef3b772af5dd4bf51af8e4e89d46d1
           path: overhauled-profile-peer
           persist-credentials: false
       - name: Build portable FP64 profile worker (CPU/stub gate)
@@ -85,3 +87,5 @@ jobs:
         run: |
           python3 -B overhauled-profile-peer/tests/numerical_spmv_live_test.py profile-peer-build/numerical_spmv_httpd
           python3 -B scripts/test_lanczos_failover.py overhauled-profile-peer/tests profile-peer-build/numerical_spmv_httpd target/debug/examples/distributed_lanczos --backend-profiles
+      - name: Exercise environment-titrated recovery with four real TLS workers
+        run: python3 -B scripts/test_lanczos_environment.py overhauled-profile-peer/tests profile-peer-build/numerical_spmv_httpd target/debug/examples/distributed_lanczos
