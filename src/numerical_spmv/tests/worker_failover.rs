@@ -582,3 +582,253 @@ async fn environmental_ranking_cannot_expand_budget_or_recover_terminal_transpor
         .iter()
         .any(|r| r.node == "node-c"));
 }
+
+fn trend_feed() -> RecoveryEnvironmentFeed {
+    let feed = RecoveryEnvironmentFeed::new_predictive(Duration::from_secs(30)).unwrap();
+    let current = environment_snapshot(
+        2,
+        &[
+            ("node-a", 0),
+            ("node-b", 6500),
+            ("node-c", 2000),
+            ("node-d", 2500),
+        ],
+    );
+    let mut previous = environment_snapshot(
+        1,
+        &[
+            ("node-a", 0),
+            ("node-b", 1000),
+            ("node-c", 0),
+            ("node-d", 2500),
+        ],
+    );
+    previous.observed_at_unix_ms = current.observed_at_unix_ms - 1000;
+    feed.publish(previous).unwrap();
+    feed.publish(current).unwrap();
+    feed
+}
+
+fn prediction_options(feed: &RecoveryEnvironmentFeed) -> PredictiveRecoveryOptions<'_> {
+    PredictiveRecoveryOptions {
+        environment: feed,
+        horizon: Duration::from_secs(1),
+        trigger_pressure_bps: 8000,
+    }
+}
+
+#[tokio::test]
+async fn prediction_prepares_before_failure_and_only_uses_plan_on_real_refusal() {
+    let feed = trend_feed();
+    let standby_offers = [standby("node-c"), standby("node-d")];
+    let healthy = WorkerFaults::new(vec![]);
+    let continuity = || NumericalContinuityOptions {
+        solve: options(),
+        checkpoint: None,
+        standbys: &standby_offers,
+    };
+    let baseline = solve_distributed_lanczos_with_prediction(
+        matrix(),
+        &job(),
+        &offers(),
+        &healthy,
+        &AtomicBool::new(false),
+        continuity(),
+        prediction_options(&feed),
+    )
+    .await
+    .unwrap();
+    assert!(baseline.failovers.is_empty());
+    let readiness = baseline.predictive_readiness.unwrap();
+    assert!(readiness.prepared_assignments >= 1);
+    assert_eq!(readiness.prepared_replacements_used, 0);
+    assert!(!healthy
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|request| request.node == "node-c" || request.node == "node-d"));
+    let faults = WorkerFaults::new(vec![("node-b", 1, Failure::Refuse)]);
+    let result = solve_distributed_lanczos_with_prediction(
+        matrix(),
+        &job(),
+        &offers(),
+        &faults,
+        &AtomicBool::new(false),
+        continuity(),
+        prediction_options(&feed),
+    )
+    .await
+    .unwrap();
+    let event = &result.failovers[0];
+    assert_eq!(event.round, 1);
+    // C is cheaper NOW, but D is forecast to remain less stressed.
+    assert_eq!(event.replacement_node, "node-d");
+    let prepared = event.prediction.as_ref().unwrap();
+    assert_eq!(prepared.generation, 2);
+    assert_eq!(prepared.prepared_before_round, 1);
+    assert!(prepared.assignment.active_current_pressure_bps < 8000);
+    assert!(prepared.assignment.active_projected_pressure_bps >= 8000);
+    let environment = event.environment.as_ref().unwrap();
+    assert_eq!(environment.mode, RecoveryDecisionMode::PredictionPrepared);
+    assert!(!environment.chaos_used);
+    assert_eq!(
+        result
+            .predictive_readiness
+            .unwrap()
+            .prepared_replacements_used,
+        1
+    );
+    assert_eq!(result.eigenpair.eigenvalue, baseline.eigenpair.eigenvalue);
+    assert!(result.eigenpair.residual_norm < 1e-10);
+
+    let faults = WorkerFaults::new(vec![("node-b", 1, Failure::Refuse)]);
+    let measured_only = solve_distributed_lanczos_with_environment(
+        matrix(),
+        &job(),
+        &offers(),
+        &faults,
+        &AtomicBool::new(false),
+        continuity(),
+        &feed,
+    )
+    .await
+    .unwrap();
+    assert_eq!(measured_only.failovers[0].replacement_node, "node-c");
+    assert!(measured_only.predictive_readiness.is_none());
+}
+
+struct ChangedPredictionTransport<'a> {
+    faults: WorkerFaults,
+    feed: &'a RecoveryEnvironmentFeed,
+}
+
+impl NumericalTransport for ChangedPredictionTransport<'_> {
+    async fn exchange<'a>(
+        &'a self,
+        node: &'a str,
+        request: Vec<u8>,
+    ) -> Result<Vec<u8>, NumericalError> {
+        let response = self.faults.exchange(node, request).await;
+        if matches!(response, Err(NumericalError::WorkerUnavailable)) {
+            self.feed
+                .publish(environment_snapshot(
+                    3,
+                    &[("node-b", 9000), ("node-c", 0), ("node-d", 9000)],
+                ))
+                .unwrap();
+        }
+        response
+    }
+}
+
+#[tokio::test]
+async fn changed_generation_invalidates_prepared_candidate_and_preserves_current_ranking() {
+    let feed = trend_feed();
+    let transport = ChangedPredictionTransport {
+        faults: WorkerFaults::new(vec![("node-b", 1, Failure::Refuse)]),
+        feed: &feed,
+    };
+    let result = solve_distributed_lanczos_with_prediction(
+        matrix(),
+        &job(),
+        &offers(),
+        &transport,
+        &AtomicBool::new(false),
+        NumericalContinuityOptions {
+            solve: options(),
+            checkpoint: None,
+            standbys: &[standby("node-c"), standby("node-d")],
+        },
+        prediction_options(&feed),
+    )
+    .await
+    .unwrap();
+    let event = &result.failovers[0];
+    assert_eq!(event.replacement_node, "node-c");
+    assert!(event.prediction.is_none());
+    let decision = event.environment.as_ref().unwrap();
+    assert_eq!(decision.generation, Some(3));
+    assert_eq!(decision.mode, RecoveryDecisionMode::EnvironmentRanked);
+    assert_eq!(
+        result
+            .predictive_readiness
+            .unwrap()
+            .forecast_preferences_rejected,
+        1
+    );
+    assert!(result.eigenpair.residual_norm < 1e-10);
+}
+
+#[tokio::test]
+async fn prediction_requires_explicit_history_and_workspace_and_cannot_recover_terminal_errors() {
+    let feed = trend_feed();
+    let stop = AtomicBool::new(false);
+    let workers = offers();
+    let standbys = [standby("node-c"), standby("node-d")];
+    let fault = WorkerFaults::new(vec![("node-b", 0, Failure::Transport)]);
+    let normal = RecoveryEnvironmentFeed::new(Duration::from_secs(30)).unwrap();
+    assert!(matches!(
+        solve_distributed_lanczos_with_prediction(
+            matrix(),
+            &job(),
+            &workers,
+            &fault,
+            &stop,
+            NumericalContinuityOptions {
+                solve: options(),
+                checkpoint: None,
+                standbys: &standbys
+            },
+            prediction_options(&normal),
+        )
+        .await,
+        Err(NumericalError::InvalidConfiguration)
+    ));
+    let job = job();
+    let plan = PartitionPlan::build(&job, matrix().row_offsets, &workers).unwrap();
+    let mut budget = options();
+    budget.max_coordinator_workspace_bytes =
+        check_budget(&job, &plan, &workers, options(), false, false).unwrap() + 40 * 1024;
+    assert!(matches!(
+        solve_distributed_lanczos_with_prediction(
+            matrix(),
+            &job,
+            &workers,
+            &fault,
+            &stop,
+            NumericalContinuityOptions {
+                solve: budget,
+                checkpoint: None,
+                standbys: &standbys
+            },
+            prediction_options(&feed),
+        )
+        .await,
+        Err(NumericalError::Budget)
+    ));
+    assert!(fault.requests.lock().unwrap().is_empty());
+    assert!(matches!(
+        solve_distributed_lanczos_with_prediction(
+            matrix(),
+            &job,
+            &workers,
+            &fault,
+            &stop,
+            NumericalContinuityOptions {
+                solve: options(),
+                checkpoint: None,
+                standbys: &standbys
+            },
+            prediction_options(&feed),
+        )
+        .await,
+        Err(NumericalError::Transport)
+    ));
+    assert!(!fault
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|request| request.node == "node-c" || request.node == "node-d"));
+}

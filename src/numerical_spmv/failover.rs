@@ -3,8 +3,9 @@
 
 use super::{
     partition_reservation, valid_node, DistributedEigenJob, LanczosCheckpoint, NumericalEigenpair,
-    NumericalError, NumericalSolveOptions, PartitionPlan, RecoveryEnvironmentDecision,
-    RecoveryRanker, RowPartition, WorkerOffer, MAX_DISTRIBUTED_NODES,
+    NumericalError, NumericalSolveOptions, PartitionPlan, PredictivePlanner,
+    PredictiveReadinessSummary, PredictiveRecoveryUse, RecoveryDecisionMode,
+    RecoveryEnvironmentDecision, RecoveryRanker, RowPartition, WorkerOffer, MAX_DISTRIBUTED_NODES,
 };
 
 /// Primary offers retain their canonical row boundaries. Standbys are additional
@@ -25,18 +26,21 @@ pub struct NumericalFailover {
     pub new_attempt: uuid::Uuid,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub environment: Option<RecoveryEnvironmentDecision>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prediction: Option<PredictiveRecoveryUse>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct NumericalContinuityResult {
     pub eigenpair: NumericalEigenpair,
     pub failovers: Vec<NumericalFailover>,
+    pub predictive_readiness: Option<PredictiveReadinessSummary>,
 }
 
-struct Standby {
-    node: String,
-    eligible: Vec<bool>,
-    used: bool,
+pub(super) struct Standby {
+    pub(super) node: String,
+    pub(super) eligible: Vec<bool>,
+    pub(super) used: bool,
 }
 
 pub(super) struct FailoverState {
@@ -129,6 +133,21 @@ impl FailoverState {
         &self.active[index]
     }
 
+    pub(super) fn prepare_prediction(
+        &self,
+        round: u32,
+        predictor: &mut PredictivePlanner<'_>,
+        remaining: std::time::Duration,
+    ) {
+        predictor.prepare(
+            round,
+            &self.active,
+            &self.standbys,
+            &self.reservations,
+            remaining,
+        );
+    }
+
     pub(super) fn replace(
         &mut self,
         index: usize,
@@ -136,7 +155,9 @@ impl FailoverState {
         round: u32,
         new_attempt: uuid::Uuid,
         ranker: Option<&mut RecoveryRanker<'_>>,
+        mut predictor: Option<&mut PredictivePlanner<'_>>,
     ) -> Result<(), NumericalError> {
+        let preference = predictor.as_ref().and_then(|p| p.preference(index, round));
         let (selection, environment) = if let Some(ranker) = ranker {
             let mut eligible = [(0, ""); MAX_DISTRIBUTED_NODES];
             let mut count = 0;
@@ -151,6 +172,7 @@ impl FailoverState {
                     &eligible[..count],
                     &self.active[index],
                     self.reservations[index],
+                    preference,
                 )
                 .ok_or(NumericalError::RecoveryExhausted)?;
             (selection, Some(decision))
@@ -162,6 +184,12 @@ impl FailoverState {
                 .ok_or(NumericalError::RecoveryExhausted)?;
             (selection, None)
         };
+        let used_prediction = environment
+            .as_ref()
+            .is_some_and(|decision| decision.mode == RecoveryDecisionMode::PredictionPrepared);
+        let prediction = predictor
+            .as_mut()
+            .and_then(|p| p.finish_replacement(index, preference.is_some(), used_prediction));
         let replacement = &mut self.standbys[selection];
         replacement.used = true;
         let unavailable_node = std::mem::replace(&mut self.active[index], replacement.node.clone());
@@ -172,6 +200,7 @@ impl FailoverState {
             replacement_node: replacement.node.clone(),
             new_attempt,
             environment,
+            prediction,
         });
         Ok(())
     }

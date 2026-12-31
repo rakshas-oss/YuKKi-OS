@@ -11,7 +11,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::{valid_node, MAX_DISTRIBUTED_NODES};
+use super::{valid_node, PredictionPreference, MAX_DISTRIBUTED_NODES};
 use crate::chaos_scheduler::ChaosSchedulerContext;
 
 pub const RECOVERY_ENVIRONMENT_MAX_BYTES: usize = 64 * 1024;
@@ -109,7 +109,7 @@ impl RecoveryEnvironmentSnapshot {
         Ok(())
     }
 
-    fn observation(&self, node: &str) -> Option<&RecoveryObservation> {
+    pub(super) fn observation(&self, node: &str) -> Option<&RecoveryObservation> {
         self.observations.iter().find(|o| o.node_id == node)
     }
 }
@@ -118,13 +118,16 @@ struct Published {
     snapshot: RecoveryEnvironmentSnapshot,
     age_at_publish: Duration,
     published: Instant,
+    previous: Option<Box<Published>>,
 }
 
 /// Bounded, trusted in-process observation feed. A collector may publish
 /// fresher snapshots during execution. Recovery never waits on the feed lock,
-/// calls a collector, performs I/O, or retains historical snapshots.
+/// calls a collector or performs I/O. Only explicit predictive mode retains
+/// one previous bounded snapshot.
 pub struct RecoveryEnvironmentFeed {
     max_age: Duration,
+    predictive: bool,
     latest: Mutex<Option<Published>>,
 }
 
@@ -135,8 +138,69 @@ impl RecoveryEnvironmentFeed {
         }
         Ok(Self {
             max_age,
+            predictive: false,
             latest: Mutex::new(None),
         })
+    }
+
+    /// Retain at most one prior validated observation for short-horizon trends.
+    /// The normal environmental feed continues to retain only the latest.
+    pub fn new_predictive(max_age: Duration) -> Result<Self, RecoveryEnvironmentError> {
+        let mut feed = Self::new(max_age)?;
+        feed.predictive = true;
+        Ok(feed)
+    }
+
+    pub(super) fn prediction_enabled(&self) -> bool {
+        self.predictive
+    }
+
+    /// Borrow one fully fresh, strictly time-ordered pair, without waiting.
+    /// The callback is internal, synchronous and bounded; it cannot perform I/O.
+    pub(super) fn with_fresh_pair<R>(
+        &self,
+        use_pair: impl FnOnce(
+            &RecoveryEnvironmentSnapshot,
+            &RecoveryEnvironmentSnapshot,
+            Duration,
+            Duration,
+        ) -> R,
+    ) -> Option<R> {
+        if !self.predictive {
+            return None;
+        }
+        let latest = self.latest.try_lock().ok()?;
+        let current = latest.as_ref()?;
+        let previous = current.previous.as_ref()?;
+        let now = Instant::now();
+        let age = current
+            .age_at_publish
+            .saturating_add(now.saturating_duration_since(current.published));
+        let previous_age = previous
+            .age_at_publish
+            .saturating_add(now.saturating_duration_since(previous.published))
+            .max(
+                age.saturating_add(Duration::from_millis(
+                    current
+                        .snapshot
+                        .observed_at_unix_ms
+                        .saturating_sub(previous.snapshot.observed_at_unix_ms),
+                )),
+            );
+        if age > self.max_age
+            || previous_age > self.max_age
+            || previous.snapshot.observed_at_unix_ms >= current.snapshot.observed_at_unix_ms
+        {
+            return None;
+        }
+        // If either observation expires, the prepared recommendation expires.
+        let freshness = self.max_age.saturating_sub(age.max(previous_age));
+        Some(use_pair(
+            &previous.snapshot,
+            &current.snapshot,
+            age,
+            freshness,
+        ))
     }
 
     pub fn publish(
@@ -192,10 +256,25 @@ impl RecoveryEnvironmentFeed {
                 return Err(RecoveryEnvironmentError::Stale);
             }
         }
+        let previous = if self.predictive {
+            // Same-time replacements may supersede values but are not a new
+            // trend sample. Keep the last distinct earlier sample if present.
+            latest.take().and_then(|mut previous| {
+                if previous.snapshot.observed_at_unix_ms == snapshot.observed_at_unix_ms {
+                    previous.previous.take()
+                } else {
+                    previous.previous = None;
+                    Some(Box::new(previous))
+                }
+            })
+        } else {
+            None
+        };
         *latest = Some(Published {
             snapshot,
             age_at_publish: age,
             published: monotonic,
+            previous,
         });
         Ok(())
     }
@@ -205,6 +284,7 @@ impl RecoveryEnvironmentFeed {
 #[serde(rename_all = "snake_case")]
 pub enum RecoveryDecisionMode {
     EnvironmentRanked,
+    PredictionPrepared,
     MissingObservation,
     StaleSnapshot,
     FeedUnavailable,
@@ -275,8 +355,9 @@ impl<'a> RecoveryRanker<'a> {
         eligible: &[(usize, &str)],
         failed: &str,
         required: u64,
+        preference: Option<PredictionPreference>,
     ) -> Option<(usize, RecoveryEnvironmentDecision)> {
-        self.select_at(eligible, failed, required, Instant::now())
+        self.select_at(eligible, failed, required, Instant::now(), preference)
     }
 
     fn select_at(
@@ -285,6 +366,7 @@ impl<'a> RecoveryRanker<'a> {
         failed: &str,
         required: u64,
         now: Instant,
+        preference: Option<PredictionPreference>,
     ) -> Option<(usize, RecoveryEnvironmentDecision)> {
         let first = eligible.first()?.0;
         debug_assert!(eligible.len() <= MAX_DISTRIBUTED_NODES);
@@ -391,14 +473,36 @@ impl<'a> RecoveryRanker<'a> {
                 tie_count += 1;
             }
         }
-        // Only exact top-rank ties advance the invocation-owned Chaos stream.
-        let selected = tied[self.chaos.next_tie_index(tie_count)];
-        decision.mode = RecoveryDecisionMode::EnvironmentRanked;
+        // A forecast preference is only an explicit policy option. It must
+        // still match the current generation, validity window, eligible list
+        // and a fresh, capacity-sufficient observation under this same lock.
+        let prepared = preference
+            .filter(|p| p.generation == entry.snapshot.generation && now <= p.valid_until)
+            .and_then(|p| {
+                eligible
+                    .iter()
+                    .position(|(index, _)| *index == p.standby_index)
+            })
+            .filter(|&slot| pressures[slot].is_some());
+        let selected = if let Some(slot) = prepared {
+            decision.mode = RecoveryDecisionMode::PredictionPrepared;
+            slot
+        } else {
+            // Only exact top-rank ties advance the invocation-owned Chaos stream.
+            decision.mode = RecoveryDecisionMode::EnvironmentRanked;
+            decision.exact_tie_count = tie_count;
+            decision.chaos_used = tie_count > 1;
+            tied[self.chaos.next_tie_index(tie_count)]
+        };
+        let selected_pressure = pressures[selected]?;
+        let selected_score: u64 = selected_pressure
+            .iter()
+            .zip(weights)
+            .map(|(&v, w)| u64::from(v) * u64::from(w))
+            .sum();
         decision.effective_weights = Some(weights.into());
-        decision.selected_pressures_bps = pressures[selected].map(Into::into);
-        decision.selected_score_bps = Some((best / denominator) as u16);
-        decision.exact_tie_count = tie_count;
-        decision.chaos_used = tie_count > 1;
+        decision.selected_pressures_bps = Some(selected_pressure.into());
+        decision.selected_score_bps = Some((selected_score / denominator) as u16);
         Some((eligible[selected].0, decision))
     }
 }
@@ -463,6 +567,7 @@ mod tests {
                 "failed",
                 100,
                 now,
+                None,
             )
             .unwrap();
         assert_eq!(index, 1);
@@ -483,10 +588,10 @@ mod tests {
         assert_eq!(ranker.chaos.checkpoint(), initial);
         // Hard capacity evidence can only reduce the original eligible set.
         assert!(ranker
-            .select_at(&[(2, "node-e")], "failed", 100, now)
+            .select_at(&[(2, "node-e")], "failed", 100, now, None)
             .is_none());
         let (index, report) = ranker
-            .select_at(&[(2, "node-e"), (3, "missing")], "failed", 100, now)
+            .select_at(&[(2, "node-e"), (3, "missing")], "failed", 100, now, None)
             .unwrap();
         assert_eq!(index, 3);
         assert_eq!(report.mode, RecoveryDecisionMode::MissingObservation);
@@ -513,24 +618,130 @@ mod tests {
         let mut ranker = RecoveryRanker::new(&feed, 9);
         let mut expected = ChaosSchedulerContext::new(9);
         let choices = [(4, "a"), (6, "b")];
-        let (index, report) = ranker.select_at(&choices, "failed", 1, now).unwrap();
+        let (index, report) = ranker.select_at(&choices, "failed", 1, now, None).unwrap();
         assert_eq!(index, choices[expected.next_tie_index(2)].0);
         assert_eq!(ranker.chaos.checkpoint(), expected.checkpoint());
         assert!(report.chaos_used);
         assert_eq!(report.exact_tie_count, 2);
         let saved = ranker.chaos.checkpoint();
         let (index, report) = ranker
-            .select_at(&choices, "failed", 1, now + Duration::from_secs(3))
+            .select_at(&choices, "failed", 1, now + Duration::from_secs(3), None)
             .unwrap();
         assert_eq!(index, 4);
         assert_eq!(report.mode, RecoveryDecisionMode::StaleSnapshot);
         assert!(!report.chaos_used);
         assert_eq!(ranker.chaos.checkpoint(), saved);
         let _held = feed.latest.lock().unwrap();
-        let (index, report) = ranker.select_at(&choices, "failed", 1, now).unwrap();
+        let (index, report) = ranker.select_at(&choices, "failed", 1, now, None).unwrap();
         assert_eq!(index, 4);
         assert_eq!(report.mode, RecoveryDecisionMode::FeedUnavailable);
         assert_eq!(ranker.chaos.checkpoint(), saved);
+    }
+
+    #[test]
+    fn predictive_preference_cannot_bypass_fresh_capacity_or_expiry() {
+        let feed = RecoveryEnvironmentFeed::new_predictive(Duration::from_secs(10)).unwrap();
+        let now = Instant::now();
+        feed.publish_at(
+            snapshot(
+                2,
+                vec![
+                    observation("a", 10, 1000, "rack"),
+                    observation("b", 50, 1000, "rack"),
+                    observation("c", 0, 1, "rack"),
+                ],
+            ),
+            Duration::from_secs(10),
+            now,
+        )
+        .unwrap();
+        let mut ranker = RecoveryRanker::new(&feed, 42);
+        let eligible = [(0, "a"), (1, "b"), (2, "c")];
+        let preference = |standby_index, generation, valid_until| PredictionPreference {
+            standby_index,
+            generation,
+            valid_until,
+        };
+        let (selected, decision) = ranker
+            .select_at(
+                &eligible,
+                "failed",
+                100,
+                now,
+                Some(preference(1, 2, now + Duration::from_secs(1))),
+            )
+            .unwrap();
+        assert_eq!(selected, 1);
+        assert_eq!(decision.mode, RecoveryDecisionMode::PredictionPrepared);
+        assert!(!decision.chaos_used);
+        for invalid in [
+            preference(1, 1, now + Duration::from_secs(1)),
+            preference(1, 2, now - Duration::from_millis(1)),
+            preference(2, 2, now + Duration::from_secs(1)),
+            preference(9, 2, now + Duration::from_secs(1)),
+        ] {
+            let (selected, decision) = ranker
+                .select_at(&eligible, "failed", 100, now, Some(invalid))
+                .unwrap();
+            assert_eq!(selected, 0);
+            assert_eq!(decision.mode, RecoveryDecisionMode::EnvironmentRanked);
+        }
+    }
+
+    #[test]
+    fn predictive_history_is_opt_in_bounded_and_distinct_in_time() {
+        let now = Instant::now();
+        let feed = RecoveryEnvironmentFeed::new_predictive(Duration::from_secs(10)).unwrap();
+        let normal = RecoveryEnvironmentFeed::new(Duration::from_secs(10)).unwrap();
+        for collector in [&feed, &normal] {
+            for (generation, timestamp) in [(1, 10_000), (2, 11_000), (3, 11_000), (4, 12_000)] {
+                let mut value = snapshot(generation, vec![observation("a", 1, 100, "rack")]);
+                value.observed_at_unix_ms = timestamp;
+                collector
+                    .publish_at(value, Duration::from_secs(12), now)
+                    .unwrap();
+                if generation == 3 && collector.prediction_enabled() {
+                    assert_eq!(
+                        collector.with_fresh_pair(|old, current, _, _| (
+                            old.generation,
+                            current.generation
+                        )),
+                        Some((1, 3))
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            feed.with_fresh_pair(|old, current, _, _| (old.generation, current.generation)),
+            Some((3, 4))
+        );
+        assert!(normal.with_fresh_pair(|_, _, _, _| ()).is_none());
+        let stored = feed.latest.lock().unwrap();
+        assert!(stored
+            .as_ref()
+            .unwrap()
+            .previous
+            .as_ref()
+            .unwrap()
+            .previous
+            .is_none());
+    }
+
+    #[test]
+    fn expired_previous_sample_does_not_support_prediction() {
+        let feed = RecoveryEnvironmentFeed::new_predictive(Duration::from_secs(2)).unwrap();
+        let now = Instant::now();
+        feed.publish_at(
+            snapshot(1, vec![]),
+            Duration::from_secs(10),
+            now - Duration::from_secs(3),
+        )
+        .unwrap();
+        let mut second = snapshot(2, vec![]);
+        second.observed_at_unix_ms = 13_000;
+        feed.publish_at(second, Duration::from_secs(13), now)
+            .unwrap();
+        assert!(feed.with_fresh_pair(|_, _, _, _| ()).is_none());
     }
 
     #[test]

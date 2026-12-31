@@ -8,6 +8,7 @@ on:
       - 'scripts/test_lanczos_checkpoint.py'
       - 'scripts/test_lanczos_failover.py'
       - 'scripts/test_lanczos_environment.py'
+      - 'scripts/test_lanczos_prediction.py'
       - 'src/distributed_eigensolver.rs'
       - 'src/symmetric_eigen.rs'
       - 'src/lib.rs'
@@ -23,6 +24,7 @@ on:
       - 'scripts/test_lanczos_checkpoint.py'
       - 'scripts/test_lanczos_failover.py'
       - 'scripts/test_lanczos_environment.py'
+      - 'scripts/test_lanczos_prediction.py'
       - 'src/distributed_eigensolver.rs'
       - 'src/symmetric_eigen.rs'
       - 'src/lib.rs'
@@ -89,3 +91,5 @@ jobs:
           python3 -B scripts/test_lanczos_failover.py overhauled-profile-peer/tests profile-peer-build/numerical_spmv_httpd target/debug/examples/distributed_lanczos --backend-profiles
       - name: Exercise environment-titrated recovery with four real TLS workers
         run: python3 -B scripts/test_lanczos_environment.py overhauled-profile-peer/tests profile-peer-build/numerical_spmv_httpd target/debug/examples/distributed_lanczos
+      - name: Exercise predictive standby preparation and revalidated recovery
+        run: python3 -B scripts/test_lanczos_prediction.py overhauled-profile-peer/tests profile-peer-build/numerical_spmv_httpd target/debug/examples/distributed_lanczos
