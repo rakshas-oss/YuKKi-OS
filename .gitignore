@@ -26,3 +26,8 @@ dist/
 
 # Local boot Hypercompiler advisory recipe cache
 .yukki-hypercompile-cache.json
+
+# Coordinator-local distributed Lanczos recovery state
+lanczos.chk
+lanczos.lock
+lanczos.pending

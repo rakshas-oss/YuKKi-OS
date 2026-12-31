@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'src/numerical_spmv.rs'
+      - 'src/numerical_spmv/**'
+      - 'scripts/test_lanczos_checkpoint.py'
       - 'src/distributed_eigensolver.rs'
       - 'src/symmetric_eigen.rs'
       - 'src/lib.rs'
@@ -15,6 +17,8 @@ on:
     branches: [main]
     paths:
       - 'src/numerical_spmv.rs'
+      - 'src/numerical_spmv/**'
+      - 'scripts/test_lanczos_checkpoint.py'
       - 'src/distributed_eigensolver.rs'
       - 'src/symmetric_eigen.rs'
       - 'src/lib.rs'
@@ -58,3 +62,5 @@ jobs:
         run: |
           ctest --test-dir peer-build --output-on-failure -R '^numerical_spmv_wire_test$'
           python3 overhauled-peer/tests/numerical_spmv_live_test.py peer-build/numerical_spmv_httpd --coordinator target/debug/examples/distributed_lanczos
+      - name: Restart the coordinator from a durable checkpoint with both TLS workers
+        run: python3 -B scripts/test_lanczos_checkpoint.py overhauled-peer/tests peer-build/numerical_spmv_httpd target/debug/examples/distributed_lanczos

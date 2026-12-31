@@ -4,6 +4,7 @@ mod native {
     use std::{
         fs::File,
         io::Read,
+        path::Path,
         sync::{
             atomic::{AtomicBool, Ordering},
             Arc,
@@ -15,9 +16,10 @@ mod native {
     use yukkios::{
         distributed_eigensolver::{DistributedEigenJob, WorkerOffer, MAX_DISTRIBUTED_NODES},
         numerical_spmv::{
-            matrix_digest_hex, solve_distributed_lanczos, MtlsNumericalTransport, NumericalCsr,
-            NumericalSolveOptions, NumericalWorkerConfig, MAX_NUMERICAL_NONZEROS,
-            MAX_NUMERICAL_ROWS,
+            matrix_digest_hex, solve_distributed_lanczos,
+            solve_distributed_lanczos_with_checkpoint, CheckpointMode, LanczosCheckpoint,
+            MtlsNumericalTransport, NumericalCsr, NumericalSolveOptions, NumericalWorkerConfig,
+            MAX_NUMERICAL_NONZEROS, MAX_NUMERICAL_ROWS,
         },
     };
     use zeroize::Zeroizing;
@@ -126,9 +128,29 @@ mod native {
 
     pub async fn run() -> Result<(), AnyError> {
         let args: Vec<_> = std::env::args().collect();
-        if args.len() != 3 {
-            return Err("usage: distributed_lanczos MATRIX.ycsr1 CONFIG.json".into());
-        }
+        const USAGE: &str = "usage: distributed_lanczos MATRIX.ycsr1 CONFIG.json \
+            [--checkpoint DIR KEY_FILE | --resume DIR KEY_FILE]";
+        let checkpoint = match args.as_slice() {
+            [_, _, _] => None,
+            [_, _, _, flag, directory, key_file] => {
+                let mode = match flag.as_str() {
+                    "--checkpoint" => CheckpointMode::Create,
+                    "--resume" => CheckpointMode::Resume,
+                    _ => return Err(USAGE.into()),
+                };
+                let mut key = Zeroizing::new([0u8; 32]);
+                let mut file = File::open(key_file)?;
+                let metadata = file.metadata()?;
+                if !metadata.is_file() || metadata.len() != key.len() as u64 {
+                    return Err(
+                        "checkpoint key must be a file containing exactly 32 raw bytes".into(),
+                    );
+                }
+                file.read_exact(key.as_mut())?;
+                Some((mode, Path::new(directory), key))
+            }
+            _ => return Err(USAGE.into()),
+        };
         let matrix = OwnedCsr::read(&read_limited(&args[1], MAX_MATRIX_BYTES)?)?;
         let config: Config = serde_json::from_slice(&read_limited(&args[2], MAX_CONFIG_BYTES)?)?;
         if !(2..=MAX_DISTRIBUTED_NODES).contains(&config.workers.len())
@@ -191,18 +213,31 @@ mod native {
                 trigger.store(true, Ordering::Release);
             }
         });
-        let result = solve_distributed_lanczos(
-            view,
-            &job,
-            &offers,
-            &transport,
-            &stop,
-            NumericalSolveOptions {
-                timeout: Duration::from_secs(config.timeout_seconds),
-                max_coordinator_workspace_bytes: config.max_coordinator_workspace_bytes,
-            },
-        )
-        .await;
+        let options = NumericalSolveOptions {
+            timeout: Duration::from_secs(config.timeout_seconds),
+            max_coordinator_workspace_bytes: config.max_coordinator_workspace_bytes,
+        };
+        let result = match checkpoint {
+            None => {
+                solve_distributed_lanczos(view, &job, &offers, &transport, &stop, options).await
+            }
+            Some((mode, directory, key)) => {
+                solve_distributed_lanczos_with_checkpoint(
+                    view,
+                    &job,
+                    &offers,
+                    &transport,
+                    &stop,
+                    options,
+                    LanczosCheckpoint {
+                        mode,
+                        directory,
+                        key: &key,
+                    },
+                )
+                .await
+            }
+        };
         signal.abort();
         let result = result?;
         println!(

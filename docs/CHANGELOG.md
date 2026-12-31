@@ -1,3 +1,10 @@
+## Unreleased
+
+- Distributed Lanczos can [resume from an authenticated local checkpoint](DISTRIBUTED_NUMERICAL_TRANSPORT.md#resume-an-interrupted-solve)
+  after coordinator interruption. The new Rust entry point and example flags are opt-in.
+  YSP1 and the Overhauled worker are unchanged. Downstream exhaustive matches on
+  `NumericalError` should handle the new `Checkpoint` variant.
+
 ## v6.35.0 — Interactive exposure topology
 
 The [Alerts tab](BROWSER_RUNTIME.md#stovecoil-alert-topology) reads a local snapshot from [Stovecoil v0.3.0](https://github.com/rakshas-oss/Stovecoil/releases/tag/v0.3.0). This version also includes [review-first patch production](PATCH_PRODUCTION.md). [Release notes](RELEASE_NOTES_v6.35.0.md).

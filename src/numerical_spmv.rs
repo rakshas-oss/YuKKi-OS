@@ -23,6 +23,9 @@ use crate::distributed_eigensolver::{
 };
 use crate::symmetric_eigen::{symmetric_eigen_decomposition_with_options, EigenError};
 
+mod checkpoint;
+pub use checkpoint::{CheckpointError, CheckpointMode, LanczosCheckpoint};
+
 pub const MAX_NUMERICAL_ROWS: usize = 4096;
 pub const MAX_NUMERICAL_NONZEROS: usize = 1_000_000;
 pub const MAX_NUMERICAL_ITERATIONS: usize = 64;
@@ -57,6 +60,8 @@ pub enum NumericalError {
     Numerical,
     #[error("independent eigenpair residual did not converge within the requested tolerance")]
     NotConverged,
+    #[error(transparent)]
+    Checkpoint(#[from] CheckpointError),
     #[error(transparent)]
     Planning(#[from] DistributedEigenError),
     #[error(transparent)]
@@ -432,7 +437,8 @@ fn check_budget(
     plan: &PartitionPlan,
     offers: &[WorkerOffer],
     options: NumericalSolveOptions,
-) -> Result<(), NumericalError> {
+    checkpointing: bool,
+) -> Result<u64, NumericalError> {
     let mut worker_total = 0_u64;
     let mut largest_transfer = 0_u64;
     for partition in &plan.partitions {
@@ -464,8 +470,19 @@ fn check_budget(
     let rows = plan.rows as u64;
     // The coordinator owns the full Krylov basis and temporary/global vectors;
     // only one partition request is in flight at a time.
-    let coordinator =
-        rows * steps * 8 + rows * 12 * 8 + steps * steps * 8 * 8 + largest_transfer + 64 * 1024;
+    // Allow for one serialized snapshot alongside the live basis. Checkpoints
+    // are sized from the admitted job, never a count supplied by a file.
+    let snapshot = if checkpointing {
+        checkpoint::buffer_size(plan.rows, steps as usize) as u64
+    } else {
+        0
+    };
+    let coordinator = rows * steps * 8
+        + rows * 12 * 8
+        + steps * steps * 8 * 8
+        + largest_transfer
+        + 64 * 1024
+        + snapshot;
     if coordinator > options.max_coordinator_workspace_bytes
         || coordinator > MAX_COORDINATOR_WORKSPACE_BYTES
         || worker_total
@@ -475,7 +492,7 @@ fn check_budget(
     {
         return Err(NumericalError::Budget);
     }
-    Ok(())
+    Ok(coordinator)
 }
 
 struct SolveContext<'a, T> {
@@ -590,12 +607,42 @@ fn verify_residual(
     norm(&residual)
 }
 
+/// At a resumable boundary, k completed rounds have k alphas, k betas,
+/// and k + 1 basis vectors. The last vector is the input to the next SpMV.
+struct LanczosState {
+    basis: Vec<Vec<f64>>,
+    alphas: Vec<f64>,
+    betas: Vec<f64>,
+}
+
+impl LanczosState {
+    fn initial(job: &DistributedEigenJob, steps: usize) -> Result<Self, NumericalError> {
+        let mut state = job.seed;
+        let mut q = Vec::with_capacity(job.rows);
+        for _ in 0..job.rows {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            q.push((state >> 11) as f64 / ((1_u64 << 53) as f64) - 0.5);
+        }
+        normalize(&mut q)?;
+        let mut basis = Vec::with_capacity(steps);
+        basis.push(q);
+        Ok(Self {
+            basis,
+            alphas: Vec::with_capacity(steps),
+            betas: Vec::with_capacity(steps - 1),
+        })
+    }
+}
+
 /// Full coordinator-owned Lanczos loop with two-pass reorthogonalization.
 /// Remote workers execute row-local SpMV only; the coordinator assembles
 /// global vectors in stable partition order and independently checks the final
 /// eigenpair against the original CSR. No result is returned on cancellation,
 /// timeout, transport error, non-finite output, or failed residual verification.
-/// Recovery is an explicit fresh solve (new attempt UUID), not checkpoint resume.
+/// This entry point always starts from the seed and performs no checkpoint I/O.
+/// See [`solve_distributed_lanczos_with_checkpoint`] for explicit recovery.
 pub async fn solve_distributed_lanczos<T: NumericalTransport>(
     matrix: NumericalCsr<'_>,
     job: &DistributedEigenJob,
@@ -603,6 +650,42 @@ pub async fn solve_distributed_lanczos<T: NumericalTransport>(
     transport: &T,
     cancellation: &AtomicBool,
     options: NumericalSolveOptions,
+) -> Result<NumericalEigenpair, NumericalError> {
+    solve(matrix, job, offers, transport, cancellation, options, None).await
+}
+
+/// Persist each complete nonterminal round or explicitly continue a saved solve.
+/// A resume rebuilds the plan, rechecks the budgets, and uses a fresh attempt
+/// UUID and deadline. The final residual is always recomputed locally.
+pub async fn solve_distributed_lanczos_with_checkpoint<T: NumericalTransport>(
+    matrix: NumericalCsr<'_>,
+    job: &DistributedEigenJob,
+    offers: &[WorkerOffer],
+    transport: &T,
+    cancellation: &AtomicBool,
+    options: NumericalSolveOptions,
+    checkpoint: LanczosCheckpoint<'_>,
+) -> Result<NumericalEigenpair, NumericalError> {
+    solve(
+        matrix,
+        job,
+        offers,
+        transport,
+        cancellation,
+        options,
+        Some(checkpoint),
+    )
+    .await
+}
+
+async fn solve<T: NumericalTransport>(
+    matrix: NumericalCsr<'_>,
+    job: &DistributedEigenJob,
+    offers: &[WorkerOffer],
+    transport: &T,
+    cancellation: &AtomicBool,
+    options: NumericalSolveOptions,
+    checkpoint: Option<LanczosCheckpoint<'_>>,
 ) -> Result<NumericalEigenpair, NumericalError> {
     if job.max_iterations > MAX_NUMERICAL_ITERATIONS
         || job.rows != matrix.rows
@@ -627,7 +710,7 @@ pub async fn solve_distributed_lanczos<T: NumericalTransport>(
         return Err(NumericalError::InvalidMatrix);
     }
     let plan = PartitionPlan::build(job, matrix.row_offsets, offers)?;
-    check_budget(job, &plan, offers, options)?;
+    check_budget(job, &plan, offers, options, checkpoint.is_some())?;
     let attempt = *Uuid::new_v4().as_bytes();
     let context = SolveContext {
         matrix,
@@ -640,31 +723,35 @@ pub async fn solve_distributed_lanczos<T: NumericalTransport>(
     };
 
     let steps = job.max_iterations.min(matrix.rows);
-    let mut state = job.seed;
-    let mut q = Vec::with_capacity(matrix.rows);
-    for _ in 0..matrix.rows {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        q.push((state >> 11) as f64 / ((1_u64 << 53) as f64) - 0.5);
-    }
-    normalize(&mut q)?;
-
-    let mut basis: Vec<Vec<f64>> = Vec::with_capacity(steps);
-    let mut alphas = Vec::with_capacity(steps);
-    let mut betas = Vec::with_capacity(steps.saturating_sub(1));
-    for iteration in 0..steps {
-        check_stop(cancellation, deadline)?;
-        let mut work = context.global_spmv(iteration as u32, &q).await?;
-        let alpha = dot(&q, &work)?;
-        subtract_scaled(&mut work, &q, alpha);
-        if let Some(previous) = basis.last() {
-            subtract_scaled(&mut work, previous, betas[iteration - 1]);
+    let (session, restored) = match checkpoint {
+        Some(config) => {
+            let (session, restored) =
+                checkpoint::Session::open(config, job, &plan, digest, cancellation, deadline)
+                    .await?;
+            (Some(session), restored)
         }
-        basis.push(std::mem::take(&mut q));
-        alphas.push(alpha);
+        None => (None, None),
+    };
+    let mut state = match restored {
+        Some(state) => state,
+        None => LanczosState::initial(job, steps)?,
+    };
+    for iteration in state.alphas.len()..steps {
+        check_stop(cancellation, deadline)?;
+        let q = &state.basis[iteration];
+        let mut work = context.global_spmv(iteration as u32, q).await?;
+        let alpha = dot(q, &work)?;
+        subtract_scaled(&mut work, q, alpha);
+        if iteration > 0 {
+            subtract_scaled(
+                &mut work,
+                &state.basis[iteration - 1],
+                state.betas[iteration - 1],
+            );
+        }
+        state.alphas.push(alpha);
         for _ in 0..2 {
-            for vector in &basis {
+            for vector in &state.basis {
                 check_stop(cancellation, deadline)?;
                 let projection = dot(vector, &work)?;
                 subtract_scaled(&mut work, vector, projection);
@@ -674,13 +761,21 @@ pub async fn solve_distributed_lanczos<T: NumericalTransport>(
         if iteration + 1 == steps || beta <= job.tolerance * alpha.abs().max(1.0) {
             break;
         }
-        betas.push(beta);
+        state.betas.push(beta);
         for value in &mut work {
             *value /= beta;
         }
-        q = work;
+        state.basis.push(work);
+        if let Some(session) = &session {
+            session.save(&state, cancellation, deadline).await?;
+        }
     }
 
+    let LanczosState {
+        basis,
+        alphas,
+        betas,
+    } = state;
     let dimension = alphas.len();
     let mut tridiagonal = vec![0.0; dimension * dimension];
     for (index, &alpha) in alphas.iter().enumerate() {
@@ -725,6 +820,7 @@ pub async fn solve_distributed_lanczos<T: NumericalTransport>(
 
 #[cfg(test)]
 mod tests {
+    mod recovery;
     use super::*;
 
     struct FixtureTransport {
