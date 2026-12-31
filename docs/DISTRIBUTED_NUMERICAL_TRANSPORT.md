@@ -247,10 +247,63 @@ For Rust callers use `solve_distributed_lanczos_with_failover` with
 `NumericalError::WorkerUnavailable` only on confirmed pre-request connection
 refusal. Other errors must remain terminal.
 
-This is bounded standby replacement for the stateless CPU reference. It does
+This is bounded standby replacement for stateless FP64 workers. It does
 not implement dynamic discovery, runtime repartitioning, worker preemption,
 device migration, general network fault recovery, or a physical multi-host
 qualification. The default crawler, broker and Chaos paths are unchanged.
+
+## Heterogeneous continuation (unreleased)
+
+Each configured primary or standby may specify an optional `"backend"`:
+`"cpu-fp64"` or `"cuda-fp64"`. Omit it for the legacy CPU peer.
+A worker with an explicit profile must return exactly the same profile in
+its mutual-TLS-protected response. Older CPU peers without a profile header
+remain compatible only when no explicit profile is required. A profile
+mismatch or device failure is terminal; only confirmed pre-request TCP
+refusal permits the existing authorized standby retry.
+
+For example, explicitly provision a CUDA primary and a CPU standby with the
+same shard capacity and separate identities, and set these fields in their
+respective entries:
+
+```json
+{"backend": "cuda-fp64"}
+```
+
+```json
+{"backend": "cpu-fp64"}
+```
+
+Use the matching Overhauled worker build and append its profile name to
+the worker command. The worker probes its selected backend before listening,
+never silently falls back, and serves the same bounded YSP1 binary64 format.
+The coordinator retains the full matrix, global vectors and FP64 Krylov
+basis in host memory. A device-backed shard can be replayed on an authorized
+CPU worker without translating accelerator-specific memory or checkpoints.
+CPU and CUDA may differ in floating-point rounding; independent full-matrix
+residual verification remains mandatory. No bitwise-identical GPU result,
+hardware attestation, or performance claim is made.
+
+When CUDA is configured, admission conservatively reserves one additional
+decoded CSR/vector/output copy and host result staging for **every** primary
+and possible standby, within the existing per-node and total budgets.
+This accounting does not guarantee available physical device RAM or bound
+vendor runtime context allocations; those remain operator responsibilities.
+Checkpoints retain their original logical partition contract, and the
+current invocation explicitly authorizes endpoint/backend profiles.
+In Rust, call `MtlsNumericalTransport::new_with_backends` with a mapping
+from configured node IDs to `NumericalBackend`. No NPU profile is accepted:
+the existing quantized NPU adapters require a separate validated numerical
+error contract and physical device qualification.
+
+On an actual CUDA host, use the paired worker executable and run:
+```sh
+python3 -B scripts/test_lanczos_failover.py overhauled-peer/tests \
+    peer-build/numerical_spmv_httpd target/debug/examples/distributed_lanczos --cuda-primary
+```
+The test requires real CUDA startup and checks resumed and fresh recovery
+onto a CPU standby. CPU-only CI runs the same explicit-profile contract
+using `--backend-profiles`; it cannot substitute for real GPU qualification.
 
 ## Verification and limitations
 

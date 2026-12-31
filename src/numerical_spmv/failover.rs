@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Explicitly admitted, single-use standby workers for the stateless CPU path.
+//! Explicitly admitted, single-use standby workers for the stateless FP64 path.
 
 use super::{
     partition_reservation, valid_node, DistributedEigenJob, LanczosCheckpoint, NumericalEigenpair,
@@ -8,7 +8,7 @@ use super::{
 };
 
 /// Primary offers retain their canonical row boundaries. Standbys are additional
-/// authorized CPU reference workers and do not participate in initial planning.
+/// authorized FP64 workers and do not participate in initial planning.
 pub struct NumericalContinuityOptions<'a> {
     pub solve: NumericalSolveOptions,
     pub checkpoint: Option<LanczosCheckpoint<'a>>,
@@ -49,6 +49,7 @@ impl FailoverState {
         plan: &PartitionPlan,
         offers: &[WorkerOffer],
         coordinator: u64,
+        accelerator: bool,
     ) -> Result<Self, NumericalError> {
         if offers.len() > MAX_DISTRIBUTED_NODES - plan.partitions.len()
             || offers.iter().any(|offer| {
@@ -75,7 +76,8 @@ impl FailoverState {
             .partitions
             .iter()
             .map(|partition| {
-                partition_reservation(partition, plan.rows).map(|(reserved, _)| reserved)
+                partition_reservation(partition, plan.rows, accelerator)
+                    .map(|(reserved, _)| reserved)
             })
             .collect::<Result<_, _>>()?;
         let mut total = coordinator;

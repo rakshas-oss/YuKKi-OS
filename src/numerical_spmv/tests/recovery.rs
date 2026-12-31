@@ -281,7 +281,7 @@ async fn competing_coordinators_and_insufficient_snapshot_budget_are_rejected() 
     drop(session);
     let mut limited = options();
     limited.max_coordinator_workspace_bytes =
-        check_budget(&job, &plan, &workers, options(), false).unwrap();
+        check_budget(&job, &plan, &workers, options(), false, false).unwrap();
     let result = solve_distributed_lanczos_with_checkpoint(
         matrix(),
         &job,

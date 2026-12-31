@@ -241,11 +241,11 @@ async fn admission_rejects_duplicate_capacity_and_aggregate_budget_before_io() {
         Err(NumericalError::Budget)
     ));
     let plan = PartitionPlan::build(&job, matrix().row_offsets, &workers).unwrap();
-    let coordinator = check_budget(&job, &plan, &workers, options(), false).unwrap();
+    let coordinator = check_budget(&job, &plan, &workers, options(), false, false).unwrap();
     let primary: u64 = plan
         .partitions
         .iter()
-        .map(|p| partition_reservation(p, plan.rows).unwrap().0)
+        .map(|p| partition_reservation(p, plan.rows, false).unwrap().0)
         .sum();
     let mut limited = job.clone();
     limited.max_total_workspace_bytes = coordinator + primary;
@@ -350,4 +350,43 @@ async fn prior_attempt_reply_for_the_same_partition_and_round_is_rejected() {
     )
     .await;
     assert!(matches!(result, Err(NumericalError::Wire)));
+}
+
+#[test]
+fn opted_in_accelerator_reserves_device_copy_for_primary_and_standby() {
+    let job = job();
+    let workers = offers();
+    let plan = PartitionPlan::build(&job, matrix().row_offsets, &workers).unwrap();
+    let cpu = plan
+        .partitions
+        .iter()
+        .map(|p| partition_reservation(p, plan.rows, false).unwrap().0)
+        .sum::<u64>();
+    let gpu = plan
+        .partitions
+        .iter()
+        .map(|p| partition_reservation(p, plan.rows, true).unwrap().0)
+        .sum::<u64>();
+    assert!(gpu > cpu);
+    let coordinator = check_budget(&job, &plan, &workers, options(), false, false).unwrap();
+    let mut limited = job.clone();
+    limited.max_total_workspace_bytes = coordinator + cpu;
+    assert!(matches!(
+        check_budget(&limited, &plan, &workers, options(), false, true),
+        Err(NumericalError::Budget)
+    ));
+    let cpu_max = plan
+        .partitions
+        .iter()
+        .map(|p| partition_reservation(p, plan.rows, false).unwrap().0)
+        .max()
+        .unwrap();
+    limited.max_total_workspace_bytes = coordinator + cpu + cpu_max;
+    assert!(
+        FailoverState::admit(&limited, &plan, &[standby("node-c")], coordinator, false).is_ok()
+    );
+    assert!(matches!(
+        FailoverState::admit(&limited, &plan, &[standby("node-c")], coordinator, true),
+        Err(NumericalError::Budget)
+    ));
 }

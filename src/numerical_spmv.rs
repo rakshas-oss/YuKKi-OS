@@ -55,6 +55,8 @@ pub enum NumericalError {
     Wire,
     #[error("authenticated numerical transport failed")]
     Transport,
+    #[error("authenticated numerical worker returned a missing, duplicate or incompatible backend profile")]
+    BackendMismatch,
     #[error("numerical worker refused the initial TCP connection")]
     WorkerUnavailable,
     #[error("no eligible unused numerical standby remains")]
@@ -257,6 +259,12 @@ fn decode_response(bytes: &[u8], binding: &RequestBinding) -> Result<Vec<f64>, N
 /// `NumericalError::WorkerUnavailable` only for a confirmed pre-request
 /// connection refusal; that is the sole automatic reassignment signal.
 pub trait NumericalTransport {
+    /// Opt-in conservative reserve for an extra device copy and host staging
+    /// per shard, including every possible standby assignment.
+    fn reserves_accelerator_workspace(&self) -> bool {
+        false
+    }
+
     fn exchange<'a>(
         &'a self,
         node: &'a str,
@@ -272,9 +280,58 @@ pub struct NumericalWorkerConfig<'a> {
     pub server_ca_pem: &'a [u8],
 }
 
+/// Explicit operator-selected FP64 execution profiles. These are authenticated
+/// worker claims, not remote hardware attestation. Quantized NPU execution is
+/// not admitted to the FP64 continuation contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+pub enum NumericalBackend {
+    #[serde(rename = "cpu-fp64")]
+    CpuFp64,
+    #[serde(rename = "cuda-fp64")]
+    CudaFp64,
+}
+
+const BACKEND_HEADER: &str = "X-Yukki-Numerical-Backend";
+
+impl NumericalBackend {
+    fn wire_name(self) -> &'static str {
+        match self {
+            Self::CpuFp64 => "cpu-fp64",
+            Self::CudaFp64 => "cuda-fp64",
+        }
+    }
+}
+
+// Legacy CPU workers omit the profile. Once explicitly selected, a matching
+// singleton reply is mandatory, so an old CPU worker cannot impersonate CUDA.
+fn check_backend_header(
+    headers: &reqwest::header::HeaderMap,
+    expected: Option<NumericalBackend>,
+) -> Result<(), NumericalError> {
+    let mut values = headers.get_all(BACKEND_HEADER).iter();
+    let value = values.next();
+    if values.next().is_some() {
+        return Err(NumericalError::BackendMismatch);
+    }
+    match (expected, value) {
+        (None, None) => Ok(()),
+        (expected, Some(value))
+            if value.as_bytes()
+                == expected
+                    .unwrap_or(NumericalBackend::CpuFp64)
+                    .wire_name()
+                    .as_bytes() =>
+        {
+            Ok(())
+        }
+        _ => Err(NumericalError::BackendMismatch),
+    }
+}
+
 struct WorkerClient {
     endpoint: Url,
     client: Client,
+    backend: Option<NumericalBackend>,
 }
 
 /// Per-node TLS clients, with built-in public roots and redirects disabled.
@@ -289,7 +346,21 @@ impl MtlsNumericalTransport {
         configs: &[NumericalWorkerConfig<'_>],
         timeout: Duration,
     ) -> Result<Self, NumericalError> {
-        if !(2..=MAX_DISTRIBUTED_NODES).contains(&configs.len())
+        Self::new_with_backends(configs, &BTreeMap::new(), timeout)
+    }
+
+    /// Bind an explicit backend to any configured worker ID. Unlisted workers
+    /// retain legacy CPU compatibility. Unknown IDs are rejected before I/O.
+    pub fn new_with_backends(
+        configs: &[NumericalWorkerConfig<'_>],
+        backends: &BTreeMap<&str, NumericalBackend>,
+        timeout: Duration,
+    ) -> Result<Self, NumericalError> {
+        if backends.len() > configs.len()
+            || backends
+                .keys()
+                .any(|node| !configs.iter().any(|config| config.node_id == *node))
+            || !(2..=MAX_DISTRIBUTED_NODES).contains(&configs.len())
             || timeout.is_zero()
             || timeout > Duration::from_secs(30)
         {
@@ -346,7 +417,14 @@ impl MtlsNumericalTransport {
                 .build()
                 .map_err(|_| NumericalError::InvalidConfiguration)?;
             if workers
-                .insert(config.node_id.to_owned(), WorkerClient { endpoint, client })
+                .insert(
+                    config.node_id.to_owned(),
+                    WorkerClient {
+                        endpoint,
+                        client,
+                        backend: backends.get(config.node_id).copied(),
+                    },
+                )
                 .is_some()
             {
                 return Err(NumericalError::InvalidConfiguration);
@@ -377,6 +455,12 @@ fn classify_connect_error(error: reqwest::Error) -> NumericalError {
 }
 
 impl NumericalTransport for MtlsNumericalTransport {
+    fn reserves_accelerator_workspace(&self) -> bool {
+        self.workers
+            .values()
+            .any(|worker| worker.backend == Some(NumericalBackend::CudaFp64))
+    }
+
     async fn exchange<'a>(
         &'a self,
         node: &'a str,
@@ -389,11 +473,15 @@ impl NumericalTransport for MtlsNumericalTransport {
             .workers
             .get(node)
             .ok_or(NumericalError::InvalidConfiguration)?;
-        let mut response = worker
+        let mut outgoing = worker
             .client
             .post(worker.endpoint.clone())
             .header("Content-Type", "application/octet-stream")
-            .header("X-Yukki-Numerical-Node", node)
+            .header("X-Yukki-Numerical-Node", node);
+        if let Some(backend) = worker.backend {
+            outgoing = outgoing.header(BACKEND_HEADER, backend.wire_name());
+        }
+        let mut response = outgoing
             .body(request)
             .send()
             .await
@@ -407,6 +495,7 @@ impl NumericalTransport for MtlsNumericalTransport {
         {
             return Err(NumericalError::Transport);
         }
+        check_backend_header(response.headers(), worker.backend)?;
         let declared = response.content_length().ok_or(NumericalError::Wire)?;
         if !((HEADER_BYTES + 32) as u64..=MAX_NUMERICAL_RESPONSE_BYTES as u64).contains(&declared) {
             return Err(NumericalError::Wire);
@@ -466,13 +555,23 @@ async fn wait_cancel(cancellation: &AtomicBool) {
 fn partition_reservation(
     partition: &RowPartition,
     columns: usize,
+    accelerator: bool,
 ) -> Result<(u64, u64), NumericalError> {
     let rows = partition.rows();
     let nnz = partition.nonzeros() as usize;
     let request = frame_size(rows, nnz, columns) as u64;
     let response = (HEADER_BYTES + 32 + rows * 8) as u64;
     let transfer = 2 * (request + response);
-    let transient = transfer + ((rows + 1) * 8 + nnz * 12 + (columns + rows) * 8) as u64;
+    let decoded = ((rows + 1) * 8 + nnz * 12 + (columns + rows) * 8) as u64;
+    // CUDA has a bounded second copy on device and a temporary host result.
+    // Reserve it conservatively for every worker when any CUDA endpoint exists.
+    let transient = transfer
+        + decoded
+        + if accelerator {
+            decoded + (rows * 8) as u64
+        } else {
+            0
+        };
     let reserved = partition
         .workspace_bytes
         .checked_add(transient)
@@ -486,11 +585,12 @@ fn check_budget(
     offers: &[WorkerOffer],
     options: NumericalSolveOptions,
     checkpointing: bool,
+    accelerator: bool,
 ) -> Result<u64, NumericalError> {
     let mut worker_total = 0_u64;
     let mut largest_transfer = 0_u64;
     for partition in &plan.partitions {
-        let (reserved, transfer) = partition_reservation(partition, plan.rows)?;
+        let (reserved, transfer) = partition_reservation(partition, plan.rows, accelerator)?;
         let offer = offers
             .iter()
             .find(|offer| offer.node_id == partition.node_id)
@@ -754,7 +854,7 @@ pub async fn solve_distributed_lanczos_with_checkpoint<T: NumericalTransport>(
     .map(|r| r.eigenpair)
 }
 
-/// Opt-in bounded reassignment of an unchanged logical CPU partition to an
+/// Opt-in bounded reassignment of an unchanged logical FP64 partition to an
 /// explicitly configured standby. Retry only on typed TCP connection refusal.
 /// Exhaustion, authentication/HTTP failures, invalid responses and ambiguous
 /// disconnects abort the solve. The original deadline and residual check hold.
@@ -795,11 +895,25 @@ pub async fn solve_distributed_lanczos_with_failover<T: NumericalTransport>(
         return Err(NumericalError::InvalidMatrix);
     }
     let plan = PartitionPlan::build(job, matrix.row_offsets, offers)?;
-    let coordinator = check_budget(job, &plan, offers, options, checkpoint.is_some())?;
+    let accelerator = transport.reserves_accelerator_workspace();
+    let coordinator = check_budget(
+        job,
+        &plan,
+        offers,
+        options,
+        checkpoint.is_some(),
+        accelerator,
+    )?;
     let failover = if standbys.is_empty() {
         None
     } else {
-        Some(FailoverState::admit(job, &plan, standbys, coordinator)?)
+        Some(FailoverState::admit(
+            job,
+            &plan,
+            standbys,
+            coordinator,
+            accelerator,
+        )?)
     };
     let attempt = *Uuid::new_v4().as_bytes();
     let mut context = SolveContext {
@@ -917,6 +1031,27 @@ mod tests {
     mod recovery;
     mod worker_failover;
     use super::*;
+
+    #[test]
+    fn backend_profile_is_strict_and_duplicate_safe() {
+        use reqwest::header::{HeaderMap, HeaderValue};
+        use NumericalBackend::{CpuFp64, CudaFp64};
+        let mut headers = HeaderMap::new();
+        assert!(check_backend_header(&headers, None).is_ok());
+        assert!(check_backend_header(&headers, Some(CpuFp64)).is_err());
+        assert!(check_backend_header(&headers, Some(CudaFp64)).is_err());
+        headers.insert(BACKEND_HEADER, HeaderValue::from_static("cpu-fp64"));
+        assert!(check_backend_header(&headers, None).is_ok());
+        assert!(check_backend_header(&headers, Some(CpuFp64)).is_ok());
+        assert!(check_backend_header(&headers, Some(CudaFp64)).is_err());
+        headers.insert(BACKEND_HEADER, HeaderValue::from_static("cuda-fp64"));
+        assert!(check_backend_header(&headers, Some(CudaFp64)).is_ok());
+        assert!(check_backend_header(&headers, None).is_err());
+        headers.append(BACKEND_HEADER, HeaderValue::from_static("cuda-fp64"));
+        assert!(check_backend_header(&headers, Some(CudaFp64)).is_err());
+        headers.insert(BACKEND_HEADER, HeaderValue::from_static("npu-fp64"));
+        assert!(check_backend_header(&headers, Some(CudaFp64)).is_err());
+    }
 
     struct FixtureTransport {
         corrupt: bool,

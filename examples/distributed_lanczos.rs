@@ -2,6 +2,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use std::{
+        collections::BTreeMap,
         fs::File,
         io::Read,
         path::Path,
@@ -17,9 +18,9 @@ mod native {
         distributed_eigensolver::{DistributedEigenJob, WorkerOffer, MAX_DISTRIBUTED_NODES},
         numerical_spmv::{
             matrix_digest_hex, solve_distributed_lanczos_with_failover, CheckpointMode,
-            LanczosCheckpoint, MtlsNumericalTransport, NumericalContinuityOptions, NumericalCsr,
-            NumericalSolveOptions, NumericalWorkerConfig, MAX_NUMERICAL_NONZEROS,
-            MAX_NUMERICAL_ROWS,
+            LanczosCheckpoint, MtlsNumericalTransport, NumericalBackend,
+            NumericalContinuityOptions, NumericalCsr, NumericalSolveOptions, NumericalWorkerConfig,
+            MAX_NUMERICAL_NONZEROS, MAX_NUMERICAL_ROWS,
         },
     };
     use zeroize::Zeroizing;
@@ -39,6 +40,8 @@ mod native {
         max_nonzeros: u64,
         max_workspace_bytes: u64,
         compute_weight: u32,
+        #[serde(default)]
+        backend: Option<NumericalBackend>,
     }
 
     #[derive(Deserialize)]
@@ -195,8 +198,17 @@ mod native {
                 compute_weight: worker.compute_weight,
             })
             .collect();
-        let transport = MtlsNumericalTransport::new(
+        let backends: BTreeMap<_, _> = all_workers
+            .iter()
+            .filter_map(|worker| {
+                worker
+                    .backend
+                    .map(|backend| (worker.node_id.as_str(), backend))
+            })
+            .collect();
+        let transport = MtlsNumericalTransport::new_with_backends(
             &worker_configs,
+            &backends,
             Duration::from_secs(config.timeout_seconds.min(30)),
         )?;
         let view = matrix.view();
