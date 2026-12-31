@@ -98,6 +98,10 @@ matrix, the same worker plan and a separate authentication key. The default
 command still starts from the seed. To recover from a refused worker connection,
 configure [pre-authorized standby workers](docs/DISTRIBUTED_NUMERICAL_TRANSPORT.md#recover-when-a-worker-is-unavailable).
 A replacement repeats the incomplete round without changing the row plan.
+For an opt-in [environment-titrated recovery policy](docs/DISTRIBUTED_NUMERICAL_TRANSPORT.md#environment-titrated-chaos-recovery-unreleased),
+supply fresh collector observations to weigh queue, workspace, link,
+execution, thermal, power, failure history and fault-domain pressures. Chaos
+breaks only exact best-score ties among already-admitted standbys.
 
 ## v6.32.0 published: authenticated distributed numerical execution
 

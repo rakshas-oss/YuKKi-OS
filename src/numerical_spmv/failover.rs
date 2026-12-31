@@ -3,8 +3,8 @@
 
 use super::{
     partition_reservation, valid_node, DistributedEigenJob, LanczosCheckpoint, NumericalEigenpair,
-    NumericalError, NumericalSolveOptions, PartitionPlan, RowPartition, WorkerOffer,
-    MAX_DISTRIBUTED_NODES,
+    NumericalError, NumericalSolveOptions, PartitionPlan, RecoveryEnvironmentDecision,
+    RecoveryRanker, RowPartition, WorkerOffer, MAX_DISTRIBUTED_NODES,
 };
 
 /// Primary offers retain their canonical row boundaries. Standbys are additional
@@ -23,6 +23,8 @@ pub struct NumericalFailover {
     pub unavailable_node: String,
     pub replacement_node: String,
     pub new_attempt: uuid::Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment: Option<RecoveryEnvironmentDecision>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -40,6 +42,7 @@ struct Standby {
 pub(super) struct FailoverState {
     active: Vec<String>,
     standbys: Vec<Standby>,
+    reservations: Vec<u64>,
     pub(super) events: Vec<NumericalFailover>,
 }
 
@@ -117,6 +120,7 @@ impl FailoverState {
         Ok(Self {
             active: plan.partitions.iter().map(|p| p.node_id.clone()).collect(),
             standbys,
+            reservations,
             events: Vec::with_capacity(offers.len()),
         })
     }
@@ -131,12 +135,34 @@ impl FailoverState {
         partition: &RowPartition,
         round: u32,
         new_attempt: uuid::Uuid,
+        ranker: Option<&mut RecoveryRanker<'_>>,
     ) -> Result<(), NumericalError> {
-        let replacement = self
-            .standbys
-            .iter_mut()
-            .find(|s| !s.used && s.eligible[index])
-            .ok_or(NumericalError::RecoveryExhausted)?;
+        let (selection, environment) = if let Some(ranker) = ranker {
+            let mut eligible = [(0, ""); MAX_DISTRIBUTED_NODES];
+            let mut count = 0;
+            for (candidate_index, standby) in self.standbys.iter().enumerate() {
+                if !standby.used && standby.eligible[index] {
+                    eligible[count] = (candidate_index, standby.node.as_str());
+                    count += 1;
+                }
+            }
+            let (selection, decision) = ranker
+                .select(
+                    &eligible[..count],
+                    &self.active[index],
+                    self.reservations[index],
+                )
+                .ok_or(NumericalError::RecoveryExhausted)?;
+            (selection, Some(decision))
+        } else {
+            let selection = self
+                .standbys
+                .iter()
+                .position(|s| !s.used && s.eligible[index])
+                .ok_or(NumericalError::RecoveryExhausted)?;
+            (selection, None)
+        };
+        let replacement = &mut self.standbys[selection];
         replacement.used = true;
         let unavailable_node = std::mem::replace(&mut self.active[index], replacement.node.clone());
         self.events.push(NumericalFailover {
@@ -145,6 +171,7 @@ impl FailoverState {
             unavailable_node,
             replacement_node: replacement.node.clone(),
             new_attempt,
+            environment,
         });
         Ok(())
     }
