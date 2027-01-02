@@ -1,7 +1,7 @@
 # Rakshas-OSS: Research Abstract and Architectural Blueprints
 
 **Author:** Aditya Muralidhar · Independent systems research  
-**GitHub companion revision:** 1.1 · 29 December 2026 (original report: 28 December 2026)  
+**GitHub companion revision:** 1.2 · 2 January 2027 (original report: 28 December 2026)  
 **Publication type:** Author-prepared companion research report; not peer reviewed or independently replicated.
 
 ## Abstract
@@ -27,7 +27,7 @@ These six blueprints summarize the original research agenda against the merged i
 
 ## Recent implementation changes and source evidence
 
-Status reconciled with GitHub pull request metadata on **29 December 2026**, including earlier merged foundations and changes after the original report. Each merged PR below links to its source revision, so future changes to the default branch do not change the evidence referenced here.
+Earlier foundations were reconciled on **29 December 2026**; the next section records the **2 January 2027** source-pinned addenda and supersedes earlier proposal status. Each merged PR below links to its source revision, so future changes to the default branch do not change the evidence referenced here.
 
 | Project and change | Merged source evidence | What readers can conclude |
 | --- | --- | --- |
@@ -37,33 +37,45 @@ Status reconciled with GitHub pull request metadata on **29 December 2026**, inc
 | Stovecoil / YuKKi-OS: administrator alerts | [Stovecoil #85](https://github.com/rakshas-oss/Stovecoil/pull/85) · [1834371](https://github.com/rakshas-oss/Stovecoil/commit/18343710b3f0b6dcb467861e7f3aad8582d7a80d1ed6943f7349fb25ed565898); [YuKKi-OS #345](https://github.com/rakshas-oss/YuKKi-OS/pull/345) · [67b4cdb](https://github.com/rakshas-oss/YuKKi-OS/commit/67b4cdbb09254d208c0c9bb13834f1e22ec27e0e) | A local unsigned, administrator-controlled snapshot presents up to 100 prioritized affected pairs. The native browser has a searchable, filterable, sortable read-only topology and shows failed, missing or expired reports as unavailable. See [browser setup](BROWSER_RUNTIME.md#stovecoil-alert-topology) and [inventory guide](https://github.com/rakshas-oss/Stovecoil/blob/main/docs/ASSET_INVENTORY.md#yukki-browser-topology). |
 | Overhauled: Rust migration preview | [#176](https://github.com/rakshas-oss/overhauled/pull/176) · [5f31c62](https://github.com/rakshas-oss/overhauled/commit/5f31c62841709a03d337fbe8dd9556a8decb8391) | Bounded CPU numerical and portable broker/media components are available in an experimental native integration. Neither production-scale performance nor a full Rust cutover is established. |
 | Smokepack: evidence archive and native conformance | [#1](https://github.com/rakshas-oss/smokepack/pull/1) · [c8608dd](https://github.com/rakshas-oss/smokepack/commit/c8608dd91a54a42651fd073c091fe59fbd21c572); [#2](https://github.com/rakshas-oss/smokepack/pull/2) · [4e002b1](https://github.com/rakshas-oss/smokepack/commit/4e002b1f0679c89b71f9959eabcfeb0cdf954d68) | Retains validated complete Known Exploited Vulnerabilities (KEV) catalog snapshots and provenance; adds native conformance checks for scoped synthetic evidence and vendor-guided remediation planning. Feed failures are not empty results. |
-| Smokepack: source and optional OpenAI review | [#3](https://github.com/rakshas-oss/smokepack/pull/3) · [c340595](https://github.com/rakshas-oss/smokepack/commit/c340595b6c1aeccd9bfc40c9024cf1553917a330) | Bounded local comparison of selected source files; optional OpenAI advisory guidance with separate consent before source upload. [User guide](https://github.com/rakshas-oss/smokepack/blob/main/docs/user-guide.md) and [reviewed patch export](https://github.com/rakshas-oss/smokepack/blob/main/docs/production-patches.md). AI output is provisional, not patch certification. |
+| Smokepack: initial source and optional OpenAI review (historical) | [#3](https://github.com/rakshas-oss/smokepack/pull/3) · [c340595](https://github.com/rakshas-oss/smokepack/commit/c340595b6c1aeccd9bfc40c9024cf1553917a330) | Bounded local comparison of selected source files; optional OpenAI advisory guidance with separate consent before source upload. [User guide](https://github.com/rakshas-oss/smokepack/blob/main/docs/user-guide.md) and [reviewed patch export](https://github.com/rakshas-oss/smokepack/blob/main/docs/production-patches.md). AI output is provisional, not patch certification. |
 
 The current operational guides already document the Alerts workflow in [YuKKi-OS v6.35.0](https://github.com/rakshas-oss/YuKKi-OS/releases/tag/v6.35.0) and [Stovecoil v0.3.0](https://github.com/rakshas-oss/Stovecoil/releases/tag/v0.3.0); use their source-release instructions rather than treating a research citation as an installation package. The alert topology shows inventory relationships, not live network routes; its time records triage age, not intelligence feed age.
 
-### Proposed work: open PRs at this review
+### 2 January 2027 source-pinned update
 
-- [YuKKi-OS #346](https://github.com/rakshas-oss/YuKKi-OS/pull/346) proposes opt-in preflight of a signed SHF guest before authenticated Overhauled handoff. It is not an automatic dispatch or operating-system update.
-- [Smokepack #4](https://github.com/rakshas-oss/smokepack/pull/4) proposes a reviewed remediation plan and separate local signed-package staging installer for Debian kernel updates, with preflight and subsequent boot verification. This is a proposal, not a merged fleet rollout or a general kernel-patching capability.
+The three new DOI editions include addenda tied to the following inspected main-branch revisions. Published software tags are separate from these source snapshots.
 
-These open branches are listed as research directions, not support for deployed behavior. Recheck merge, CI, release and real-world qualification independently before citing them as implemented.
+| Project | Inspected source revision | Published source release or snapshot |
+| --- | --- | --- |
+| YuKKi-OS | [`f9dc260a8598`](https://github.com/rakshas-oss/YuKKi-OS/commit/f9dc260a8598fa07032574aeb590833bc9428847) | v6.35.0 |
+| Overhauled | [`834e41ee8163`](https://github.com/rakshas-oss/Overhauled/commit/834e41ee81632595884ecd1d98285e1e6f8daf05) | v1.22.0 |
+| Stovecoil | [`28159570e58c`](https://github.com/rakshas-oss/Stovecoil/commit/28159570e58cb97e296672c87668429b207c31b174de31d151b6cf1ee2eb30ec) | v0.3.0 |
+| Smokepack | [`5b6e34e8e40f`](https://github.com/rakshas-oss/smokepack/commit/5b6e34e8e40f84d03c32af1b47502d83a755c248) | Development/blueprint snapshot |
+| Kovert | [`a467f5360278`](https://github.com/rakshas-oss/Kovert/commit/a467f5360278b11402534d64e7d6d4e98d329c2f) | Development/blueprint snapshot |
+
+- **Signed guest preflight:** [YuKKi-OS #346](https://github.com/rakshas-oss/YuKKi-OS/pull/346) is merged, but its opt-in preflight before authenticated Overhauled handoff does not authorize automatic dispatch or OS updates.
+- **Numerical recovery and readiness:** [YuKKi-OS #348](https://github.com/rakshas-oss/YuKKi-OS/pull/348), [YuKKi-OS #349](https://github.com/rakshas-oss/YuKKi-OS/pull/349), [YuKKi-OS #350](https://github.com/rakshas-oss/YuKKi-OS/pull/350), [YuKKi-OS #351](https://github.com/rakshas-oss/YuKKi-OS/pull/351), [YuKKi-OS #352](https://github.com/rakshas-oss/YuKKi-OS/pull/352) and [Overhauled #181](https://github.com/rakshas-oss/Overhauled/pull/181) are merged development work, not part of the cited software release tags. Authenticated local checkpoints use HMAC-SHA-256 (plaintext; an older valid same-job checkpoint may still be replayed). Standby failover is restricted to confirmed pre-dispatch connection refusal and admitted workers; FP64 CPU/CUDA profiles are explicit and require final original-residual verification, without implicit NPU or CPU fallback. Environmental ranking uses chaos only for exact ties. Bounded local readiness uses two snapshots; it is not remote resource leasing, provisioning or speculative execution.
+- **CVE review and remediation:** [smokepack #4](https://github.com/rakshas-oss/smokepack/pull/4), [smokepack #5](https://github.com/rakshas-oss/smokepack/pull/5), [smokepack #6](https://github.com/rakshas-oss/smokepack/pull/6), [smokepack #7](https://github.com/rakshas-oss/smokepack/pull/7) are merged. The earlier kernel-staging proposal is now an operator-run, separately approved signed Debian/Ubuntu package and parallel kernel-image workflow. No live patching, automatic reboot, rollback or fleet deployment is claimed. The CVE archive is deduplicated; exact-commit reviewed patches are exported privately. Optional provider-neutral model assistance supports user-selected local or hosted providers, with metadata-only default and separate consent for sending source; scheduled archiving does not invoke a model.
+- **Alert topology and hardware provenance:** Stovecoil's bounded local unsigned snapshots and YuKKi-OS's administrative view remain read-only; Kovert remains an architectural blueprint, not a validated physical device.
+
+Source changes, successful source CI runs, and source releases are different evidence tiers. The new editions report source evidence; physical accelerator qualification, independent replication, live deployment assurance and quantified performance gains remain open.
 
 ## Research verification priorities
 
 - Compare fixed, round-robin, least-loaded and optional chaos scheduling using the same eligible workloads; record tail latency, throughput, replay and default crawler performance.
 - Compare CPU reference residuals and eigenvalues against distributed and accelerator-backed execution using identical matrices; report actual hardware, fallbacks and worker failure behavior.
 - Confirm that failed, stale, truncated and tampered observation snapshots are distinguishable from clear reports. Exercise UI rendering and authorized delivery on real test hosts before drawing usability or deployment conclusions.
-- Keep review-first patch preparation, signed guest activation and any future kernel staging separate. Verify candidate applicability, signature and authority rejection, failure recovery and reproducibility independently.
+- Keep review-first patch preparation, signed guest activation and operator-approved kernel staging separate. Verify candidate applicability, signature and authority rejection, failure recovery and reproducibility independently.
 - Validate hardware model provenance and physical measurement procedures before claiming operational photonic, nanoscale or atomtronic devices.
 
-This revision is a documentation reconciliation, not a new benchmark, live assessment, deployment, security attestation or Zenodo edition. The existing scholarly DOI records and historical manuscripts remain unchanged.
+This GitHub companion revision reconciles the three new Zenodo editions dated 2 January 2027. It is not itself a new benchmark, live assessment, deployment or security attestation. Historical DOI editions and manuscript files remain independently citable.
 
 ## Papers cited in the abstract
 
 The DOIs below identify the editions used in this companion report. For the full version history, see the [publication register](RESEARCH_PUBLICATION.md).
 
-| Paper | Edition | DOI |
-| --- | --- | --- |
-| Deterministic chaos-assisted scheduling, distributed observation to computation, and governed autonomous infrastructure | 1.2 | [10.5281/zenodo.25617431](https://doi.org/10.5281/zenodo.25617431) |
-| Architectural Review and Reproducibility Assessment of the Rakshas-OSS Research Program | 1.1 | [10.5281/zenodo.25617446](https://doi.org/10.5281/zenodo.25617446) |
-| The Conductor and the Fault Lines: A Security Assessment of Networked Computing, Quality of Service, and Industrial Control Boundaries | 1.0 | [10.5281/zenodo.25621517](https://doi.org/10.5281/zenodo.25621517) |
+| Paper | Edition | Exact DOI | All-versions DOI |
+| --- | --- | --- | --- |
+| Deterministic chaos-assisted scheduling, distributed observation to computation, and governed autonomous infrastructure | 1.3 | [10.5281/zenodo.25901301](https://doi.org/10.5281/zenodo.25901301) | [10.5281/zenodo.25182194](https://doi.org/10.5281/zenodo.25182194) |
+| Architectural Review and Reproducibility Assessment of the Rakshas-OSS Research Program | 1.2 | [10.5281/zenodo.25901346](https://doi.org/10.5281/zenodo.25901346) | [10.5281/zenodo.25461149](https://doi.org/10.5281/zenodo.25461149) |
+| The Conductor and the Fault Lines: A Security Assessment of Networked Computing, Quality of Service, and Industrial Control Boundaries | 1.1 | [10.5281/zenodo.25901357](https://doi.org/10.5281/zenodo.25901357) | [10.5281/zenodo.25621516](https://doi.org/10.5281/zenodo.25621516) |
